@@ -479,3 +479,117 @@ async fn test_v0943_ladybug_residue_cleanup_is_idempotent() {
         .unwrap();
     assert_eq!(remaining, 1);
 }
+
+#[tokio::test]
+async fn test_v0944_epistemic_observations_and_test_residue_backup_cleanup() {
+    let store = SoulsMemoryStore::new_in_memory().await.unwrap();
+    let pool = store.pool();
+    let lb = store.ladybug();
+
+    // 1. Verify epistemic_observations STRICT table exists and works
+    sqlx::query(
+        "INSERT INTO epistemic_observations (id, entity_name, observation, source_ref, created_at) VALUES (?1, ?2, ?3, ?4, ?5)",
+    )
+    .bind("obs_1")
+    .bind("Bruno")
+    .bind("Prefere respostas objetivas e custo zero local.")
+    .bind("test")
+    .bind(1700000000i64)
+    .execute(&*pool)
+    .await
+    .unwrap();
+
+    let count_obs: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM epistemic_observations WHERE entity_name = 'Bruno'",
+    )
+    .fetch_one(&*pool)
+    .await
+    .unwrap();
+    assert_eq!(count_obs, 1);
+
+    // 2. Seed production + residue nodes
+    let keep_nodes = [
+        ("node_Bruno", "Person_2e", "Bruno"),
+        ("node_Souls_Engine", "Core_Exoskeleton", "Souls_Engine"),
+        ("node_testes_r3_20261126", "validation", "testes_r3_20261126"),
+    ];
+    for (id, nt, cn) in keep_nodes {
+        lb.insert_node(
+            &pool,
+            souls_memory::OntologicalNode {
+                id: id.to_string(),
+                node_type: nt.to_string(),
+                canonical_name: cn.to_string(),
+                metadata_json: "{}".to_string(),
+                banned_patterns: vec![],
+            },
+            1000,
+        )
+        .await
+        .unwrap();
+    }
+
+    let residue_nodes = [
+        ("node_TestNodeAlpha", "Module", "TestNodeAlpha"),
+        ("node_TestNodeBeta", "Module", "TestNodeBeta"),
+        ("node_TestSystemComponent", "Architecture", "TestSystemComponent"),
+        ("node_entity", "concept", "entity"),
+        ("node_Benchmark_LEAN_vs_JSON_T3", "summary", "Benchmark_LEAN_vs_JSON_T3"),
+    ];
+    for (id, nt, cn) in residue_nodes {
+        lb.insert_node(
+            &pool,
+            souls_memory::OntologicalNode {
+                id: id.to_string(),
+                node_type: nt.to_string(),
+                canonical_name: cn.to_string(),
+                metadata_json: "{}".to_string(),
+                banned_patterns: vec![],
+            },
+            1000,
+        )
+        .await
+        .unwrap();
+    }
+
+    let tmp_backup = tempfile::tempdir().unwrap();
+    let (removed, backup_opt) = souls_memory::snapshot_and_cleanup_residue_ladybug_nodes(
+        &pool,
+        lb,
+        tmp_backup.path(),
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(removed.len(), 5);
+    let backup_path = backup_opt.expect("backup file must be created when residue removed");
+    let backup_txt = std::fs::read_to_string(&backup_path).unwrap();
+    assert!(!backup_txt.contains("\r\n"), "backup JSON must be pure LF");
+    assert!(backup_txt.contains("TestNodeAlpha"));
+    assert!(backup_txt.contains("Benchmark_LEAN_vs_JSON_T3"));
+
+    // Idempotent second pass
+    let (removed_2, backup_2) = souls_memory::snapshot_and_cleanup_residue_ladybug_nodes(
+        &pool,
+        lb,
+        tmp_backup.path(),
+    )
+    .await
+    .unwrap();
+    assert!(removed_2.is_empty());
+    assert!(backup_2.is_none());
+
+    let remaining_names: Vec<String> =
+        sqlx::query_scalar("SELECT canonical_name FROM ladybug_nodes ORDER BY canonical_name")
+            .fetch_all(&*pool)
+            .await
+            .unwrap();
+    assert_eq!(
+        remaining_names,
+        vec![
+            "Bruno".to_string(),
+            "Souls_Engine".to_string(),
+            "testes_r3_20261126".to_string(),
+        ]
+    );
+}

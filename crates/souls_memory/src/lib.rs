@@ -32,10 +32,11 @@ pub use chyros::{ChyrosDaemon, ChyrosMetabolismReport};
 pub use error::MemoryError;
 pub use evolve::{
     apply_memory_tombstone, calculate_bradley_terry_elo, cleanup_residue_ladybug_nodes,
-    detect_and_apply_jit_tombstones, get_catnap_utc_day_totals, list_active_tombstoned_ids,
-    list_catnap_slices, list_memory_tombstones, list_weevolve_ratings, map_signal_to_reward,
-    preview_jit_tombstones, record_catnap_slice, record_weevolve_signal, restore_tombstoned_memory,
-    sigmoid_reward, update_ema, DomainExperienceLibrary, WEEVOLVE_BASELINE_ELO, WEEVOLVE_EMA_ALPHA,
+    detect_and_apply_jit_tombstones, get_catnap_utc_day_totals, is_residue_ladybug_node,
+    list_active_tombstoned_ids, list_catnap_slices, list_memory_tombstones, list_weevolve_ratings,
+    map_signal_to_reward, preview_jit_tombstones, record_catnap_slice, record_weevolve_signal,
+    restore_tombstoned_memory, sigmoid_reward, snapshot_and_cleanup_residue_ladybug_nodes,
+    update_ema, DomainExperienceLibrary, WEEVOLVE_BASELINE_ELO, WEEVOLVE_EMA_ALPHA,
     WEEVOLVE_K_FACTOR,
 };
 pub use ladybug::{LadybugOntologyGraph, OntologicalEdge, OntologicalNode};

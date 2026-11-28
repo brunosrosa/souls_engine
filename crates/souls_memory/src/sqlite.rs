@@ -326,6 +326,18 @@ CREATE TABLE IF NOT EXISTS catnap_consolidation_ledger (
 
 CREATE INDEX IF NOT EXISTS idx_catnap_ledger_created
     ON catnap_consolidation_ledger (created_at DESC);
+
+-- 20. Epistemic Observations (Structured Entity Observations for mem_search / mem_add_observations)
+CREATE TABLE IF NOT EXISTS epistemic_observations (
+    id TEXT PRIMARY KEY NOT NULL,
+    entity_name TEXT NOT NULL,
+    observation TEXT NOT NULL,
+    source_ref TEXT NOT NULL DEFAULT 'mcp',
+    created_at INTEGER NOT NULL
+) STRICT;
+
+CREATE INDEX IF NOT EXISTS idx_epistemic_observations_entity
+    ON epistemic_observations (entity_name, created_at DESC);
 "#;
 
 /// Configures and bootstraps an NT-safe FrankenSQLite connection pool with required PRAGMAs.

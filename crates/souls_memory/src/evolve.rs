@@ -851,9 +851,19 @@ pub async fn get_catnap_utc_day_totals(
     Ok((count.max(0) as u64, spent.max(0.0)))
 }
 
-/// Returns `true` if a LadybugDB `canonical_name` looks like unvalidated prose/memory residue.
-fn is_residue_ladybug_node(node_type: &str, canonical_name: &str) -> bool {
+/// Returns `true` if a LadybugDB `canonical_name` looks like unvalidated prose/URL/test residue.
+pub fn is_residue_ladybug_node(node_type: &str, canonical_name: &str) -> bool {
     let trimmed = canonical_name.trim();
+    if trimmed.is_empty()
+        || trimmed.eq_ignore_ascii_case("entity")
+        || trimmed.starts_with("Benchmark_")
+        || trimmed
+            .strip_prefix("Test")
+            .is_some_and(|rest| rest.starts_with(|c: char| c.is_ascii_uppercase() || c == '_'))
+        || trimmed.to_ascii_lowercase().starts_with("test_node_")
+    {
+        return true;
+    }
     if trimmed.contains("http://")
         || trimmed.contains("https://")
         || trimmed.contains("://")
@@ -873,7 +883,7 @@ fn is_residue_ladybug_node(node_type: &str, canonical_name: &str) -> bool {
     false
 }
 
-/// Idempotently removes prose/URL residue nodes from LadybugDB (`ladybug_nodes`, `ON DELETE CASCADE` edges, and RAM).
+/// Idempotently removes prose/URL/test residue nodes from LadybugDB (`ladybug_nodes`, `ON DELETE CASCADE` edges, and RAM).
 pub async fn cleanup_residue_ladybug_nodes(
     pool: &Pool<Sqlite>,
     ladybug: &LadybugOntologyGraph,
@@ -893,6 +903,89 @@ pub async fn cleanup_residue_ladybug_nodes(
         }
     }
     Ok(removed_ids)
+}
+
+/// Snapshots any residue nodes and their incident edges to a JSON backup file (pure LF)
+/// inside `backup_dir` before idempotently deleting them from LadybugDB and SQLite.
+pub async fn snapshot_and_cleanup_residue_ladybug_nodes(
+    pool: &Pool<Sqlite>,
+    ladybug: &LadybugOntologyGraph,
+    backup_dir: &Path,
+) -> Result<(Vec<String>, Option<PathBuf>), MemoryError> {
+    let node_rows = sqlx::query(
+        "SELECT id, node_type, canonical_name, metadata_json, created_at FROM ladybug_nodes",
+    )
+    .fetch_all(pool)
+    .await?;
+
+    let mut target_nodes = Vec::new();
+    let mut target_ids: HashSet<String> = HashSet::new();
+
+    for r in node_rows {
+        let id: String = r.get(0);
+        let node_type: String = r.get(1);
+        let canonical_name: String = r.get(2);
+        let metadata_json: String = r.get(3);
+        let created_at: i64 = r.get(4);
+        if is_residue_ladybug_node(&node_type, &canonical_name) {
+            target_ids.insert(id.clone());
+            target_nodes.push(serde_json::json!({
+                "id": id,
+                "node_type": node_type,
+                "canonical_name": canonical_name,
+                "metadata_json": metadata_json,
+                "created_at": created_at,
+            }));
+        }
+    }
+
+    if target_nodes.is_empty() {
+        return Ok((Vec::new(), None));
+    }
+
+    let edge_rows = sqlx::query(
+        "SELECT source_id, target_id, relationship, weight, created_at FROM ladybug_edges",
+    )
+    .fetch_all(pool)
+    .await?;
+    let mut target_edges = Vec::new();
+    for r in edge_rows {
+        let source_id: String = r.get(0);
+        let target_id: String = r.get(1);
+        if target_ids.contains(&source_id) || target_ids.contains(&target_id) {
+            target_edges.push(serde_json::json!({
+                "source_id": source_id,
+                "target_id": target_id,
+                "relationship": r.get::<String, _>(2),
+                "weight": r.get::<f64, _>(3),
+                "created_at": r.get::<i64, _>(4),
+            }));
+        }
+    }
+
+    fs::create_dir_all(backup_dir)?;
+    let epoch = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let backup_path = backup_dir.join(format!("ladybug_residue_backup_{epoch}.json"));
+    let snapshot_payload = serde_json::json!({
+        "created_at_epoch": epoch,
+        "nodes_count": target_nodes.len(),
+        "edges_count": target_edges.len(),
+        "nodes": target_nodes,
+        "edges": target_edges,
+    });
+    let serialized = serde_json::to_string_pretty(&snapshot_payload).unwrap_or_default() + "\n";
+    fs::write(&backup_path, serialized.replace("\r\n", "\n").as_bytes())?;
+
+    let mut removed_ids = Vec::with_capacity(target_ids.len());
+    for id in target_ids {
+        ladybug.delete_node(pool, &id).await?;
+        removed_ids.push(id);
+    }
+    removed_ids.sort();
+    Ok((removed_ids, Some(backup_path)))
 }
 
 /// Persistent episodic domain harness library (`harness2/core/library.py` port)
