@@ -50,37 +50,41 @@ fn estimate_arm_capability_quality(
     let arena_norm = ((model.score_lmarena as f64 - 800.0) / 800.0).clamp(0.20, 0.95);
     let mut cap = 0.55 * arena_norm + 0.45 * prior_mean;
 
+    let has_code_tag =
+        tags.contains("code") || tags.contains("rust_ast") || tags.contains("generation");
+    let has_tool_tag = tags.contains("mcp_tools")
+        || tags.contains("json_schema")
+        || tags.contains("agentic")
+        || tags.contains("subscription_cli");
+
     // Bonus for explicit task specialty alignment
-    if task.requires_code_generation
-        && (tags.contains("code") || tags.contains("rust_ast") || tags.contains("generation"))
-    {
+    if task.requires_code_generation && has_code_tag {
         cap += 0.08;
     }
-    if task.requires_tools
-        && (tags.contains("mcp_tools")
-            || tags.contains("json_schema")
-            || tags.contains("agentic")
-            || tags.contains("subscription_cli"))
-    {
+    if task.requires_tools && has_tool_tag {
+        cap += 0.08;
+    }
+    if task.requires_code_generation && task.requires_tools && has_code_tag && has_tool_tag {
         cap += 0.08;
     }
     if rung == CostLadderRung::Rung2SubscriptionCli || rung == CostLadderRung::Rung5CloudFrontier {
         cap = cap.max(0.84);
     }
 
-    // Hard capability caps for unfit arms so weak/vision models don't falsely win coding/tool tasks
+    // Hard capability caps for unfit arms so weak/non-coding/vision models don't falsely win coding/tool tasks
     if (task.requires_tools || task.requires_code_generation)
         && (lower_id.contains("smollm2-135m") || lower_id.contains("smollm2-360m"))
     {
         cap = cap.min(0.45);
     }
-    if task.requires_tools
-        && !tags.contains("mcp_tools")
-        && !tags.contains("json_schema")
-        && !tags.contains("agentic")
-        && !tags.contains("subscription_cli")
-        && !tags.contains("code")
+    if task.requires_code_generation
+        && !has_code_tag
+        && rung != CostLadderRung::Rung2SubscriptionCli
+        && rung != CostLadderRung::Rung5CloudFrontier
     {
+        cap = cap.min(0.64);
+    }
+    if task.requires_tools && !has_tool_tag && !has_code_tag {
         cap = cap.min(0.52);
     }
     if tags.contains("vision_vlm") && !task.category.to_ascii_lowercase().contains("vision") {
@@ -559,10 +563,12 @@ impl ParetoBanditRouter {
             let capability_quality =
                 estimate_arm_capability_quality(&model, task, prior_mean, rung);
 
-            // 7. Scalarized utility calculation U(k | x_i)
+            // 7. Scalarized utility calculation U(k | x_i) with bounded latency term
+            let bounded_latency_ms = projected_latency_ms.min(800.0);
             let utility = (self.weights.w_quality * sampled_quality)
+                + (0.15 * capability_quality)
                 - (self.weights.w_cost * projected_cost_usd)
-                - (self.weights.w_latency * projected_latency_ms)
+                - (self.weights.w_latency * bounded_latency_ms)
                 - (barrier_phi as f64)
                 - cooldown_penalty;
 
@@ -686,11 +692,37 @@ impl ParetoBanditRouter {
             ));
         }
 
+        let has_real_local_gguf = active_models.iter().any(|m| {
+            m.is_local()
+                && !is_synthetic_placeholder_arm(&m.model_id)
+                && !m.model_id.starts_with("cli/")
+        });
+        let strict_local = task.is_strict_local();
+        let quality_floor = task.effective_min_quality_floor();
+
         let total_tokens = task.total_projected_tokens();
         let cached_in = task.estimated_cached_input_tokens.unwrap_or(0);
         let mut candidates: Vec<FallbackCandidate> = Vec::new();
 
         for model in active_models {
+            if has_real_local_gguf
+                && is_synthetic_placeholder_arm(&model.model_id)
+                && !task.category.eq_ignore_ascii_case("intent_probe")
+            {
+                continue;
+            }
+
+            let rung = classify_cost_ladder_rung(
+                &model.model_id,
+                &model.provider_type,
+                &model.specialty_tags,
+                model.cost_input_per_m,
+                model.cost_output_per_m,
+            );
+            if strict_local && !rung.is_strict_local_safe() {
+                continue;
+            }
+
             // Check authentication credentials for cloud models
             if !model.is_auth_available() {
                 continue;
@@ -743,26 +775,36 @@ impl ParetoBanditRouter {
             // Expected quality E[Q] = alpha / (alpha + beta) for deterministic Pareto fallback ranking
             let prior = fetch_prior(&self.pool, &model.model_id, &task.category).await?;
             let expected_quality = (prior.alpha / (prior.alpha + prior.beta)).clamp(0.0, 1.0);
+            let capability_quality =
+                estimate_arm_capability_quality(&model, task, expected_quality, rung);
+            let floor_penalty = if capability_quality < quality_floor {
+                5.0
+            } else {
+                0.0
+            };
 
             let provider = model.cloud_provider();
             let latency_factor = provider.latency_scaling_factor();
             let projected_latency_ms = (model.ema_latency_ms as f64)
                 * (total_tokens as f64 / 1000.0).max(0.2)
                 * latency_factor;
+            let bounded_latency_ms = projected_latency_ms.min(800.0);
 
             let (in_cooldown, remaining_cd) = self.cooldown_manager.is_quarantined(&model.model_id);
             let cooldown_penalty = if in_cooldown { 10_000.0 } else { 0.0 };
 
             let utility = (self.weights.w_quality * expected_quality)
+                + (0.15 * capability_quality)
                 - (self.weights.w_cost * projected_cost_usd)
-                - (self.weights.w_latency * projected_latency_ms)
+                - (self.weights.w_latency * bounded_latency_ms)
                 - (barrier_phi as f64)
+                - floor_penalty
                 - cooldown_penalty;
 
             candidates.push(FallbackCandidate {
                 model_id: model.model_id,
                 provider,
-                tier_name: model.provider_type,
+                tier_name: rung.label().to_string(),
                 utility_score: utility,
                 projected_cost_usd,
                 projected_latency_ms,

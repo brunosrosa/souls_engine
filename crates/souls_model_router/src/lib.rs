@@ -920,6 +920,76 @@ mod tests {
             None => std::env::remove_var("SOULS_NOUS_OAUTH_ACTIVE"),
         }
     }
+
+    #[tokio::test]
+    async fn test_v0944_alfandega_strict_local_fallback_chain_and_latency_saturation() {
+        let router = setup_test_router(45.0, 850).await;
+
+        let arms = [
+            ModelRecord {
+                model_id: "qwen3-5-4b-agentic-coder-v4-i1-q4-k-s".to_string(),
+                provider_type: "LOCAL".to_string(),
+                vram_base_mb: 2509,
+                kv_cache_cost_per_k: 64,
+                max_context_window: 16384,
+                specialty_tags: "[\"code\",\"rust_ast\",\"mcp_tools\",\"json_schema\"]".to_string(),
+                score_lmarena: 1350,
+                cost_input_per_m: 0.0,
+                cost_output_per_m: 0.0,
+                is_active: true,
+                ema_latency_ms: 7842, // Cold-start spike must NOT dethrone coder arm
+                success_rate_ema: 0.99,
+            },
+            ModelRecord {
+                model_id: "xlam-2-1b-fc-r-q4-k-m".to_string(),
+                provider_type: "LOCAL".to_string(),
+                vram_base_mb: 940,
+                kv_cache_cost_per_k: 64,
+                max_context_window: 8192,
+                specialty_tags: "[\"mcp_tools\",\"json_schema\"]".to_string(),
+                score_lmarena: 1350,
+                cost_input_per_m: 0.0,
+                cost_output_per_m: 0.0,
+                is_active: true,
+                ema_latency_ms: 120,
+                success_rate_ema: 0.99,
+            },
+            ModelRecord {
+                model_id: "cli/agy".to_string(),
+                provider_type: "CLOUD".to_string(),
+                vram_base_mb: 0,
+                kv_cache_cost_per_k: 0,
+                max_context_window: 128000,
+                specialty_tags: "[\"subscription_cli\",\"agentic\",\"code\",\"mcp_tools\"]".to_string(),
+                score_lmarena: 1360,
+                cost_input_per_m: 0.0,
+                cost_output_per_m: 0.0,
+                is_active: true,
+                ema_latency_ms: 450,
+                success_rate_ema: 0.99,
+            },
+        ];
+        for arm in arms {
+            upsert_model(router.pool(), &arm).await.unwrap();
+        }
+
+        let task = TaskContext::new("alfandega_code", "sess_a", "coding", 1500, 500)
+            .with_tools(true)
+            .with_code_generation(true, Some(4))
+            .with_privacy_tier("strict_local");
+
+        let decision = router.route_task(&task).await.unwrap();
+        assert_eq!(decision.model_id, "qwen3-5-4b-agentic-coder-v4-i1-q4-k-s");
+
+        let chain = router.resolve_fallback_chain(&task, 5).await.unwrap();
+        assert_eq!(chain.primary.model_id, "qwen3-5-4b-agentic-coder-v4-i1-q4-k-s");
+        let all_ids: Vec<&str> = std::iter::once(chain.primary.model_id.as_str())
+            .chain(chain.fallbacks.iter().map(|f| f.model_id.as_str()))
+            .collect();
+        assert!(!all_ids.contains(&"tier0_onnx_cpu"));
+        assert!(!all_ids.contains(&"cli/agy"));
+        assert!(!all_ids.contains(&"tier3_cloud_deepseek"));
+    }
 }
 
 
