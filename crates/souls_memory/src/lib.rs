@@ -18,6 +18,7 @@ pub mod session_manager;
 pub mod snapshot;
 pub mod sqlite;
 pub mod thinking;
+pub mod wiki_sync;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -73,6 +74,7 @@ pub use thinking::{
     SocraticThoughtInput, SocraticThoughtRecord, ThinkingContext, ThinkingEngine,
     ThinkingParadigm,
 };
+pub use wiki_sync::{sync_obsidian_wiki_to_l3, WikiSyncOptions, WikiSyncReport};
 pub use souls_protocol::{EpistemicMemoryRecord, EpistemicPartition};
 
 /// Central governance coordinator for all memory, persistence, and graph subsystems.
