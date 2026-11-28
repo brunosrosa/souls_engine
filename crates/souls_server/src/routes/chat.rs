@@ -108,6 +108,12 @@ pub struct ChatCompletionRequest {
     pub parallel_tool_calls: Option<bool>,
     #[serde(default)]
     pub stream_options: Option<Value>,
+    #[serde(default)]
+    pub chat_template_kwargs: Option<Value>,
+    #[serde(default)]
+    pub cache_prompt: Option<bool>,
+    #[serde(default)]
+    pub seed: Option<u64>,
 }
 
 /// Choice in standard non-streaming response.
@@ -258,13 +264,81 @@ pub fn build_upstream_openai_body(payload: &ChatCompletionRequest, model_name: &
         if let Some(ref rf) = payload.response_format {
             obj.insert("response_format".to_string(), serde_json::to_value(rf).unwrap_or(Value::Null));
         }
+        if let Some(ref ctk) = payload.chat_template_kwargs {
+            obj.insert("chat_template_kwargs".to_string(), ctk.clone());
+        }
+        obj.insert("cache_prompt".to_string(), json!(payload.cache_prompt.unwrap_or(true)));
+        if let Some(seed) = payload.seed {
+            obj.insert("seed".to_string(), json!(seed));
+        }
         if stream {
-            if let Some(ref so) = payload.stream_options {
-                obj.insert("stream_options".to_string(), so.clone());
-            }
+            let so = payload
+                .stream_options
+                .clone()
+                .unwrap_or_else(|| json!({"include_usage": true}));
+            obj.insert("stream_options".to_string(), so);
         }
     }
     body
+}
+
+fn resolve_upstream_http_timeout_secs() -> u64 {
+    std::env::var("SOULS_UPSTREAM_TIMEOUT_SECS")
+        .ok()
+        .and_then(|v| v.trim().parse().ok())
+        .filter(|&s| s >= 30)
+        .unwrap_or(900)
+}
+
+/// Extracts real server `usage` token counts (never SSE chunk count) and surfaces
+/// `llama-server` `timings.cache_n` into OpenAI `usage.prompt_tokens_details.cached_tokens`.
+pub fn normalize_upstream_usage_and_cache(parsed: &mut Value) -> (Option<u32>, Option<u32>, Option<u32>) {
+    let cache_n = parsed
+        .get("timings")
+        .and_then(|t| t.get("cache_n"))
+        .and_then(Value::as_u64)
+        .map(|n| n as u32);
+
+    if let Some(cn) = cache_n {
+        if cn > 0 {
+            if parsed.get("usage").and_then(Value::as_object).is_some() {
+                if let Some(usage_obj) = parsed.get_mut("usage").and_then(Value::as_object_mut) {
+                    let details = usage_obj
+                        .entry("prompt_tokens_details")
+                        .or_insert_with(|| json!({}));
+                    if let Some(d_obj) = details.as_object_mut() {
+                        let existing = d_obj
+                            .get("cached_tokens")
+                            .and_then(Value::as_u64)
+                            .unwrap_or(0);
+                        if existing == 0 {
+                            d_obj.insert("cached_tokens".to_string(), json!(cn));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    let pt = parsed
+        .get("usage")
+        .and_then(|u| u.get("prompt_tokens"))
+        .and_then(Value::as_u64)
+        .map(|n| n as u32);
+    let ct = parsed
+        .get("usage")
+        .and_then(|u| u.get("completion_tokens"))
+        .and_then(Value::as_u64)
+        .map(|n| n as u32);
+    let cached = parsed
+        .get("usage")
+        .and_then(|u| u.get("prompt_tokens_details"))
+        .and_then(|d| d.get("cached_tokens"))
+        .and_then(Value::as_u64)
+        .map(|n| n as u32)
+        .or(cache_n);
+
+    (pt, ct, cached)
 }
 
 /// POST /v1/chat/completions handler.
@@ -504,10 +578,11 @@ async fn handle_sync_completion(
     {
         let infer_start = Instant::now();
         let req_body = build_upstream_openai_body(&payload, &model_name, false);
+        let timeout_secs = resolve_upstream_http_timeout_secs();
         match client
             .post(format!("{upstream_endpoint}/v1/chat/completions"))
             .json(&req_body)
-            .timeout(std::time::Duration::from_secs(180))
+            .timeout(std::time::Duration::from_secs(timeout_secs))
             .send()
             .await
         {
@@ -516,10 +591,8 @@ async fn handle_sync_completion(
                     if let Some(obj) = json_resp.as_object_mut() {
                         obj.insert("model".to_string(), json!(model_name));
                     }
-                    let completion_tokens = json_resp["usage"]["completion_tokens"]
-                        .as_u64()
-                        .map(|u| u as u32)
-                        .unwrap_or(64);
+                    let (u_pt, u_ct, _) = normalize_upstream_usage_and_cache(&mut json_resp);
+                    let completion_tokens = u_ct.unwrap_or(64);
                     spawn_outcome_recording(
                         Arc::clone(&state.router),
                         completion_id,
@@ -527,7 +600,7 @@ async fn handle_sync_completion(
                         task_category,
                         true,
                         infer_start.elapsed().as_millis() as f64,
-                        prompt_tokens,
+                        u_pt.unwrap_or(prompt_tokens),
                         completion_tokens,
                     );
                     return (StatusCode::OK, Json(json_resp)).into_response();
@@ -661,16 +734,19 @@ async fn handle_streaming_completion(
         {
             let infer_start = Instant::now();
             let req_body = build_upstream_openai_body(&payload, &stream_model, true);
+            let timeout_secs = resolve_upstream_http_timeout_secs();
             if let Ok(mut resp) = client
                 .post(format!("{upstream_endpoint}/v1/chat/completions"))
                 .json(&req_body)
-                .timeout(std::time::Duration::from_secs(180))
+                .timeout(std::time::Duration::from_secs(timeout_secs))
                 .send()
                 .await
             {
                 if resp.status().is_success() {
                     let mut buf = String::new();
                     let mut emitted = 0u32;
+                    let mut usage_prompt_tokens: Option<u32> = None;
+                    let mut usage_completion_tokens: Option<u32> = None;
                     let mut client_aborted = false;
                     let mut saw_done = false;
 
@@ -697,6 +773,13 @@ async fn handle_streaming_completion(
                                         if let Some(obj) = parsed.as_object_mut() {
                                             obj.insert("model".to_string(), json!(stream_model));
                                         }
+                                        let (u_pt, u_ct, _) = normalize_upstream_usage_and_cache(&mut parsed);
+                                        if let Some(pt) = u_pt {
+                                            usage_prompt_tokens = Some(pt);
+                                        }
+                                        if let Some(ct) = u_ct {
+                                            usage_completion_tokens = Some(ct);
+                                        }
                                         serde_json::to_string(&parsed)
                                             .unwrap_or_else(|_| trimmed.to_string())
                                     } else {
@@ -715,6 +798,10 @@ async fn handle_streaming_completion(
                         let _ = tx.send(Ok(Event::default().data("[DONE]"))).await;
                     }
 
+                    // Always count tokens via upstream usage stats when present (never SSE chunks)
+                    let final_prompt_tokens = usage_prompt_tokens.unwrap_or(prompt_tokens);
+                    let final_completion_tokens = usage_completion_tokens.unwrap_or_else(|| emitted.max(1));
+
                     spawn_outcome_recording(
                         router,
                         stream_cid,
@@ -722,8 +809,8 @@ async fn handle_streaming_completion(
                         task_category,
                         !client_aborted,
                         infer_start.elapsed().as_millis() as f64,
-                        prompt_tokens,
-                        emitted.max(1),
+                        final_prompt_tokens,
+                        final_completion_tokens,
                     );
                     return;
                 }
@@ -926,5 +1013,26 @@ mod tests {
         assert_eq!(upstream["tools"][0]["function"]["name"], "outline");
         assert_eq!(upstream["tool_choice"], "auto");
         assert_eq!(upstream["messages"][2]["role"], "tool");
+        assert_eq!(upstream["cache_prompt"], true);
+
+        let req_stream: ChatCompletionRequest = serde_json::from_value(serde_json::json!({
+            "model": "lfm3-1-7b-q4-k-m",
+            "messages": [{"role": "user", "content": "hi"}],
+            "chat_template_kwargs": {"enable_thinking": false},
+            "stream": true
+        })).unwrap();
+        let upstream_stream = build_upstream_openai_body(&req_stream, "lfm3-1-7b-q4-k-m", true);
+        assert_eq!(upstream_stream["chat_template_kwargs"]["enable_thinking"], false);
+        assert_eq!(upstream_stream["stream_options"]["include_usage"], true);
+
+        let mut raw_ev = serde_json::json!({
+            "usage": {"prompt_tokens": 120, "completion_tokens": 48},
+            "timings": {"cache_n": 96}
+        });
+        let (pt, ct, cached) = normalize_upstream_usage_and_cache(&mut raw_ev);
+        assert_eq!(pt, Some(120));
+        assert_eq!(ct, Some(48));
+        assert_eq!(cached, Some(96));
+        assert_eq!(raw_ev["usage"]["prompt_tokens_details"]["cached_tokens"], 96);
     }
 }
