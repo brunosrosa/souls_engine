@@ -637,5 +637,25 @@ Fechamento completo das dívidas técnicas da Fase 2 em commits *Single-Crate* a
   - `souls_server`: **99/99 PASS** (`--test-threads=1`, `0` warnings).
   - Regressão Fase 1 ao vivo (`v0.9.4+5`): `route_subtask` (`strict_local`) mantido 100% em `degrau_1_local_silicio` e `POST /v1/chat/completions` (`model="auto"`, `stream=true`, `tools`) com `44` chunks normalizados (`models_seen=["qwen3-5-4b-agentic-coder-v4-i1-q4-k-s"]`, `saw_tool_delta=true`, `saw_done=true`).
 
+---
+
+## Entrega Alfândega Geral & Fechamento — `v0.9.4+6` (2026-11-28)
+
+Fechamento definitivo das pontas soltas apontadas na revisão geral pré-`v0.9.5` em commits *Single-Crate* atômicos (`72d0446`, `998ccd7`, `ac4f9b7`, `fe57ea2`, `18c9ba1`, `b3c06c9`), com deploy release atualizado em `%LOCALAPPDATA%\SoulsEngine\` (`souls_server.exe`, `souls_engine.exe`, `souls_arena.exe`) e validação ao vivo:
+
+- **`F1` (`TokenBudgetExceeded` coerente sob `strict_local`):** `route_subtask` passou a filtrar exclusivamente braços `LOCAL` reais (`provider_type = 'LOCAL'`, excluindo `cli/%` e placeholders) quando `privacy_tier == "strict_local"`; chamada com `24000` tokens agora retorna `-32012` com `max_active_context_tokens: 16000` e `corrective_action` coerente (zero vazamento de `131072`).
+- **`F2` (`BUG-002` completo na UI/docs):** Eliminadas todas as ocorrências residuais de `raw/inbox/` e `raw/research/` em HTML/JS/Rust/Roadmap (`/dashboard` auditado ao vivo com `0` ocorrências).
+- **`F3` (Versão dinâmica na topbar + contagem `99`):** `topbar.html` agora injeta `env!("CARGO_PKG_VERSION")` em runtime via `templates::dashboard_html()` (`(0.9.4+6)` no `/dashboard`), e `subagents.html` exibe `99 Ferramentas MCP Nativas`.
+- **`F4` (Observabilidade UI Fase 2):** Adicionado `agy: 'Antigravity CLI (agy)'` no Google Doctor UI, badge `active-hermes-kanban-badge` lendo `kanban_db_audit.counts_by_status.{archived,blocked}` (`36 arq / 7 bloq (15 eco residual)`) e botão 1-clique `"Sincronizar Obsidian wiki/"` na aba Auto-Evolução & Aprendizado.
+- **`F5` (Cold-start Empirical-Bayes no ParetoBandit):** Amostragem Beta ancorada em `CapQ` proporcional às tentativas não observadas; teste unitário + regressão em `souls_model_router` (**31/31 PASS**).
+- **`F6` (Pruning seguro no `wiki_sync.rs`):** Notas `wiki:*` / `wiki_mem:*` da partição `EVOLVING` removidas/arquivadas fora de `wiki/` são limpas automaticamente em syncs completos sem preempção/truncamento, preservando `EpistemicPartition::Stable` (**47/47 PASS** em `souls_memory`).
+- **`F7` (Distribuição `souls_arena.exe`, `Stdio::null()` e `AGENTS.md`):** `install_souls.ps1` distribui `souls_arena.exe` junto ao daemon; adicionado `tools/clean_build_cache.ps1` (`41,06 GB` livres em `Z:\`); `Stdio::null()` fechado nos 4 `Command::output()` legados (`30/30 PASS` em `souls_llm_inventory`, `100/100 PASS` em `souls_server`); Red Line #5 em `AGENTS.md` alinhada para `11 crates canônicas`.
+- **Pendência `c1` encerrada & Catnap validado ao vivo:** Após autorização do Arquiteto, `POST /api/v1/harness/pins/resign` atualizou os 4 pinos (`AGENTS.md`, `hermes/SOUL.md`, `MEMORY.md`, `USER.md`) para `pins_verified: true`, `watch_drift_count: 0`; pulso manual em `obsidian_wiki_sync` completou em `173,77 ms` com `$0.00` e `0 MB VRAM`.
+- **Telemetria real de recursos medida & oportunidade para distribuição agnóstica (`v0.9.6–v1.0.0`):**
+  - Estado ocioso medido no host real: `54,2 MB` Working Set (`37,69 MB` Private Bytes), `24` threads, `229` handles, `0 MB` VRAM alocada pelo `souls_engine.exe` (`llama-server.exe` descarregado), e `~2,47%–3,32%` de CPU ociosa (`~0,39s/s` em 16 cores lógicos).
+  - Causa identificada do baseline de CPU ociosa: múltiplas conexões SSE abertas em `/api/v1/telemetry/stream` (cada aba/cliente aberto cria uma task com `interval(1500ms)` chamando `read_finops_config_limits()` — leitura/parse de TOML em disco — e `wd.sample_once()`).
+  - **Registro de melhoria (`Modo Silencioso / Game-Mode`):** consolidar `/api/v1/telemetry/stream` em um único canal `tokio::sync::broadcast` alimentado apenas quando há assinantes (`>= 1` cliente) e cachear `souls_config.toml` em RAM (recarregar por `mtime` ou evento de escrita); aplicar prioridade `BELOW_NORMAL_PRIORITY_CLASS` / Windows 11 EcoQoS no daemon/workers de fundo; detectar carga alta externa na GPU (>80% util ou processo fullscreen/jogo) para suspender varreduras Catnap/background automaticamente durante jogos.
+- **Status final:** **BASE `v0.9.4+6` 100% QUITADA — PRONTA PARA `v0.9.5` (Souls Anthropophagy).**
+
 
 

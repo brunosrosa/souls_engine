@@ -1,7 +1,7 @@
 # SOULS_ENGINE_ROADMAP_NEXT_DELIVERIES.md — Roadmap Canônico de Entregas & Evolução Rumo à v1.0
 
 > **STATUS DO DOCUMENTO:** CANÔNICO & VINCULANTE (DOCS-AS-GUARDRAILS)
-> **VERSÃO CONSOLIDADA:** v0.9.4+2 (Novembro/2026) ➔ Meta Final: v1.0.0 Real
+> **VERSÃO CONSOLIDADA:** v0.9.4+6 (Novembro/2026) ➔ Meta Final: v1.0.0 Real
 > **ARQUITETURA:** 11 Crates Canônicas Bare-Metal (Rust/Tokio) • Loopback HTTP/SSE `127.0.0.1:9123`  
 > **SIMBIOSE:** Hermes Agent Desktop (Python 3.11) + Antigravity CLI + Web Dashboard SPA  
 > **SSOT DE DADOS:** `Z:\souls_engine\.souls_data\db\souls_heuristic_vault.db` (FrankenSQLite STRICT WAL)
@@ -172,9 +172,11 @@ A jornada da versão 0.5.0 até a 1.0.0 é dividida em **5 Milestones Sequenciai
 ├───────────────┼──────────────────────────────────┼───────────────────────────────┤
 │ v0.9.4+3      │ Hardening, Governança & Systray  │ [CONCLUÍDO] P0/P1 + 97 Tools  │
 ├───────────────┼──────────────────────────────────┼───────────────────────────────┤
+│ v0.9.4+4..+6  │ Hermes Unblock, Wiki L3 & Alfând.│ [CONCLUÍDO] 99 Tools + Arena  │
+├───────────────┼──────────────────────────────────┼───────────────────────────────┤
 │ v0.9.5 (PRÓX) │ Souls Anthropophagy (Repo Miner) │ 85+ Colunas Google Sheets SSOT│
 ├───────────────┼──────────────────────────────────┼───────────────────────────────┤
-│ v0.9.6–v0.9.9 │ Revisões, Refinos & Hardening    │ Correções, Backlog & Feedback │
+│ v0.9.6–v0.9.9 │ Revisões, Refinos & Game-Mode    │ Whisper-Quiet SSE/EcoQoS + Fix│
 ├───────────────┼──────────────────────────────────┼───────────────────────────────┤
 │ v1.0.0 REAL   │ Universalização & Distribuição   │ Auto-Tuning, Installer 1-Click│
 └───────────────┴──────────────────────────────────┴───────────────────────────────┘

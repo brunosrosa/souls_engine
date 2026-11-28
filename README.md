@@ -4,7 +4,7 @@
 > *Exoesqueleto Cognitivo Bare-Metal e Prótese de Função Executiva de Baixo Nível.*
 
 [![Rust](https://img.shields.io/badge/Rust-2021_Edition-orange?logo=rust)](https://www.rust-lang.org/)
-[![Version](https://img.shields.io/badge/Version-0.9.4+3--Canônica-blueviolet)](#-sumário-executivo)
+[![Version](https://img.shields.io/badge/Version-0.9.4+6--Canônica-blueviolet)](#-sumário-executivo)
 [![Platform](https://img.shields.io/badge/Platform-Windows_11_NT_Bare--Metal-blue?logo=windows)](https://microsoft.com)
 [![Storage](https://img.shields.io/badge/FS-Dev_Drive_ReFS_CoW-darkgreen)](https://learn.microsoft.com/windows/dev-drive/)
 [![Hardware](https://img.shields.io/badge/Hardware-Intel_i9_+_RTX_2060m-76b900?logo=nvidia)](https://nvidia.com)
@@ -21,7 +21,7 @@
 3. [Topologia Canônica das 11 Crates](#-topologia-canônica-das-11-crates)
 4. [Governança Físico-Computacional e Silício (RTX 2060m)](#-governança-físico-computacional-e-silício-rtx-2060m)
 5. [Matriz Simbiótica com o Hermes Agent](#-matriz-simbiótica-com-o-hermes-agent)
-6. [Catálogo MCP e Revelação Progressiva (97 Ferramentas)](#-catálogo-mcp-e-revelação-progressiva-97-ferramentas)
+6. [Catálogo MCP e Revelação Progressiva (99 Ferramentas)](#-catálogo-mcp-e-revelação-progressiva-99-ferramentas)
 7. [Dashboard Web Headless Modular (ADR-012)](#-dashboard-web-headless-modular-adr-012)
 8. [Como Ligar o Souls Engine Hoje](#-como-ligar-o-souls-engine-hoje)
 9. [Como Rodar as Tools via MCP Hoje (Hermes & IDEs)](#-como-rodar-as-tools-via-mcp-hoje-hermes--ides)
@@ -207,7 +207,7 @@ O ecossistema opera através de uma parceria simbiótica estritamente delimitada
 
 ---
 
-## 🛠️ Catálogo MCP e Revelação Progressiva (97 Ferramentas)
+## 🛠️ Catálogo MCP e Revelação Progressiva (99 Ferramentas)
 
 Para anular o paradoxo do inchaço de contexto (*Context Bloat* — onde esquemas estáticos consomem mais de 15.000 tokens no prompt), o Souls Engine adota a **Revelação Progressiva de Ferramentas (Progressive Tool Disclosure)**:
 
@@ -219,7 +219,7 @@ Para anular o paradoxo do inchaço de contexto (*Context Bloat* — onde esquema
                                        │ Invoca 'tool_search(namespace)' + 'tool_dispatch'
                                        ▼
 ┌─────────────────────────────────────────────────────────────────────────────┐
-│            NÍVEL 1: CATÁLOGOS DINÂMICOS (89 Progressivas = 97 Total)        │
+│            NÍVEL 1: CATÁLOGOS DINÂMICOS (91 Progressivas = 99 Total)        │
 │   code.*     ──► AST Tree-sitter, Callers/Callees, Myers Diff               │
 │   context.*  ──► Compressão LEAN, CCR De/Rehydration, Multi-Read            │
 │   memory.*   ──► Grafo LadybugDB, Observações, SQLite STRICT, LanceDB       │
@@ -233,7 +233,7 @@ Para anular o paradoxo do inchaço de contexto (*Context Bloat* — onde esquema
 └─────────────────────────────────────────────────────────────────────────────┘
 ```
 
-### Relação Canônica das 97 Ferramentas por Namespace
+### Relação Canônica das 99 Ferramentas por Namespace
 
 - **Meta-Ferramentas (Boot Nível 0):** `tool_search` (busca semântica por namespace/keyword) e `tool_dispatch` (gateway universal para clientes MCP estritos como o Hermes Agent).
 - **`code.*` (Cirurgia de Código & AST):**
@@ -256,7 +256,7 @@ Para anular o paradoxo do inchaço de contexto (*Context Bloat* — onde esquema
   - `knowledge`: Versionamento e recuperação de diretrizes epistêmicas.
   - `mem_search` / `mem_open_nodes` / `mem_read_graph`: Navegação no grafo LadybugDB.
   - `mem_create_entities` / `mem_create_relations` / `mem_add_observations`: Expansão do grafo.
-  - `mem_delete_entities` / `mem_delete_relations` / `mem_delete_observations`: Expurgo sanitizado.
+  - `mem_delete_entities` / `mem_delete_relations` / `mem_delete_observations` / `mem_sync_wiki`: Expurgo sanitizado e sincronização incremental `wiki/ -> L3`.
   - `handoff` / `sub_agent`: Coordenação e persistência de troca de turno de subagentes delegados.
 - **`think.*` (Cognição Socrática & DAG):**
   - `thinking`: Freio cognitivo socrático (`core_think`) com ramificação de hipóteses em grafo DAG.
@@ -266,7 +266,7 @@ Para anular o paradoxo do inchaço de contexto (*Context Bloat* — onde esquema
   - `route_subtask`: Despacho multiobjetivo ParetoBandit com barreira termodinâmica $\Phi$.
   - `repo_heatmap`: Medição do calor (*Frecency*) de arquivos via commit graph do `gitoxide`.
   - `repo_impact`: Cálculo do raio de impacto (*Blast Radius*) de alterações via BFS reversa.
-  - `feedback` / `metrics` / `sys_time`: Telemetria de cache, hardware e timestamps de precisão.
+  - `feedback` / `metrics` / `sys_time` / `hermes_kanban_audit`: Telemetria de cache, hardware, timestamps e auditoria read-only do Kanban Hermes.
 - **`sys.*` (Sistema & Ferramentas de Apoio):**
   - `tree` / `search`: Exploração de arquivos e regex em memória.
   - `shell` / `execute`: Terminal isolado e execução em sandbox AppContainer/JobObject.
@@ -290,7 +290,7 @@ O Souls Engine oferece observabilidade visual e governança em tempo real atrav�
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────────┐
-│                   SOULS ENGINE DASHBOARD 0.9.4+3 (HEADLESS)                  │
+│                   SOULS ENGINE DASHBOARD 0.9.4+6 (HEADLESS)                  │
 ├───────────────┬─────────────────────────────────────────────────────────────┤
 │ 🎯 Cockpit    │ Overview, Voz & Visão Híbrida (1-clique), Agent Inbox, Pulse│
 │ 🌍 Life Hub   │ Google Personal Hub, Gemini Notebooks, Auto-Sync & Pulso    │
@@ -677,7 +677,7 @@ Antes de propor novas implementações ou alterar contratos existentes, consulte
 
 - **Manifesto Canônico:** [`docs/SOULS_CANON_MANIFEST.md`](file:///Z:/souls_engine/docs/SOULS_CANON_MANIFEST.md)
 - **Especificação das 11 Crates:** [`docs/architecture/CRATES_SPECIFICATION.md`](file:///Z:/souls_engine/docs/architecture/CRATES_SPECIFICATION.md)
-- **Contratos das Ferramentas MCP (97 atuais):** [`docs/contracts/MCP_TOOL_CONTRACTS.md`](file:///Z:/souls_engine/docs/contracts/MCP_TOOL_CONTRACTS.md)
+- **Contratos das Ferramentas MCP (99 atuais):** [`docs/contracts/MCP_TOOL_CONTRACTS.md`](file:///Z:/souls_engine/docs/contracts/MCP_TOOL_CONTRACTS.md)
 - **Esquemas DDL FrankenSQLite & Arrow (`16` Tabelas `STRICT`):** [`docs/storage/SCHEMAS_DDL_MANIFEST.md`](file:///Z:/souls_engine/docs/storage/SCHEMAS_DDL_MANIFEST.md)
 - **Mapa Forense do Código Legado:** [`docs/migration/DONOR_EXTRACTION_MAP.md`](file:///Z:/souls_engine/docs/migration/DONOR_EXTRACTION_MAP.md)
 - **Registros de Decisões Arquiteturais (ADRs):** [`docs/decisions/adrs/`](file:///Z:/souls_engine/docs/decisions/adrs/) (ADR-001 a ADR-034)
