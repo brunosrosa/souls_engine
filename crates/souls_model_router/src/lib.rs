@@ -871,6 +871,55 @@ mod tests {
         assert_eq!(d5.cost_ladder_rung, CostLadderRung::Rung5CloudFrontier);
         assert!(d5.requires_human_approval);
     }
+
+    #[test]
+    fn test_v0944_subscription_cli_and_nous_oauth_auth_available() {
+        let prev_enforce = std::env::var("SOULS_ENFORCE_CLOUD_AUTH").ok();
+        let prev_oauth = std::env::var("SOULS_NOUS_OAUTH_ACTIVE").ok();
+        std::env::set_var("SOULS_ENFORCE_CLOUD_AUTH", "1");
+
+        let cli_arm = ModelRecord {
+            model_id: "cli/agy".to_string(),
+            provider_type: "CLOUD".to_string(),
+            vram_base_mb: 0,
+            kv_cache_cost_per_k: 0,
+            max_context_window: 128000,
+            specialty_tags: "[\"subscription_cli\",\"agentic\"]".to_string(),
+            score_lmarena: 1360,
+            cost_input_per_m: 0.0,
+            cost_output_per_m: 0.0,
+            is_active: true,
+            ema_latency_ms: 400,
+            success_rate_ema: 0.99,
+        };
+        assert!(cli_arm.is_auth_available());
+
+        std::env::set_var("SOULS_NOUS_OAUTH_ACTIVE", "1");
+        let nous_arm = ModelRecord {
+            model_id: "nous/deephermes-3-llama-3-8b-preview".to_string(),
+            provider_type: "CLOUD".to_string(),
+            vram_base_mb: 0,
+            kv_cache_cost_per_k: 0,
+            max_context_window: 131072,
+            specialty_tags: "[\"reasoning\"]".to_string(),
+            score_lmarena: 1200,
+            cost_input_per_m: 0.15,
+            cost_output_per_m: 0.30,
+            is_active: true,
+            ema_latency_ms: 400,
+            success_rate_ema: 0.99,
+        };
+        assert!(nous_arm.is_auth_available());
+
+        match prev_enforce {
+            Some(v) => std::env::set_var("SOULS_ENFORCE_CLOUD_AUTH", v),
+            None => std::env::remove_var("SOULS_ENFORCE_CLOUD_AUTH"),
+        }
+        match prev_oauth {
+            Some(v) => std::env::set_var("SOULS_NOUS_OAUTH_ACTIVE", v),
+            None => std::env::remove_var("SOULS_NOUS_OAUTH_ACTIVE"),
+        }
+    }
 }
 
 

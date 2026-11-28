@@ -76,7 +76,10 @@ impl ModelRecord {
     /// Local models always return true. Cloud models verify their environment variables.
     #[inline]
     pub fn is_auth_available(&self) -> bool {
-        if self.is_local() {
+        if self.is_local()
+            || self.model_id.starts_with("cli/")
+            || self.specialty_tags.contains("subscription_cli")
+        {
             return true;
         }
         // In Cargo unit and integration test harnesses, allow synthetic arms
@@ -86,6 +89,13 @@ impl ModelRecord {
             return true;
         }
         let p = self.cloud_provider();
+        if p == CloudProvider::NousPortal
+            && std::env::var("SOULS_NOUS_OAUTH_ACTIVE")
+                .map(|v| v.trim() == "1" || v.eq_ignore_ascii_case("true"))
+                .unwrap_or(false)
+        {
+            return true;
+        }
         let env_var = p.auth_header_env();
         if env_var.is_empty() {
             return true;
