@@ -22,7 +22,7 @@ use crate::error::MemoryError;
 use crate::evolve::is_residue_ladybug_node;
 use crate::ladybug::{OntologicalEdge, OntologicalNode};
 use crate::snapshot::sha256_hex;
-use crate::sqlite::{get_epistemic_memory, upsert_epistemic_memory};
+use crate::sqlite::{delete_epistemic_memory, get_epistemic_memory, upsert_epistemic_memory};
 use crate::{EpistemicMemoryRecord, EpistemicPartition, SoulsMemoryStore};
 
 const ALLOWED_WIKI_SUBDIRS: [&str; 4] = ["entities", "concepts", "summaries", "queries"];
@@ -65,6 +65,8 @@ pub struct WikiSyncReport {
     pub notes_ingested: usize,
     pub notes_unchanged: usize,
     pub notes_skipped: usize,
+    #[serde(default)]
+    pub notes_pruned: usize,
     pub edges_upserted: usize,
     pub memories_upserted: usize,
     pub preempted: bool,
@@ -436,6 +438,7 @@ pub async fn sync_obsidian_wiki_to_l3(
     .await?;
 
     let mut existing_hashes: HashMap<String, String> = HashMap::with_capacity(existing_rows.len());
+    let mut existing_wiki_ids: Vec<String> = Vec::with_capacity(existing_rows.len());
     let mut stem_to_node_id: BTreeMap<String, String> = BTreeMap::new();
     let mut active_graph_ids: HashSet<String> = HashSet::with_capacity(existing_rows.len());
 
@@ -443,6 +446,7 @@ pub async fn sync_obsidian_wiki_to_l3(
         let id: String = row.get(0);
         let canonical_name: String = row.get(1);
         let meta_str: String = row.get(2);
+        existing_wiki_ids.push(id.clone());
         active_graph_ids.insert(id.clone());
         stem_to_node_id.insert(canonical_name.to_ascii_lowercase(), id.clone());
         if let Ok(val) = serde_json::from_str::<serde_json::Value>(&meta_str) {
@@ -466,6 +470,8 @@ pub async fn sync_obsidian_wiki_to_l3(
         .unwrap_or_default()
         .as_secs() as i64;
     let mut parsed_for_edges: Vec<ParsedWikiNote> = Vec::new();
+    let mut current_vault_node_ids: HashSet<String> = HashSet::new();
+    let mut truncated_by_max_notes = false;
 
     // 3. Pass 1: Incremental node + epistemic_memories ingestion with < 1 ms preemption check.
     for (subdir, path) in candidates {
@@ -484,6 +490,7 @@ pub async fn sync_obsidian_wiki_to_l3(
             report.notes_skipped += 1;
             continue;
         }
+        current_vault_node_ids.insert(parsed.node_id.clone());
 
         if !options.force_full
             && existing_hashes
@@ -498,6 +505,7 @@ pub async fn sync_obsidian_wiki_to_l3(
         }
 
         if report.notes_ingested >= max_notes {
+            truncated_by_max_notes = true;
             continue;
         }
 
@@ -624,6 +632,33 @@ pub async fn sync_obsidian_wiki_to_l3(
                     report.edges_upserted += 1;
                 }
             }
+        }
+    }
+
+    // 5. Pass 3: Safe pruning of EVOLVING wiki notes deleted/moved out of curated wiki/ on full pass.
+    if !report.preempted && !truncated_by_max_notes {
+        for stale_node_id in existing_wiki_ids {
+            if preempt_flag.is_some_and(|flag| flag.load(Ordering::Acquire)) {
+                report.preempted = true;
+                break;
+            }
+            if current_vault_node_ids.contains(&stale_node_id) {
+                continue;
+            }
+            let mem_id = stale_node_id.replacen("wiki:", "wiki_mem:", 1);
+            let existing_mem = get_epistemic_memory(&pool, &mem_id).await?;
+            if existing_mem
+                .as_ref()
+                .is_some_and(|m| m.partition == EpistemicPartition::Stable)
+            {
+                // Preserve EpistemicPartition::Stable immutability even if file left wiki/.
+                continue;
+            }
+            if existing_mem.is_some() {
+                delete_epistemic_memory(&pool, &mem_id).await?;
+            }
+            store.ladybug().delete_node(&pool, &stale_node_id).await?;
+            report.notes_pruned += 1;
         }
     }
 

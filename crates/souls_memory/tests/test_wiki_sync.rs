@@ -154,3 +154,113 @@ async fn test_obsidian_wiki_to_l3_ingestion_idempotency_edges_exclusions_and_pre
     assert_eq!(r3.memories_upserted, 1);
     assert_eq!(r3.edges_upserted, 0);
 }
+
+#[tokio::test]
+async fn test_wiki_sync_prunes_deleted_evolving_notes_and_preserves_stable() {
+    let store = SoulsMemoryStore::new_in_memory().await.unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let vault = tmp.path();
+
+    write_lf(
+        &vault.join("wiki/entities/alpha.md"),
+        "---\ntype: entity\ntags: [prune]\n---\n\n# Alpha\n\nRelacionado a [[beta]].\n",
+    );
+    write_lf(
+        &vault.join("wiki/entities/beta.md"),
+        "---\ntype: entity\ntags: [stable]\n---\n\n# Beta\n\nNota que sera promovida para STABLE.\n",
+    );
+    write_lf(
+        &vault.join("wiki/entities/gamma.md"),
+        "---\ntype: entity\ntags: [keep]\n---\n\n# Gamma\n\nNota mantida no cofre.\n",
+    );
+
+    let r1 = sync_obsidian_wiki_to_l3(
+        &store,
+        vault,
+        WikiSyncOptions {
+            force_full: false,
+            max_notes: 100,
+        },
+        None,
+    )
+    .await
+    .unwrap();
+    assert_eq!(r1.notes_ingested, 3);
+    assert_eq!(r1.notes_pruned, 0);
+
+    let pool = store.pool();
+    sqlx::query("UPDATE epistemic_memories SET partition = 'STABLE' WHERE id = 'wiki_mem:entities:beta'")
+        .execute(&*pool)
+        .await
+        .unwrap();
+
+    // Remove alpha and beta from curated wiki/, while adding delta & epsilon to test max_notes truncation guard
+    std::fs::remove_file(vault.join("wiki/entities/alpha.md")).unwrap();
+    std::fs::remove_file(vault.join("wiki/entities/beta.md")).unwrap();
+    write_lf(
+        &vault.join("wiki/entities/delta.md"),
+        "---\ntype: entity\n---\n\n# Delta\n\nNova nota 1.\n",
+    );
+    write_lf(
+        &vault.join("wiki/entities/epsilon.md"),
+        "---\ntype: entity\n---\n\n# Epsilon\n\nNova nota 2.\n",
+    );
+
+    // Partial sync (max_notes = 1 truncates new ingestions) must suppress pruning
+    let r_trunc = sync_obsidian_wiki_to_l3(
+        &store,
+        vault,
+        WikiSyncOptions {
+            force_full: false,
+            max_notes: 1,
+        },
+        None,
+    )
+    .await
+    .unwrap();
+    assert_eq!(r_trunc.notes_ingested, 1);
+    assert_eq!(r_trunc.notes_pruned, 0);
+
+    // Full pass finishes remaining note AND prunes deleted EVOLVING alpha while preserving STABLE beta
+    let r_full = sync_obsidian_wiki_to_l3(
+        &store,
+        vault,
+        WikiSyncOptions {
+            force_full: false,
+            max_notes: 100,
+        },
+        None,
+    )
+    .await
+    .unwrap();
+    assert_eq!(r_full.notes_ingested, 1);
+    assert_eq!(r_full.notes_pruned, 1);
+
+    // Verify alpha node and memory removed
+    let alpha_node: Option<String> =
+        sqlx::query_scalar("SELECT id FROM ladybug_nodes WHERE id = 'wiki:entities:alpha'")
+            .fetch_optional(&*pool)
+            .await
+            .unwrap();
+    assert!(alpha_node.is_none(), "Deleted EVOLVING wiki node must be pruned");
+    assert!(
+        souls_memory::get_epistemic_memory(&pool, "wiki_mem:entities:alpha")
+            .await
+            .unwrap()
+            .is_none(),
+        "Deleted EVOLVING wiki memory must be pruned"
+    );
+
+    // Verify STABLE beta node and memory preserved
+    let beta_node: Option<String> =
+        sqlx::query_scalar("SELECT id FROM ladybug_nodes WHERE id = 'wiki:entities:beta'")
+            .fetch_optional(&*pool)
+            .await
+            .unwrap();
+    assert_eq!(beta_node.as_deref(), Some("wiki:entities:beta"));
+    let beta_mem = souls_memory::get_epistemic_memory(&pool, "wiki_mem:entities:beta")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(beta_mem.partition, EpistemicPartition::Stable);
+}
