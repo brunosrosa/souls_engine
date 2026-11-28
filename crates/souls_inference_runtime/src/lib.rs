@@ -69,7 +69,8 @@ pub use vision_ephemeral::{
     EPHEMERAL_VLM_MAX_TEMP_C, EPHEMERAL_VLM_MAX_VRAM_USED_MB,
 };
 pub use warm_server::{
-    compute_warm_server_plan, probe_local_llama_server_health, ManagedLlamaServer,
+    compute_warm_server_plan, compute_warm_server_plan_with_alias,
+    probe_local_llama_server_health, strip_windows_unc_prefix, ManagedLlamaServer,
     WarmServerConfig, WarmServerLaunchPlan, WarmServerStatus,
 };
 pub use souls_protocol::{

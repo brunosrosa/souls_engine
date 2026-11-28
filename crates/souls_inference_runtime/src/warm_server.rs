@@ -101,6 +101,13 @@ pub struct WarmServerLaunchPlan {
     pub args: Vec<String>,
 }
 
+/// Strips the Windows extended-length UNC prefix (`\\?\`) from a canonicalized path.
+#[must_use]
+pub fn strip_windows_unc_prefix(path: &Path) -> String {
+    let raw = path.to_string_lossy();
+    raw.strip_prefix(r"\\?\").unwrap_or(&raw).to_string()
+}
+
 /// Computes a hardware-aware launch plan (`--jinja`, WDDM ceiling, thermal/VRAM CPU fallback).
 #[must_use]
 pub fn compute_warm_server_plan(
@@ -110,6 +117,20 @@ pub fn compute_warm_server_plan(
     port: u16,
     parallel_slots: u32,
 ) -> WarmServerLaunchPlan {
+    compute_warm_server_plan_with_alias(model_path, None, snap, requested_ctx, port, parallel_slots)
+}
+
+/// Computes a hardware-aware launch plan with an optional clean `--alias` model identifier.
+#[must_use]
+pub fn compute_warm_server_plan_with_alias(
+    model_path: &Path,
+    model_alias: Option<&str>,
+    snap: &HardwareSnapshot,
+    requested_ctx: Option<u32>,
+    port: u16,
+    parallel_slots: u32,
+) -> WarmServerLaunchPlan {
+    let clean_model_path = strip_windows_unc_prefix(model_path);
     let gguf_mb = std::fs::metadata(model_path)
         .map(|m| (m.len() / (1024 * 1024)) as u32)
         .unwrap_or(0);
@@ -127,9 +148,9 @@ pub fn compute_warm_server_plan(
 
     let slots = parallel_slots.max(1);
     let host = "127.0.0.1".to_string();
-    let args = vec![
+    let mut args = vec![
         "--model".to_string(),
-        model_path.to_string_lossy().to_string(),
+        clean_model_path,
         "--host".to_string(),
         host.clone(),
         "--port".to_string(),
@@ -144,6 +165,10 @@ pub fn compute_warm_server_plan(
         "--flash-attn".to_string(),
         "auto".to_string(),
     ];
+    if let Some(alias) = model_alias.map(str::trim).filter(|s| !s.is_empty()) {
+        args.push("--alias".to_string());
+        args.push(alias.to_string());
+    }
 
     WarmServerLaunchPlan {
         model_path: model_path.to_path_buf(),
@@ -341,8 +366,9 @@ impl ManagedLlamaServer {
             })?;
             wd.snapshot()
         };
-        let plan = compute_warm_server_plan(
+        let plan = compute_warm_server_plan_with_alias(
             &canonical_target,
+            Some(model_slug),
             &snap,
             requested_ctx,
             port,
@@ -531,6 +557,19 @@ mod tests {
         assert!(plan.args.contains(&"--jinja".to_string()));
         assert!(plan.args.contains(&"--n-gpu-layers".to_string()));
         assert!(plan.args.contains(&"99".to_string()));
+
+        let plan_alias = compute_warm_server_plan_with_alias(
+            Path::new(r"\\?\Z:\models\qwen3.5-4b.gguf"),
+            Some("qwen3-5-4b-agentic-coder-v4-i1-q4-k-s"),
+            &snap,
+            None,
+            8080,
+            2,
+        );
+        assert!(plan_alias.args.contains(&r"Z:\models\qwen3.5-4b.gguf".to_string()));
+        assert!(!plan_alias.args.iter().any(|a| a.starts_with(r"\\?\")));
+        assert!(plan_alias.args.contains(&"--alias".to_string()));
+        assert!(plan_alias.args.contains(&"qwen3-5-4b-agentic-coder-v4-i1-q4-k-s".to_string()));
     }
 
     #[test]
