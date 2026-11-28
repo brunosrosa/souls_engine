@@ -1,0 +1,23 @@
+{
+  "name": "baseline-rtx2060",
+  "base_url": "http://127.0.0.1:9123",
+  "model": "lfm3-1-7b-q4-k-m",
+  "health_timeout_s": 120,
+  "concurrency": 1,
+  "prefill_lengths": [4096],
+  "extra_body": {
+    "chat_template_kwargs": {
+      "enable_thinking": false
+    }
+  },
+  "temperature": 0.2,
+  "memory": {
+    "cap_gib": 5.17,
+    "probe": [
+      "builtin:windows_vram"
+    ],
+    "interval_s": 2
+  },
+  "require_ac": true,
+  "check_prefix_cache": true
+}
