@@ -1,23 +1,95 @@
 //! Type 1: HardwareProfile benchmark battery implementation.
 
+use std::path::PathBuf;
 use std::time::Instant;
 use souls_inference_runtime::HardwareWatchdog;
-use crate::domain::engine::{ArenaInferEngine, InferenceRunParams};
+use crate::domain::engine::{ArenaInferEngine, EngineType, InferenceRunParams};
 use crate::domain::model::ModelDescriptor;
 use crate::domain::result::HardwareProfileResult;
 use crate::error::ArenaError;
 use crate::harness::nvml_guard::{
-    check_hardware_safeguards, get_current_process_ram_mb, SAFE_WDDM_VRAM_CEILING_MB,
+    check_hardware_safeguards_for_model, get_current_process_ram_mb, SAFE_WDDM_VRAM_CEILING_MB,
 };
 
-/// Executes Type 1 HardwareProfile on the specified model and engine.
+const TYPE1_PROMPT_PANEL: [&str; 6] = [
+    "Write a Python implementation of an LRU cache with O(1) get and put, with docstrings and tests.",
+    "Explain, step by step, how TCP congestion control works, including slow start and fast recovery.",
+    "Write a short story (about 300 words) about a lighthouse keeper who finds a message in a bottle.",
+    "Compare B-trees and LSM-trees for a write-heavy database workload. Use a table and give a recommendation.",
+    "Write a bash script that backs up a directory to a timestamped tar.gz and keeps only the last 7 backups.",
+    "Summarise the causes and consequences of the 1929 stock market crash in three concise paragraphs.",
+];
+
+/// Computes the statistical median of a non-empty slice of finite values.
+pub fn median_f64(values: &[f64]) -> f64 {
+    let mut clean: Vec<f64> = values.iter().copied().filter(|v| v.is_finite()).collect();
+    if clean.is_empty() {
+        return 0.0;
+    }
+    clean.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    let mid = clean.len() / 2;
+    if clean.len() % 2 == 1 {
+        clean[mid]
+    } else {
+        (clean[mid - 1] + clean[mid]) / 2.0
+    }
+}
+
+fn load_measured_bandwidth_gbs() -> Option<f64> {
+    if let Ok(v) = std::env::var("SOULS_GPU_BANDWIDTH_GBS") {
+        if let Ok(bw) = v.trim().parse::<f64>() {
+            if bw > 0.0 {
+                return Some(bw);
+            }
+        }
+    }
+    let cal_paths = [
+        PathBuf::from("Z:/souls_engine/.souls_data/config/hardware_calibration.json"),
+        PathBuf::from(".souls_data/config/hardware_calibration.json"),
+    ];
+    for p in &cal_paths {
+        if let Ok(raw) = std::fs::read_to_string(p) {
+            if let Ok(json) = serde_json::from_str::<serde_json::Value>(&raw) {
+                if let Some(bw) = json.get("measured_bandwidth_gbs").and_then(|v| v.as_f64()) {
+                    if bw > 0.0 {
+                        return Some(bw);
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
+/// Executes Type 1 HardwareProfile with default sample count (`>=6` on physical engines, `1` on Mock).
 pub async fn run_hardware_profile(
     descriptor: &ModelDescriptor,
     engine: &dyn ArenaInferEngine,
     watchdog: &mut HardwareWatchdog,
 ) -> Result<HardwareProfileResult, ArenaError> {
-    // 1. Guardrail check before starting
-    check_hardware_safeguards(watchdog)?;
+    let default_reps = if engine.engine_type() == EngineType::Mock {
+        1
+    } else {
+        std::env::var("SOULS_ARENA_TYPE1_REPS")
+            .ok()
+            .and_then(|s| s.trim().parse::<usize>().ok())
+            .unwrap_or(6)
+            .max(6)
+    };
+    run_hardware_profile_with_reps(descriptor, engine, watchdog, default_reps).await
+}
+
+/// Executes Type 1 HardwareProfile over `reps` samples and reports the median TPS/TTFT/TPOT.
+pub async fn run_hardware_profile_with_reps(
+    descriptor: &ModelDescriptor,
+    engine: &dyn ArenaInferEngine,
+    watchdog: &mut HardwareWatchdog,
+    reps: usize,
+) -> Result<HardwareProfileResult, ArenaError> {
+    let sample_count = reps.max(1);
+
+    // 1. Model-aware GPU VRAM & thermal guardrail check BEFORE launching inference
+    check_hardware_safeguards_for_model(watchdog, descriptor, 0.0, None, engine.engine_type())?;
 
     let initial_telemetry = watchdog.sample_once();
     let initial_vram_mb = (souls_inference_runtime::RTX_2060M_VRAM_TOTAL_MB - initial_telemetry.vram_free_mb) as f64;
@@ -35,26 +107,58 @@ pub async fn run_hardware_profile(
         15.0
     };
 
-    // 3. Execution prompt for sustained throughput and prefill TTFT test
-    let test_params = InferenceRunParams {
-        prompt: "Write a high-performance concurrent queue in Rust with atomic pointers and backoff."
-            .to_string(),
-        system_prompt: Some("You are an expert low-level systems programming AI.".to_string()),
-        max_tokens: 128,
-        temperature: 0.1,
-        top_p: 0.9,
-        json_schema: None,
-    };
+    // Optional warm-up sample discarded on physical multi-sample runs (avoids cold JIT/cache bias)
+    if engine.engine_type() != EngineType::Mock && sample_count > 1 {
+        let warmup_params = InferenceRunParams {
+            prompt: "Reply with the single word: ready.".to_string(),
+            system_prompt: Some("Be concise.".to_string()),
+            max_tokens: 16,
+            temperature: 0.1,
+            top_p: 0.9,
+            json_schema: None,
+        };
+        let _ = engine.execute(descriptor, &warmup_params).await;
+    }
 
-    let output = engine.execute(descriptor, &test_params).await?;
+    // 3. Collect N samples across fixed deterministic panel
+    let mut tps_samples = Vec::with_capacity(sample_count);
+    let mut ttft_samples = Vec::with_capacity(sample_count);
+    let mut tpot_samples = Vec::with_capacity(sample_count);
+    let mut cold_load_acc = cold_load_ms;
+    let mut peak_vram_seen = initial_vram_mb;
+    let mut peak_ram_seen = initial_ram_mb;
+
+    for i in 0..sample_count {
+        let prompt_txt = TYPE1_PROMPT_PANEL[i % TYPE1_PROMPT_PANEL.len()].to_string();
+        let test_params = InferenceRunParams {
+            prompt: prompt_txt,
+            system_prompt: Some("You are an expert low-level systems programming AI.".to_string()),
+            max_tokens: 128,
+            temperature: 0.1,
+            top_p: 0.9,
+            json_schema: None,
+        };
+
+        let output = engine.execute(descriptor, &test_params).await?;
+        tps_samples.push(output.tps);
+        ttft_samples.push(output.ttft_ms);
+        tpot_samples.push(output.tpot_ms);
+        cold_load_acc = cold_load_acc.max(output.cold_load_ms);
+        peak_vram_seen = peak_vram_seen.max(output.peak_vram_mb);
+        peak_ram_seen = peak_ram_seen.max(output.ram_mb);
+    }
+
+    let median_tps = median_f64(&tps_samples);
+    let median_ttft_ms = median_f64(&ttft_samples);
+    let median_tpot_ms = median_f64(&tpot_samples);
 
     // 4. Sample peak hardware after execution
     let final_telemetry = watchdog.sample_once();
     let final_vram_mb = (souls_inference_runtime::RTX_2060M_VRAM_TOTAL_MB - final_telemetry.vram_free_mb) as f64;
     let final_ram_mb = get_current_process_ram_mb();
 
-    let peak_vram_mb = output.peak_vram_mb.max(final_vram_mb).max(initial_vram_mb);
-    let peak_ram_mb = output.ram_mb.max(final_ram_mb).max(initial_ram_mb);
+    let peak_vram_mb = peak_vram_seen.max(final_vram_mb);
+    let peak_ram_mb = peak_ram_seen.max(final_ram_mb);
 
     // 5. Evaluate status against WDDM ceiling
     let status = if peak_vram_mb > SAFE_WDDM_VRAM_CEILING_MB {
@@ -65,20 +169,32 @@ pub async fn run_hardware_profile(
         "NOMINAL".to_string()
     };
 
-    // 6. Calculate KV Cache descriptor based on context length
+    // 6. Calculate KV Cache descriptor and theoretical ceiling if measured bandwidth is available
     let kv_cache_desc = format!("{}k (asym)", descriptor.ctx_max / 1024);
-
-    // 7. Calculate E3 hardware score: (TPS^2) / (TTFT_sec + 0.001) / 1000.0
-    let ttft_sec = output.ttft_ms / 1000.0;
-    let e3_score = if ttft_sec > 0.0 {
-        ((output.tps * output.tps) / (ttft_sec + 0.001)).min(9999.0)
+    let (ceiling_tps, ceiling_pct) = if engine.engine_type() == EngineType::LlamaCppCuda && descriptor.size_mb > 0.0 {
+        if let Some(bw_gbs) = load_measured_bandwidth_gbs() {
+            let weights_gb = descriptor.size_mb / 1024.0;
+            let ceil = bw_gbs / weights_gb;
+            let pct = if ceil > 0.0 { (median_tps / ceil) * 100.0 } else { 0.0 };
+            (Some((ceil * 10.0).round() / 10.0), Some((pct * 10.0).round() / 10.0))
+        } else {
+            (None, None)
+        }
     } else {
-        output.tps
+        (None, None)
     };
 
-    let is_gpu = engine.engine_type() == crate::domain::engine::EngineType::LlamaCppCuda;
-    let is_cpu = engine.engine_type() == crate::domain::engine::EngineType::LlamaCppCpu
-        || engine.engine_type() == crate::domain::engine::EngineType::OnnxCpu;
+    // 7. Calculate E3 hardware score from median metrics
+    let ttft_sec = median_ttft_ms / 1000.0;
+    let e3_score = if ttft_sec > 0.0 {
+        ((median_tps * median_tps) / (ttft_sec + 0.001)).min(9999.0)
+    } else {
+        median_tps
+    };
+
+    let is_gpu = engine.engine_type() == EngineType::LlamaCppCuda;
+    let is_cpu = engine.engine_type() == EngineType::LlamaCppCpu
+        || engine.engine_type() == EngineType::OnnxCpu;
     let is_hybrid = descriptor.tier == crate::domain::model::ModelTier::Tier2Background;
 
     Ok(HardwareProfileResult {
@@ -92,14 +208,41 @@ pub async fn run_hardware_profile(
         is_cpu,
         is_gpu,
         is_hybrid,
-        cold_load_ms: output.cold_load_ms.max(cold_load_ms),
-        ttft_ms: output.ttft_ms,
-        tpot_ms: output.tpot_ms,
-        tps: output.tps,
+        cold_load_ms: cold_load_acc,
+        ttft_ms: median_ttft_ms,
+        tpot_ms: median_tpot_ms,
+        tps: median_tps,
         peak_vram_mb,
         ram_mb: peak_ram_mb,
         kv_cache_desc,
         e3_score,
         status,
+        samples_count: sample_count as u32,
+        tps_samples,
+        ceiling_tps,
+        ceiling_pct,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::engines::MockInferEngine;
+
+    #[test]
+    fn test_median_f64_odd_and_even() {
+        assert!((median_f64(&[10.0, 50.0, 20.0]) - 20.0).abs() < 1e-6);
+        assert!((median_f64(&[49.5, 51.0, 52.0, 53.8, 50.2, 60.0]) - 51.5).abs() < 1e-6);
+    }
+
+    #[tokio::test]
+    async fn test_type1_with_6_reps_computes_median_and_samples_count() {
+        let desc = ModelDescriptor::from_file("lfm3-1.7b.gguf");
+        let engine = MockInferEngine;
+        let mut wd = HardwareWatchdog::new();
+        let res = run_hardware_profile_with_reps(&desc, &engine, &mut wd, 6).await.unwrap();
+        assert_eq!(res.samples_count, 6);
+        assert_eq!(res.tps_samples.len(), 6);
+        assert!(res.tps > 0.0);
+    }
 }

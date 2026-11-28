@@ -53,23 +53,27 @@ pub fn print_hardware_profile_table(results: &[HardwareProfileResult]) {
         return;
     }
 
-    println!("\n===============================================================================================================================================================");
-    println!("  SOULS ARENA — TYPE 1: HARDWARE PROFILE (PHYSICAL SPEEDS, VRAM & SILICON LATENCY)");
-    println!("===============================================================================================================================================================");
-    println!("  {:<10} | {:<38} | {:<11} | {:>8} | {:>8} | {:>8} | {:>9} | {:>8} | {:>8} | {:<10}",
-        "Tier", "Model ID", "Engine", "TTFT(ms)", "TPOT(ms)", "TPS", "VRAM(MB)", "RAM(MB)", "E³ Score", "Status"
+    println!("\n=========================================================================================================================================================================");
+    println!("  SOULS ARENA — TYPE 1: HARDWARE PROFILE (MEDIAN PHYSICAL SPEEDS, VRAM & % DO TETO)");
+    println!("=========================================================================================================================================================================");
+    println!("  {:<10} | {:<36} | {:<11} | {:>8} | {:>8} | {:>8} | {:>9} | {:>8} | {:>6} | {:>7} | {:<10}",
+        "Tier", "Model ID", "Engine", "TTFT(ms)", "TPOT(ms)", "TPS(med)", "VRAM(MB)", "RAM(MB)", "Reps", "Teto(%)", "Status"
     );
-    println!("  -----------+----------------------------------------+-------------+----------+----------+----------+-----------+----------+----------+-----------");
+    println!("  -----------+--------------------------------------+-------------+----------+----------+----------+-----------+----------+--------+---------+-----------");
 
     for r in results {
-        let name = if r.model_id.len() > 38 {
-            format!("{}...", &r.model_id[..35])
+        let name = if r.model_id.len() > 36 {
+            format!("{}...", &r.model_id[..33])
         } else {
             r.model_id.clone()
         };
+        let ceil_str = r
+            .ceiling_pct
+            .map(|p| format!("{:.1}%", p))
+            .unwrap_or_else(|| "-".to_string());
 
         println!(
-            "  {:<10} | {:<38} | {:<11} | {:>8.1} | {:>8.1} | {:>8.1} | {:>9.1} | {:>8.1} | {:>8.2} | {:<10}",
+            "  {:<10} | {:<36} | {:<11} | {:>8.1} | {:>8.1} | {:>8.1} | {:>9.1} | {:>8.1} | {:>6} | {:>7} | {:<10}",
             r.tier,
             name,
             r.engine,
@@ -78,11 +82,12 @@ pub fn print_hardware_profile_table(results: &[HardwareProfileResult]) {
             r.tps,
             r.peak_vram_mb,
             r.ram_mb,
-            r.e3_score,
+            r.samples_count.max(1),
+            ceil_str,
             r.status
         );
     }
-    println!("===============================================================================================================================================================\n");
+    println!("=========================================================================================================================================================================\n");
 }
 
 pub fn print_cognitive_eval_table(results: &[CognitiveEvalResult]) {
@@ -140,28 +145,51 @@ pub fn print_speculative_table(results: &[SpeculativeResult]) {
     if results.is_empty() {
         return;
     }
-    println!("\n=========================================================================================================");
-    println!("  SOULS ARENA — TYPE 4: SPECULATIVE DRAFT (ALPHA RATE & REAL SPEEDUP)");
-    println!("=========================================================================================================");
+    println!("\n=========================================================================================================================================");
+    println!("  SOULS ARENA — TYPE 4: SPECULATIVE DRAFT (ALPHA, MS/STEP & K-SWEEP)");
+    println!("=========================================================================================================================================");
     for r in results {
-        println!("  Target: {:<30} | Drafter: {:<20} | Alpha: {:>5.1}% | Speedup: {:>5.2}x | Verdict: {}",
-            r.model_id, r.drafter_id, r.acceptance_rate_alpha * 100.0, r.speedup_ratio, r.verdict
+        let k_lbl = r.best_draft_k.map(|k| format!("k={k}")).unwrap_or_else(|| "k=-".to_string());
+        println!(
+            "  Target: {:<32} | Drafter: {:<24} | {} | Base: {:>5.1} | Spec: {:>5.1} | Step: {:>5.1}/{:>5.1}ms | Alpha: {:>5.1}% | Speedup: {:>4.2}x | {}",
+            r.model_id,
+            r.drafter_id,
+            k_lbl,
+            r.base_tps,
+            r.speculative_tps,
+            r.ms_per_step_base,
+            r.ms_per_step_spec,
+            r.acceptance_rate_alpha * 100.0,
+            r.speedup_ratio,
+            r.verdict
         );
+        if !r.k_sweep_summary.is_empty() {
+            println!("    Sweep: {}", r.k_sweep_summary);
+        }
     }
-    println!("=========================================================================================================\n");
+    println!("=========================================================================================================================================\n");
 }
 
 pub fn print_pressure_table(results: &[ContextPressureResult]) {
     if results.is_empty() {
         return;
     }
-    println!("\n=========================================================================================================");
-    println!("  SOULS ARENA — TYPE 5: CONTEXT PRESSURE (NEEDLE-IN-A-HAYSTACK PROBE)");
-    println!("=========================================================================================================");
+    println!("\n=========================================================================================================================================");
+    println!("  SOULS ARENA — TYPE 5: CONTEXT PRESSURE (NEEDLE-IN-A-HAYSTACK 50%/100%)");
+    println!("=========================================================================================================================================");
     for r in results {
-        println!("  Model: {:<35} | Tested: {:>5}k | Effective: {:>5}k | Status: {}",
-            r.model_id, r.max_tested_context / 1024, r.max_effective_context / 1024, r.status
+        println!(
+            "  Model: {:<34} | Decl: {:>4}k | Tested: {:>4}k | 50%({}k): {} | 100%({}k): {} | Eff: {:>4}k | Status: {}",
+            r.model_id,
+            r.ctx_declared / 1024,
+            r.max_tested_context / 1024,
+            r.needle_50pct_ctx / 1024,
+            if r.needle_50pct_passed { "PASS" } else { "FAIL" },
+            r.needle_100pct_ctx / 1024,
+            if r.needle_100pct_passed { "PASS" } else { "FAIL" },
+            r.max_effective_context / 1024,
+            r.status
         );
     }
-    println!("=========================================================================================================\n");
+    println!("=========================================================================================================================================\n");
 }

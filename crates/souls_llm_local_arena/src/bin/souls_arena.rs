@@ -9,11 +9,10 @@
 use std::env;
 use std::process::ExitCode;
 use souls_llm_local_arena::{
-    default_model_directories, export_markdown_dossier, print_cognitive_eval_table,
-    print_hardware_profile_table, print_model_list_table, print_pressure_table,
-    print_speculative_table, print_vision_table, resolve_vault_db_path,
-    scan_local_models, ArenaRunner, BenchmarkType, EngineType,
-    ModelDescriptor, ModelTier, VaultManager,
+    are_speculative_family_compatible, default_model_directories, export_markdown_dossier,
+    print_cognitive_eval_table, print_hardware_profile_table, print_model_list_table,
+    print_pressure_table, print_speculative_table, print_vision_table, resolve_vault_db_path,
+    scan_local_models, ArenaRunner, BenchmarkType, EngineType, ModelTier, VaultManager,
 };
 
 #[tokio::main]
@@ -75,7 +74,8 @@ fn print_usage() {
     println!("    --type <1..5|all>  Tipo de bateria (1: HardwareProfile, 2: CognitiveEval, 3: Vision, 4: Speculative, 5: Pressure, all)");
     println!("    --model <filtro>   Nome ou substring do modelo a testar");
     println!("    --tier <0..4>      Filtra modelos pelo ModelTier");
-    println!("    --engine <motor>   Motor: llama-cuda, llama-cpu, onnx-cpu, mock (default: mock/llama-cuda)");
+    println!("    --engine <motor>   Motor: llama-cuda, llama-cpu, onnx-cpu, mock (default: llama-cpu p/ Tier 0/0.5, llama-cuda p/ demais)");
+    println!("    --reps <N>         Número de amostras no Type 1 para mediana (default: 6)");
     println!("    --output <arquivo> Caminho para exportar o dossiê Markdown em docs/telemetry/reports/");
     println!("=========================================================================================================\n");
 }
@@ -141,6 +141,9 @@ async fn handle_run(args: &[String]) -> ExitCode {
         }
     };
     let output_file = parse_flag_value(args, "--output");
+    let reps_override = parse_flag_value(args, "--reps")
+        .and_then(|s| s.trim().parse::<usize>().ok())
+        .filter(|&n| n >= 1);
 
     let dirs = default_model_directories();
     let all_models = scan_local_models(&dirs);
@@ -156,8 +159,8 @@ async fn handle_run(args: &[String]) -> ExitCode {
     }
 
     if models.is_empty() {
-        println!("[!] Nenhum modelo encontrado com os filtros especificados. (Adicionando modelo sintético para demonstração)");
-        models.push(ModelDescriptor::from_file("Qwen3.5-4B-Coder-Synthetic.gguf"));
+        eprintln!("[!] Nenhum modelo encontrado com os filtros. Abortando para nao persistir placar sintético.");
+        return ExitCode::FAILURE;
     }
 
     println!("\n[*] Executando {} em {} modelo(s) usando motor '{}'...",
@@ -187,7 +190,12 @@ async fn handle_run(args: &[String]) -> ExitCode {
         println!(" -> Processando: {} [{}]", m.model_id, m.tier.as_str());
 
         if bench_type == BenchmarkType::Type1Hardware || bench_type == BenchmarkType::All {
-            match runner.run_hardware_profile(m, engine_type).await {
+            let t1_res = if let Some(reps) = reps_override {
+                runner.run_hardware_profile_with_reps(m, engine_type, reps).await
+            } else {
+                runner.run_hardware_profile(m, engine_type).await
+            };
+            match t1_res {
                 Ok(res) => {
                     if let Some(ref v) = vault {
                         if let Err(ve) = v.record_hardware_profile(&res).await {
@@ -268,16 +276,18 @@ async fn handle_run(args: &[String]) -> ExitCode {
         }
 
         if bench_type == BenchmarkType::Type4Speculative || bench_type == BenchmarkType::All {
-            let m_lower = m.model_id.to_lowercase();
-            let drafter_cand = all_models.iter().find(|cand| {
-                cand.tier == ModelTier::Tier4Drafter && (
-                    (m_lower.contains("qwen") && cand.model_id.to_lowercase().contains("qwen")) ||
-                    (m_lower.contains("laguna") && cand.model_id.to_lowercase().contains("laguna")) ||
-                    (m_lower.contains("bonsai") && cand.model_id.to_lowercase().contains("bonsai")) ||
-                    (m_lower.contains("llama") && cand.model_id.to_lowercase().contains("llama"))
-                )
-            });
-            match runner.run_speculative_draft(m, engine_type, drafter_cand).await {
+            let (target_model, drafter_cand) = if m.tier == ModelTier::Tier4Drafter {
+                let target_cand = all_models.iter().find(|cand| {
+                    cand.tier != ModelTier::Tier4Drafter && are_speculative_family_compatible(cand, m)
+                });
+                (target_cand.unwrap_or(m), target_cand.map(|_| m))
+            } else {
+                let drafter_cand = all_models.iter().find(|cand| {
+                    cand.tier == ModelTier::Tier4Drafter && are_speculative_family_compatible(m, cand)
+                });
+                (m, drafter_cand)
+            };
+            match runner.run_speculative_draft(target_model, engine_type, drafter_cand).await {
                 Ok(s_res) => {
                     if let Some(ref v) = vault {
                         if let Err(ve) = v.record_speculative_draft(&s_res).await {

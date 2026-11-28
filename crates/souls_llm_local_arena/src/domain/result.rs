@@ -24,6 +24,14 @@ pub struct HardwareProfileResult {
     pub kv_cache_desc: String,
     pub e3_score: f64,
     pub status: String,
+    #[serde(default)]
+    pub samples_count: u32,
+    #[serde(default)]
+    pub tps_samples: Vec<f64>,
+    #[serde(default)]
+    pub ceiling_tps: Option<f64>,
+    #[serde(default)]
+    pub ceiling_pct: Option<f64>,
 }
 
 /// Type 2: CognitiveEval benchmark outcome report.
@@ -65,6 +73,16 @@ pub struct SpeculativeResult {
     pub speedup_ratio: f64,
     pub is_beneficial: bool,
     pub verdict: String,
+    #[serde(default)]
+    pub best_draft_k: Option<u32>,
+    #[serde(default)]
+    pub ms_per_step_base: f64,
+    #[serde(default)]
+    pub ms_per_step_spec: f64,
+    #[serde(default)]
+    pub mean_accepted_tokens: f64,
+    #[serde(default)]
+    pub k_sweep_summary: String,
 }
 
 /// Type 5: ContextPressure benchmark outcome report.
@@ -79,4 +97,14 @@ pub struct ContextPressureResult {
     pub needle_at_32k: bool,
     pub degradation_detected: bool,
     pub status: String,
+    #[serde(default)]
+    pub ctx_declared: u32,
+    #[serde(default)]
+    pub needle_50pct_ctx: u32,
+    #[serde(default)]
+    pub needle_50pct_passed: bool,
+    #[serde(default)]
+    pub needle_100pct_ctx: u32,
+    #[serde(default)]
+    pub needle_100pct_passed: bool,
 }

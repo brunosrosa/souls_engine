@@ -25,8 +25,10 @@ pub mod gigatoken_bench;
 pub use inventory::{LocalModelInventory, LocalModelItem, RuntimeFlags, SAFE_WDDM_CEILING_MB};
 
 pub use batteries::{
-    run_context_pressure, run_cognitive_eval, run_hardware_profile, run_multimodal_vision,
-    run_speculative_draft, BenchmarkType,
+    run_cognitive_eval, run_context_pressure, run_hardware_profile,
+    type1_hardware::run_hardware_profile_with_reps,
+    type4_speculative::are_speculative_family_compatible,
+    run_multimodal_vision, run_speculative_draft, BenchmarkType,
 };
 pub use discovery::{
     default_hermes_models_dir, default_model_directories, enrich_with_gguf_metadata,
@@ -41,8 +43,9 @@ pub use domain::{
 pub use engines::{MockInferEngine, SiliconRuntimeEngine};
 pub use error::ArenaError;
 pub use harness::{
-    check_hardware_safeguards, dispatch_safe_worker, get_current_process_ram_mb,
-    SAFE_WDDM_VRAM_CEILING_MB, THERMAL_ABORT_THRESHOLD_C,
+    check_hardware_safeguards, check_hardware_safeguards_for_model, dispatch_safe_worker,
+    estimate_kv_margin_mb, get_current_process_ram_mb, BASE_KV_MARGIN_MB,
+    CRITICAL_VRAM_FREE_FLOOR_MB, SAFE_WDDM_VRAM_CEILING_MB, THERMAL_ABORT_THRESHOLD_C,
 };
 pub use reporters::{
     export_markdown_dossier, print_cognitive_eval_table, print_hardware_profile_table,
@@ -63,7 +66,7 @@ use souls_inference_runtime::{HardwareWatchdog, InferenceRuntime};
 /// High-level unified coordinator facade for the Arena.
 pub struct ArenaRunner {
     runtime: Arc<InferenceRuntime>,
-    watchdog: HardwareWatchdog,
+    watchdog: std::sync::Mutex<HardwareWatchdog>,
 }
 
 impl ArenaRunner {
@@ -71,8 +74,22 @@ impl ArenaRunner {
     pub fn new() -> Self {
         Self {
             runtime: Arc::new(InferenceRuntime::new()),
-            watchdog: HardwareWatchdog::new(),
+            watchdog: std::sync::Mutex::new(HardwareWatchdog::new()),
         }
+    }
+
+    fn precheck_model_vram(
+        &self,
+        descriptor: &ModelDescriptor,
+        extra_model_mb: f64,
+        active_ctx: Option<u32>,
+        engine_type: EngineType,
+    ) -> Result<(), ArenaError> {
+        let mut wd = self
+            .watchdog
+            .lock()
+            .map_err(|_| ArenaError::ThermalThrottled("Watchdog lock poisoned".to_string()))?;
+        check_hardware_safeguards_for_model(&mut wd, descriptor, extra_model_mb, active_ctx, engine_type)
     }
 
     /// Discovers all local models across default directories.
@@ -107,7 +124,26 @@ impl ArenaRunner {
         engine_type: EngineType,
     ) -> Result<HardwareProfileResult, ArenaError> {
         let engine = SiliconRuntimeEngine::new(Arc::clone(&self.runtime), engine_type);
-        run_hardware_profile(descriptor, &engine, &mut self.watchdog).await
+        let wd = self
+            .watchdog
+            .get_mut()
+            .map_err(|_| ArenaError::ThermalThrottled("Watchdog lock poisoned".to_string()))?;
+        run_hardware_profile(descriptor, &engine, wd).await
+    }
+
+    /// Executes Type 1 HardwareProfile with explicit sample count (`reps`).
+    pub async fn run_hardware_profile_with_reps(
+        &mut self,
+        descriptor: &ModelDescriptor,
+        engine_type: EngineType,
+        reps: usize,
+    ) -> Result<HardwareProfileResult, ArenaError> {
+        let engine = SiliconRuntimeEngine::new(Arc::clone(&self.runtime), engine_type);
+        let wd = self
+            .watchdog
+            .get_mut()
+            .map_err(|_| ArenaError::ThermalThrottled("Watchdog lock poisoned".to_string()))?;
+        run_hardware_profile_with_reps(descriptor, &engine, wd, reps).await
     }
 
     /// Executes Type 2 CognitiveEval on a target model descriptor.
@@ -117,6 +153,7 @@ impl ArenaRunner {
         engine_type: EngineType,
         track: &str,
     ) -> Result<CognitiveEvalResult, ArenaError> {
+        self.precheck_model_vram(descriptor, 0.0, None, engine_type)?;
         let engine = SiliconRuntimeEngine::new(Arc::clone(&self.runtime), engine_type);
         run_cognitive_eval(descriptor, &engine, track).await
     }
@@ -127,6 +164,13 @@ impl ArenaRunner {
         descriptor: &ModelDescriptor,
         engine_type: EngineType,
     ) -> Result<MultimodalVisionResult, ArenaError> {
+        let mmproj_mb = descriptor
+            .mmproj_path
+            .as_ref()
+            .and_then(|p| std::fs::metadata(p).ok())
+            .map(|m| m.len() as f64 / (1024.0 * 1024.0))
+            .unwrap_or(0.0);
+        self.precheck_model_vram(descriptor, mmproj_mb, None, engine_type)?;
         let engine = SiliconRuntimeEngine::new(Arc::clone(&self.runtime), engine_type);
         run_multimodal_vision(descriptor, &engine).await
     }
@@ -138,6 +182,8 @@ impl ArenaRunner {
         engine_type: EngineType,
         drafter: Option<&ModelDescriptor>,
     ) -> Result<SpeculativeResult, ArenaError> {
+        let extra_mb = drafter.map(|d| d.size_mb).unwrap_or(0.0);
+        self.precheck_model_vram(descriptor, extra_mb, Some(2048), engine_type)?;
         let engine = SiliconRuntimeEngine::new(Arc::clone(&self.runtime), engine_type);
         run_speculative_draft(descriptor, &engine, drafter).await
     }
@@ -148,6 +194,7 @@ impl ArenaRunner {
         descriptor: &ModelDescriptor,
         engine_type: EngineType,
     ) -> Result<ContextPressureResult, ArenaError> {
+        self.precheck_model_vram(descriptor, 0.0, Some(descriptor.ctx_max.min(32_768)), engine_type)?;
         let engine = SiliconRuntimeEngine::new(Arc::clone(&self.runtime), engine_type);
         run_context_pressure(descriptor, &engine).await
     }
