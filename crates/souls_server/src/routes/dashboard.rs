@@ -1591,6 +1591,9 @@ pub async fn local_models_handler(State(state): State<AppState>) -> Json<Value> 
     };
 
     let inventory = souls_llm_local_arena::LocalModelInventory::scan();
+    let discovered_descriptors = souls_llm_local_arena::scan_local_models(
+        &souls_llm_local_arena::default_model_directories(),
+    );
     if !inventory.is_empty() {
         let items: Vec<Value> = inventory
             .list_models()
@@ -1706,19 +1709,26 @@ pub async fn local_models_handler(State(state): State<AppState>) -> Json<Value> 
 
                 let (multi_tiers, multi_tags) = resolve_multi_tier_and_tags(&m.model_id, &m.tier, &m.tags);
 
-                let candidates: Vec<(String, String)> = inventory
-                    .models
-                    .iter()
-                    .map(|other| (other.model_id.clone(), other.name.clone()))
-                    .collect();
+                let spec_companion = if let Some(desc) = discovered_descriptors.iter().find(|d| {
+                    d.file_path == m.file_path
+                        || d.model_id.eq_ignore_ascii_case(&m.model_id)
+                }) {
+                    crate::routes::arena::resolve_speculative_companion(desc, &discovered_descriptors)
+                } else {
+                    let candidates: Vec<(String, String)> = inventory
+                        .models
+                        .iter()
+                        .map(|other| (other.model_id.clone(), other.name.clone()))
+                        .collect();
 
-                let spec_companion = crate::routes::arena::resolve_speculative_companion_parts(
-                    &m.model_id,
-                    &m.name,
-                    m.size_mb,
-                    is_vlm,
-                    &candidates,
-                );
+                    crate::routes::arena::resolve_speculative_companion_parts(
+                        &m.model_id,
+                        &m.name,
+                        m.size_mb,
+                        is_vlm,
+                        &candidates,
+                    )
+                };
 
                 let spec_info = serde_json::to_value(&spec_companion).unwrap_or_else(|_| json!({
                     "status": spec_companion.status,

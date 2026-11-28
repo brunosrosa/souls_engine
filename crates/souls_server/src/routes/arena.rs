@@ -232,23 +232,18 @@ pub fn resolve_speculative_companion_parts(
     }
 }
 
-/// Resolves the speculative drafting eligibility and companion model for a given target model.
+/// Resolves the speculative drafting eligibility and companion model dynamically via `souls_llm_local_arena`.
 pub fn resolve_speculative_companion(
     model: &souls_llm_local_arena::domain::model::ModelDescriptor,
     all_models: &[souls_llm_local_arena::domain::model::ModelDescriptor],
 ) -> SpeculativeCompanionInfo {
-    let candidates: Vec<(String, String)> = all_models
-        .iter()
-        .map(|m| (m.model_id.clone(), m.name.clone()))
-        .collect();
-
-    resolve_speculative_companion_parts(
-        &model.model_id,
-        &model.name,
-        model.size_mb,
-        model.has_mmproj,
-        &candidates,
-    )
+    let plan = souls_llm_local_arena::resolve_dynamic_speculative_plan(model, all_models);
+    SpeculativeCompanionInfo {
+        status: plan.status,
+        companion_id: plan.companion_id,
+        recommended_companion: plan.recommended_companion,
+        reason: plan.reason,
+    }
 }
 
 /// GET /api/v1/arena/models
@@ -970,5 +965,46 @@ mod tests {
         );
         assert_eq!(nem_res.status, "PairedAvailable");
         assert_eq!(nem_res.companion_id.as_deref(), Some("nemotron-3-5-bolt-dflash-q8-0"));
+    }
+
+    #[test]
+    fn test_resolve_speculative_companion_delegates_to_dynamic_gguf_matcher() {
+        use souls_llm_local_arena::domain::model::ModelDescriptor;
+
+        let mut target = ModelDescriptor::from_file("future-omega-7b.gguf");
+        target.model_id = "future-omega-7b".to_string();
+        target.name = "Future Omega 7B".to_string();
+        target.tier = ModelTier::Tier1Master;
+        target.size_mb = 3500.0;
+        target.architecture = Some("nova_v9".to_string());
+        target.embedding_length = 2560;
+        target.block_count = 36;
+        target.tokenizer_model = Some("gpt2".to_string());
+        target.bos_token_id = Some(0);
+        target.eos_token_id = Some(1);
+        target.vocab_size = 131072;
+        target.vocab_fingerprint = Some("gpt2:0:1:131072:cafe1234deadbeef".to_string());
+
+        let mut drafter = ModelDescriptor::from_file("opaque-accelerator.gguf");
+        drafter.model_id = "opaque-accelerator".to_string();
+        drafter.name = "Opaque Accelerator".to_string();
+        drafter.tier = ModelTier::Tier4Drafter;
+        drafter.size_mb = 280.0;
+        drafter.architecture = Some("dflash".to_string());
+        drafter.embedding_length = 2560;
+        drafter.block_count = 5;
+        drafter.tokenizer_model = Some("gpt2".to_string());
+        drafter.bos_token_id = Some(0);
+        drafter.eos_token_id = Some(1);
+        drafter.vocab_size = 131072;
+        drafter.vocab_fingerprint = Some("gpt2:0:1:131072:cafe1234deadbeef".to_string());
+        drafter.target_layers = vec![3, 11, 19, 26, 34];
+        drafter.has_markov_head = true;
+
+        let all = vec![target.clone(), drafter];
+        let info = resolve_speculative_companion(&target, &all);
+        assert_eq!(info.status, "PairedAvailable");
+        assert_eq!(info.companion_id.as_deref(), Some("opaque-accelerator"));
+        assert!(info.reason.contains("draft-dspark"));
     }
 }
