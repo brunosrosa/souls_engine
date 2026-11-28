@@ -538,7 +538,7 @@
     const body = document.getElementById('gh-task-notes')?.value?.trim() || title;
     const tagsRaw = document.getElementById('gh-task-tags')?.value?.trim() || '';
     if (!title) {
-      toast('Informe um titulo para capturar no Obsidian raw/inbox/.', 'warning');
+      toast('Informe um titulo para capturar no Obsidian staging/inbox/.', 'warning');
       return;
     }
     const tags = tagsRaw
@@ -552,7 +552,7 @@
       });
       const data = await res.json();
       if (res.ok) {
-        toast(`Nota higienizada salva em ${data.note_path || 'raw/inbox/'}`, 'success');
+        toast(`Nota higienizada salva em ${data.note_path || 'staging/inbox/'}`, 'success');
       } else {
         toast(data.message || 'Erro no Quick Capture.', 'error');
       }
@@ -960,7 +960,7 @@
       });
       const data = await res.json();
       if (res.ok) {
-        toast(`Transcricao capturada em ${data.note_path || 'Obsidian raw/inbox/'}`, 'success');
+        toast(`Transcricao capturada em ${data.note_path || 'Obsidian staging/inbox/'}`, 'success');
       } else {
         toast(data.message || 'Falha ao enviar transcricao.', 'error');
       }
@@ -2068,7 +2068,8 @@
         nlm: 'NotebookLM (nlm)',
         gws: 'Google Workspace (gws)',
         gemini: 'Gemini CLI',
-        clasp: 'Apps Script (clasp)'
+        clasp: 'Apps Script (clasp)',
+        agy: 'Antigravity CLI (agy)'
       };
 
       const nlmCli = (doc.clis || []).find((c) => c.name === 'nlm');
@@ -2819,7 +2820,7 @@
       });
       const data = await res.json();
       if (res.ok) {
-        toast(`Resumo salvo no Obsidian: ${data.note_path || 'raw/inbox/'}`, 'success');
+        toast(`Resumo salvo no Obsidian: ${data.note_path || 'staging/inbox/'}`, 'success');
       } else {
         toast(data.message || 'Erro ao salvar no Obsidian.', 'error');
       }

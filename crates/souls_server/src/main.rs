@@ -73,6 +73,7 @@ fn ensure_dev_drive_mounted(target_dir: &Path) {
                 if vhdx.exists() {
                     tracing::warn!("Dev Drive Z:\\ is unmounted. Auto-attaching VHDX: {}", vhdx.display());
                     let _ = std::process::Command::new("powershell")
+                        .stdin(std::process::Stdio::null())
                         .args(&[
                             "-NoProfile",
                             "-NonInteractive",
@@ -233,9 +234,11 @@ async fn main() -> ExitCode {
                 #[cfg(windows)]
                 {
                     let _ = std::process::Command::new("taskkill")
+                        .stdin(std::process::Stdio::null())
                         .args(&["/F", "/T", "/IM", "souls_server.exe"])
                         .output();
                     let _ = std::process::Command::new("taskkill")
+                        .stdin(std::process::Stdio::null())
                         .args(&["/F", "/T", "/IM", "souls_engine.exe"])
                         .output();
                 }
@@ -6745,10 +6748,11 @@ telegram:
         let ev_js = include_str!("templates/scripts/evolutive_harness.js");
         assert!(!ev_html.contains("style=\""), "Zero inline style= permitted");
         assert!(!ev_js.contains("style=\""), "Zero inline style= permitted in JS");
-        assert!(crate::templates::DASHBOARD_HTML.contains("(0.9.4+3)"));
+        let expected_ver_badge = format!("({})", env!("CARGO_PKG_VERSION"));
+        assert!(crate::templates::dashboard_html().contains(&expected_ver_badge));
         assert!(crate::templates::DASHBOARD_HTML.contains("tab-evolutive-harness"));
         assert!(crate::templates::DASHBOARD_HTML.contains("drawer-lab-evolutive-harness"));
-        assert!(crate::templates::DASHBOARD_HTML.contains("97 Ferramentas MCP Nativas"));
+        assert!(crate::templates::DASHBOARD_HTML.contains("99 Ferramentas MCP Nativas"));
 
         for text in [ev_html, ev_js] {
             for ch in text.chars() {
@@ -7919,5 +7923,104 @@ telegram:
             None => std::env::remove_var("OBSIDIAN_VAULT_PATH"),
         }
         let _ = std::fs::remove_dir_all(&tmp_vault);
+    }
+
+    #[tokio::test]
+    async fn test_v0946_route_subtask_strict_local_budget_hint_excludes_cloud_and_cli() {
+        let state = create_test_state().await;
+        let pool = state.memory.pool();
+
+        // Seed an active local GGUF (16k cap) and high-context CLI/CLOUD arms (131072)
+        souls_model_router::upsert_model(
+            &pool,
+            &souls_model_router::ModelRecord {
+                model_id: "qwen3-5-4b-agentic-coder-v4-i1-q4-k-s".to_string(),
+                provider_type: "LOCAL".to_string(),
+                vram_base_mb: 2800,
+                kv_cache_cost_per_k: 40,
+                max_context_window: 32_768,
+                specialty_tags: "code,mcp_tools,agentic".to_string(),
+                score_lmarena: 1250,
+                cost_input_per_m: 0.0,
+                cost_output_per_m: 0.0,
+                is_active: true,
+                ema_latency_ms: 400,
+                success_rate_ema: 0.90,
+            },
+        )
+        .await
+        .unwrap();
+        souls_model_router::upsert_model(
+            &pool,
+            &souls_model_router::ModelRecord {
+                model_id: "cli/agy".to_string(),
+                provider_type: "LOCAL".to_string(),
+                vram_base_mb: 0,
+                kv_cache_cost_per_k: 0,
+                max_context_window: 131_072,
+                specialty_tags: "subscription_cli,code".to_string(),
+                score_lmarena: 1450,
+                cost_input_per_m: 0.0,
+                cost_output_per_m: 0.0,
+                is_active: true,
+                ema_latency_ms: 800,
+                success_rate_ema: 0.95,
+            },
+        )
+        .await
+        .unwrap();
+
+        let app = build_router(state);
+        let err_val: serde_json::Value = serde_json::from_slice(
+            &to_bytes(
+                app.oneshot(
+                    Request::builder()
+                        .uri("/mcp")
+                        .method("POST")
+                        .header("content-type", "application/json")
+                        .body(Body::from(
+                            serde_json::json!({
+                                "jsonrpc": "2.0",
+                                "id": 1946,
+                                "method": "tools/call",
+                                "params": {
+                                    "name": "route_subtask",
+                                    "arguments": {
+                                        "task_type": "reasoning",
+                                        "estimated_tokens": 24000,
+                                        "privacy_tier": "strict_local"
+                                    }
+                                }
+                            })
+                            .to_string(),
+                        ))
+                        .unwrap(),
+                )
+                .await
+                .unwrap()
+                .into_body(),
+                usize::MAX,
+            )
+            .await
+            .unwrap(),
+        )
+        .unwrap();
+
+        assert_eq!(err_val["error"]["code"], -32012);
+        assert_eq!(
+            err_val["error"]["data"]["max_active_context_tokens"],
+            16000
+        );
+        let action = err_val["error"]["data"]["corrective_action"]
+            .as_str()
+            .unwrap();
+        assert!(
+            action.contains("16000"),
+            "Expected corrective_action to reference 16000, got: {action}"
+        );
+        assert!(
+            !action.contains("131072"),
+            "Must NOT leak 131072 in strict_local budget hint: {action}"
+        );
     }
 }

@@ -26,11 +26,11 @@ use tracing::{info, warn};
 use souls_llm_local_arena::resolve_vault_db_path;
 
 use crate::state::AppState;
-use crate::templates::DASHBOARD_HTML;
+use crate::templates::dashboard_html;
 
 /// Serves the Single Page Application (SPA) dashboard.
 pub async fn dashboard_html_handler() -> Html<&'static str> {
-    Html(DASHBOARD_HTML)
+    Html(dashboard_html())
 }
 
 /// Serves the reactive brand icon in PNG format for a given color.

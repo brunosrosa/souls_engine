@@ -58,3 +58,11 @@ pub const DASHBOARD_HTML: &str = concat!(
     include_str!("components/modals.html"),
     include_str!("base_body_end.html")
 );
+
+/// Returns the stitched SPA dashboard HTML with the active Cargo package version injected.
+pub fn dashboard_html() -> &'static str {
+    static RENDERED: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    RENDERED
+        .get_or_init(|| DASHBOARD_HTML.replace("{{SOULS_ENGINE_VERSION}}", env!("CARGO_PKG_VERSION")))
+        .as_str()
+}

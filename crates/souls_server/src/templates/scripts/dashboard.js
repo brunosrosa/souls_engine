@@ -5550,6 +5550,7 @@
       const lblMoa = document.getElementById('btn-hermes-moa-label');
       const moaBadge = document.getElementById('active-hermes-moa-badge');
       const stuckBadge = document.getElementById('active-hermes-stuck-badge');
+      const kanbanBadge = document.getElementById('active-hermes-kanban-badge');
       const btnReauth = document.getElementById('btn-hermes-reconnect-nous');
       const auditGrid = document.getElementById('customs-profiles-audit-grid');
       const provEl = document.getElementById('active-hermes-provider-tag');
@@ -5600,6 +5601,26 @@
         stuckBadge.classList.toggle('is-hidden', stuckCount === 0);
         if (stuckCount > 0) {
           stuckBadge.innerText = `${stuckCount} conversa(s) presas no modelo local`;
+        }
+      }
+
+      const kb = report.kanban_db_audit;
+      if (kanbanBadge) {
+        if (kb && kb.readable) {
+          const archivedCount = Number(kb.archived_tasks || 0);
+          const blockedCount = Number(kb.blocked_tasks || 0);
+          const residualCount = Number(kb.archived_with_residual_block_kind || 0);
+          const hasRisk = Boolean(kb.stale_echo_risk);
+          kanbanBadge.classList.remove('is-hidden', 'customs-pill-ok', 'customs-pill-warn', 'customs-pill-crit');
+          kanbanBadge.classList.add(hasRisk ? 'customs-pill-warn' : 'customs-pill-ok');
+          kanbanBadge.innerText = hasRisk
+            ? `Kanban: ${archivedCount} arq / ${blockedCount} bloq (${residualCount} eco residual)`
+            : `Kanban: ${archivedCount} arq / ${blockedCount} bloq`;
+          kanbanBadge.title = hasRisk
+            ? 'Existem tarefas arquivadas no Kanban com block_kind residual (risco de eco antigo).'
+            : 'Auditoria somente-leitura do kanban.db do Hermes concluída.';
+        } else {
+          kanbanBadge.classList.add('is-hidden');
         }
       }
 

@@ -1053,7 +1053,7 @@ impl ResearchIndex {
         })
     }
 
-    /// Promotes report to Obsidian Vault (`raw/research/`) with local Privacy Shield PII sanitization.
+    /// Promotes report to Obsidian Vault (`staging/research/`) with local Privacy Shield PII sanitization.
     pub fn promote_to_obsidian_and_hippocampus(
         &self,
         run_id: &str,

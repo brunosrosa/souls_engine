@@ -103,6 +103,7 @@ pub async fn handle_route_subtask(
     }
 
     // Execute route_task and resolve_fallback_chain on dedicated thread to isolate local ThreadRng future
+    let strict_local = task_ctx.is_strict_local();
     let router = Arc::clone(&state.router);
     let (tx, rx) = oneshot::channel();
     std::thread::spawn(move || {
@@ -125,15 +126,32 @@ pub async fn handle_route_subtask(
     let decision = match decision_res {
         Ok(d) => d,
         Err(RouterError::ContextWindowExceeded(msg)) => {
-            let max_ctx_hint: u32 = sqlx::query_scalar::<_, Option<i64>>(
-                "SELECT MAX(CASE WHEN provider_type = 'LOCAL' AND vram_base_mb > 0 THEN MIN(max_context_window, 16000) ELSE max_context_window END) FROM model_registry WHERE is_active = 1",
-            )
-            .fetch_one(&*state.memory.pool())
-            .await
-            .ok()
-            .flatten()
-            .unwrap_or(16_000)
-            .max(1) as u32;
+            let raw_ctx_hint: u32 = if strict_local {
+                sqlx::query_scalar::<_, Option<i64>>(
+                    "SELECT MAX(CASE WHEN vram_base_mb > 0 THEN MIN(max_context_window, 16000) ELSE max_context_window END) FROM model_registry WHERE is_active = 1 AND provider_type = 'LOCAL' AND model_id NOT LIKE 'cli/%' AND model_id NOT IN ('tier0_onnx_cpu', 'tier05_llama_cpu', 'tier1_qwen_coder_gpu')",
+                )
+                .fetch_one(&*state.memory.pool())
+                .await
+                .ok()
+                .flatten()
+                .unwrap_or(16_000)
+                .max(1) as u32
+            } else {
+                sqlx::query_scalar::<_, Option<i64>>(
+                    "SELECT MAX(CASE WHEN provider_type = 'LOCAL' AND vram_base_mb > 0 THEN MIN(max_context_window, 16000) ELSE max_context_window END) FROM model_registry WHERE is_active = 1",
+                )
+                .fetch_one(&*state.memory.pool())
+                .await
+                .ok()
+                .flatten()
+                .unwrap_or(16_000)
+                .max(1) as u32
+            };
+            let max_ctx_hint = if strict_local {
+                raw_ctx_hint.min(souls_model_router::bandit::LOCAL_ACCELERATED_MAX_CONTEXT_TOKENS)
+            } else {
+                raw_ctx_hint
+            };
             return Err(McpDomainError::TokenBudgetExceeded.to_jsonrpc_error_with_data(json!({
                 "estimated_tokens": estimated_tokens,
                 "max_active_context_tokens": max_ctx_hint,

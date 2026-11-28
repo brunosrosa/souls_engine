@@ -271,10 +271,15 @@ function renderHarnessLabDrawer(data) {
       (r) =>
         `${r.target_id} [${r.target_kind}] ELO=${Number(r.elo_rating).toFixed(1)} EMA=${Number(r.ema_score).toFixed(3)} matches=${r.total_matches} (${r.last_signal})`
     );
-    const sLines = slices.map(
-      (s) =>
-        `${s.slice_id} [${s.status}] ${s.slice_kind} | ${Number(s.duration_ms).toFixed(2)}ms | $${Number(s.cost_usd).toFixed(2)} | fp=${String(s.runmark_fingerprint).slice(0, 12)}`
-    );
+    const sliceLabelMap = {
+      obsidian_wiki_sync: 'Sincronização Obsidian wiki/ -> Memória L3',
+    };
+    const sLines = slices.map((s) => {
+      const friendlyKind = sliceLabelMap[s.slice_kind]
+        ? `${s.slice_kind} (${sliceLabelMap[s.slice_kind]})`
+        : s.slice_kind;
+      return `${s.slice_id} [${s.status}] ${friendlyKind} | ${Number(s.duration_ms).toFixed(2)}ms | $${Number(s.cost_usd).toFixed(2)} | fp=${String(s.runmark_fingerprint).slice(0, 12)}`;
+    });
     evalPre.textContent = [
       '=== WeEvolve Bradley-Terry Ratings ===',
       ...(rLines.length ? rLines : ['(nenhuma avaliação registrada)']),
@@ -331,6 +336,36 @@ function buildUiProvenance(scope, triggerMode = 'ui_button') {
       trigger_mode: triggerMode,
     },
   };
+}
+
+async function syncObsidianWikiFromUi() {
+  const btn = document.getElementById('btn-harness-sync-wiki');
+  const gateEl = document.getElementById('harness-catnap-gate-reason');
+  if (btn) btn.disabled = true;
+  try {
+    const resp = await fetch('/api/v1/memory/wiki/sync', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ force_full: false, max_notes: 500 }),
+    });
+    const res = await resp.json();
+    const r = res?.report || {};
+    const msg = res?.status === 'success'
+      ? `Obsidian wiki/ sincronizado: ${r.notes_ingested || 0} ingerida(s), ${r.notes_unchanged || 0} inalterada(s), ${r.notes_pruned || 0} removida(s), ${r.edges_upserted || 0} aresta(s).`
+      : (res?.message || 'Falha ao sincronizar Obsidian wiki/.');
+    if (typeof showToast === 'function') {
+      showToast(msg, res?.status === 'success' ? 'success' : 'error');
+    } else if (gateEl) {
+      gateEl.textContent = msg;
+    }
+    await loadEvolutiveHarnessTab();
+  } catch (err) {
+    if (typeof showToast === 'function') {
+      showToast('Erro ao sincronizar wiki/: ' + err.message, 'error');
+    }
+  } finally {
+    if (btn) btn.disabled = false;
+  }
 }
 
 async function triggerHarnessCatnapCycle() {

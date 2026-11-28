@@ -1024,7 +1024,7 @@ async function promoteReportModal(run_id) {
     const data = await res.json();
     if (data.status === 'success') {
       const p = data.promotion;
-      toast(`Relatório promovido com sucesso!\n- Obsidian: ${p.obsidian_file_path || 'raw/research/'}\n- PIIs Higienizados: ${p.pii_redactions_count}`, 'success');
+      toast(`Relatório promovido com sucesso!\n- Obsidian: ${p.obsidian_file_path || 'staging/research/'}\n- PIIs Higienizados: ${p.pii_redactions_count}`, 'success');
       inspectMissionDetail(run_id);
     } else {
       toast('Erro na promoção: ' + (data.message || ''), 'error');
