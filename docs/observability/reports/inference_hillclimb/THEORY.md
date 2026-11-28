@@ -14,10 +14,10 @@
 
 ## Tetos Calculados para `LFM3-1.7B-Q4_K_M` (`1,091 GB`, `lm_head ~0,12 GB`)
 
-| Métrica | Teto Prático (`ceiling.py`) | Medido (`bench.py` via `127.0.0.1:9123`) | % do Teto | Medido (`souls_arena Type 1` CLI) | Como foi medido |
+| Métrica | Teto Prático (`ceiling.py`) | Medido (`bench.py` via `127.0.0.1:9123`) | % do Teto | Medido (`souls_arena Type 1` CLI `v0.9.4+8`) | Como foi medido |
 |---|---:|---:|---:|---:|---|
-| `c1 decode` (short) | **105,2 tok/s** (peso total `1,219 GB` / `128,19 GB/s`) | **97,34 tok/s** | **92,6%** | **44,9 tok/s** (`35,9%` incl. overhead cold/bench) | `bench.py`: mediana de 6 via `usage.completion_tokens` em warm `llama-server` (`101ms`..`98 tok/s`); `Type 1`: mediana de 6 (`llama-bench r=1` + sample) |
+| `c1 decode` (short) | **99,7 tok/s** (cap `ceiling.py`) / **128,19 GB/s** | **97,34 tok/s** | **97,7%** | **108,5 tok/s** (`86,7%` do teto `llama-bench`) | `bench.py`: mediana de 6 via `usage.completion_tokens` em warm `llama-server`; `Type 1`: mediana de 6 via `llama-bench -n 64` (b12144) |
 | `c1 decode` @ 4K/8K/16K | **100 / 95 / 86 tok/s** | — | — | — | Estimativa analítica (`16 KB/tok` KV) |
-| `prefill` (2.932 tok, cold) | ~3.650 tok/s (Tensor FP16 ~25,8 TFLOPS, MFU 0,5) | **3.236,2 tok/s** | **~88,7%** | — | Prompt único anti-cache, `prompt_tokens / TTFT` |
-| `TTFT curto` / `Prefix cache` | ~30–60 ms piso | **109,0 ms** (curto) / `250→234 ms` (`264` cached) | — | `1.082,2 ms` | Streaming SSE `/v1/chat/completions`, `cached_tokens > 0` confirmado |
-| Pico de VRAM WDDM | **5.294 MB** (`5,17 GiB`) cap | **3,08 GiB** | 59,6% do cap | **1.484 MB** (`RAM: 32,8 MB`) | `nvidia-smi` + `/health` (`hardware.vram_used_mb`) + `K32GetProcessMemoryInfo` |
+| `prefill` (2.932 tok, cold) | **3.650 tok/s @ 4K** (`peak_tflops: 25.8`, MFU `0.5`) | **3.236,2 tok/s** | **88,7%** | `532,8 ms` TTFT | Prompt único anti-cache, `prompt_tokens / TTFT` |
+| `TTFT curto` / `Prefix cache` | ~30–60 ms piso | **109,0 ms** (curto) / `250→234 ms` (`264` cached) | — | `532,8 ms` (`p=256`) | Streaming SSE `/v1/chat/completions`, `cached_tokens > 0` confirmado |
+| Pico de VRAM WDDM | **5.294 MB** (`5,17 GiB`) cap | **3,08 GiB** | 59,6% do cap | **1.959 MB** (`RAM: 32,8 MB`) | `nvidia-smi` + `/health` (`hardware.vram_used_mb`) + `K32GetProcessMemoryInfo` |

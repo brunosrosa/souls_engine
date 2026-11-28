@@ -1,6 +1,6 @@
 {
   "bandwidth_gbs": 128.19,
-  "peak_tflops": 6.45,
+  "peak_tflops": 25.8,
   "mfu": 0.5,
   "dense_gb": 1.099,
   "experts_gb": 0,

@@ -351,7 +351,7 @@ def finish(res, flags, watch):
     if not on_ac():
         flags.append("ON_BATTERY"); res["ok"] = False
     res["flags"] = sorted(set(flags))
-    with open("ledger.jsonl", "a", encoding="utf-8") as f:
+    with open("ledger.jsonl", "a", encoding="utf-8", newline="\n") as f:
         f.write(json.dumps(res) + "\n")
     print(json.dumps(res, indent=1))
     return res
