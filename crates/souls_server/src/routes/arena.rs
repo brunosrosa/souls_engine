@@ -186,6 +186,44 @@ pub fn resolve_speculative_companion_parts(
         }
     }
 
+    // 6. Spark / Paretrix <-> DSpark
+    let is_spark = mid_lower.contains("spark") || mid_lower.contains("paretrix")
+        || name_lower.contains("spark") || name_lower.contains("paretrix");
+    if is_spark {
+        let draft = candidates.iter().find(|(c_mid, c_name)| {
+            let cm = c_mid.to_lowercase();
+            let cn = c_name.to_lowercase();
+            cm != mid_lower && (cm.contains("dspark") || cn.contains("dspark"))
+        });
+        if let Some(d) = draft {
+            return SpeculativeCompanionInfo {
+                status: "PairedAvailable".to_string(),
+                companion_id: Some(d.0.clone()),
+                recommended_companion: Some("dspark-32K-Paretrix-Balanced".to_string()),
+                reason: format!("Par rascunho DSpark detectado: {}", d.1),
+            };
+        }
+    }
+
+    // 7. Nemotron / Bolt <-> DFlash
+    let is_nemotron = mid_lower.contains("nemotron") || mid_lower.contains("bolt")
+        || name_lower.contains("nemotron") || name_lower.contains("bolt");
+    if is_nemotron {
+        let draft = candidates.iter().find(|(c_mid, c_name)| {
+            let cm = c_mid.to_lowercase();
+            let cn = c_name.to_lowercase();
+            cm != mid_lower && (cm.contains("dflash") || cn.contains("dflash"))
+        });
+        if let Some(d) = draft {
+            return SpeculativeCompanionInfo {
+                status: "PairedAvailable".to_string(),
+                companion_id: Some(d.0.clone()),
+                recommended_companion: Some("dflash-NVIDIA-Nemotron-3.5-Bolt-E4B".to_string()),
+                reason: format!("Par rascunho DFlash detectado: {}", d.1),
+            };
+        }
+    }
+
     SpeculativeCompanionInfo {
         status: "CompanionMissing".to_string(),
         companion_id: None,
@@ -646,9 +684,15 @@ pub async fn arena_run_benchmark_handler(
                                 "metrics": {
                                     "drafter_id": res.drafter_id,
                                     "draft_type": res.draft_type,
+                                    "base_tps": res.base_tps,
                                     "speculative_tps": res.speculative_tps,
                                     "speedup_ratio": res.speedup_ratio,
                                     "acceptance_rate_alpha": res.acceptance_rate_alpha,
+                                    "best_draft_k": res.best_draft_k,
+                                    "ms_per_step_base": res.ms_per_step_base,
+                                    "ms_per_step_spec": res.ms_per_step_spec,
+                                    "mean_accepted_tokens": res.mean_accepted_tokens,
+                                    "k_sweep_summary": res.k_sweep_summary,
                                     "verdict": res.verdict
                                 }
                             }))
@@ -679,9 +723,15 @@ pub async fn arena_run_benchmark_handler(
                                 "metrics": {
                                     "drafter_id": res.drafter_id,
                                     "draft_type": res.draft_type,
+                                    "base_tps": res.base_tps,
                                     "speculative_tps": res.speculative_tps,
                                     "speedup_ratio": res.speedup_ratio,
                                     "acceptance_rate_alpha": res.acceptance_rate_alpha,
+                                    "best_draft_k": res.best_draft_k,
+                                    "ms_per_step_base": res.ms_per_step_base,
+                                    "ms_per_step_spec": res.ms_per_step_spec,
+                                    "mean_accepted_tokens": res.mean_accepted_tokens,
+                                    "k_sweep_summary": res.k_sweep_summary,
                                     "verdict": res.verdict
                                 }
                             }))
@@ -892,5 +942,33 @@ mod tests {
         assert_eq!(res.status, "PairedAvailable");
         assert_eq!(res.companion_id, Some("qwen2-5-coder-0-5b-instruct-q4-k-m".to_string()));
         assert!(res.reason.contains("Qwen2.5-Coder-0.5B-Instruct-Q4_K_M.gguf"));
+    }
+
+    #[test]
+    fn test_resolve_speculative_companion_spark_dspark_and_nemotron_dflash() {
+        let candidates = vec![
+            ("spark-x2-6-4b-dspark-32k".to_string(), "DSpark 32K".to_string()),
+            ("nemotron-3-5-bolt-dflash-q8-0".to_string(), "DFlash Nemotron 3.5".to_string()),
+        ];
+
+        let spark_res = resolve_speculative_companion_parts(
+            "spark-x2-6-4b-paretrix-quality-36pc",
+            "Spark X2.6 4B",
+            2893.9,
+            false,
+            &candidates,
+        );
+        assert_eq!(spark_res.status, "PairedAvailable");
+        assert_eq!(spark_res.companion_id.as_deref(), Some("spark-x2-6-4b-dspark-32k"));
+
+        let nem_res = resolve_speculative_companion_parts(
+            "nemotron-3-5-bolt-e4b-ud-q3-k-xl",
+            "Nemotron 3.5 Bolt E4B",
+            4023.7,
+            false,
+            &candidates,
+        );
+        assert_eq!(nem_res.status, "PairedAvailable");
+        assert_eq!(nem_res.companion_id.as_deref(), Some("nemotron-3-5-bolt-dflash-q8-0"));
     }
 }
