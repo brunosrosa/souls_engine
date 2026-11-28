@@ -611,6 +611,40 @@ Após a inspeção aprofundada pré-Fase 2, os 5 achados (**A1–A5**) foram cor
 
 ---
 
+## RETIFICAÇÃO DE FEEDBACK-019 — 2026-11-28 (verificação a pedido de Bruno)
+
+Bruno questionou a conclusão de *build stale*. Re-medição completa:
+
+- **FEEDBACK-019 / "BUG: build stale" → REVOGADO (FATO).** `find` + `sha256` + `stat`: os 3 `souls_arena.exe` (`%LOCALAPPDATA%\SoulsEngine\`, `target\...\release\`, `target\...\release\deps\`) são **idênticos** (`sha256 e7c3e277ccb6a5254239427d…`, 15.557.632 bytes), datados de **2026-11-28 14:40:35**, **posteriores** ao source `bin/souls_arena.rs` (2026-11-25 03:38:47). Contêm as strings `Sincronizando HardLinks` e `Hermes Links sincronizados`. O rebuild foi executado por Bruno **depois** do meu `stat` original (que registrou 2026-10-10). Gate de frescor de `souls-local-arena` / `references/arena-cli.md`: **SATISFEITO**. A recomendação de rebuild ficou obsoleta; o erro foi manter uma conclusão antiga sem re-medir.
+
+- **FEEDBACK-019 / "HIPÓTESE: `Ctx(k)=8` para todos" → RESOLVIDA (FATO).** `list` com o binário novo: `lfm3-1-7b-q4-k-m | 256`, `nemotron-3-5-bolt-e4b-ud-q3-k-xl | 128`, `spark-x2-6-4b-paretrix-quality-36pc | 1024`, `spark-x2-6-4b-dspark-32k | 1024`, `nemotron-3-5-bolt-dflash-q8-0 | 128`. A leitura do header GGUF foi corrigida no rebuild. `Type 5` pode usar esses valores.
+
+- **FEEDBACK-019 / "default `mock/llama-cuda` pode gerar placar sintético" → PRECISADO (FATO).** `bin/souls_arena.rs:135-142`: sem `--engine`, o CLI escolhe `LlamaCppCpu` para Tier 0/0.5 e **`LlamaCppCuda` para os demais**; valor inválido também cai em `LlamaCppCuda` (`unwrap_or`). `EngineType::Mock` só é alcançado com `--engine mock` explícito (`runtime_engine.rs:210-213`). O texto do `--help` ("default: mock/llama-cuda") está **desatualizado/enganoso**. Fixar `--engine` explicitamente continua sendo a regra, mas o risco de placar sintético por omissão era **exagerado** na análise anterior.
+
+- **Engine atualizado (FATO)**: `/health` → `version 0.9.4+6` (antes `0.9.4+3`), `operational_zone: Nominal`, `barrier_phi 0.0`.
+
+### Novos achados do verificador (registrados, NAO corrigidos)
+
+- **Gate de VRAM insuficiente (FATO)**: `harness/nvml_guard.rs:13-30` — `check_hardware_safeguards` barra apenas `gpu_temp >= 82 °C` ou `operational_zone == Critical`. **Nao verifica VRAM livre antes de executar.** `SAFE_WDDM_VRAM_CEILING_MB = 5294` é usado **depois** da execução (`type1_hardware.rs:60-66`), só para rotular `VRAM_SPILLOVER_WARNING`. O gate nao impede o spillover PCIe, apenas o reporta tarde.
+
+- **`Type 4` incompativel com b12144 (FATO)**: `batteries/type4_speculative.rs:56,82` usa **`-ngl 99`** (offload total, ignora VRAM livre) e **`-no-cnv`**, flag **inexistente** no `llama.cpp b12144` — confirmado no load-check desta sessão (`error: invalid argument: -no-cnv`; a correta é `-st / --single-turn`). O comando falha e cai nos fallbacks `38.0` tps / α estimado (linhas 63-71, 89-99). Placar de `Type 4` nao é confiável ate corrigir a flag.
+
+- **Modelo sintético silencioso (FATO)**: `bin/souls_arena.rs:158-161` — se `--model`/`--tier` nao casam com nada, o CLI **injeta** `Qwen3.5-4B-Coder-Synthetic.gguf` "para demonstração" e persiste o resultado no vault. Conferir sempre a linha `[*] Executando ... em N modelo(s)`.
+
+- **Campo RAM sempre zero (FATO)**: `nvml_guard.rs:34-36` — `get_current_process_ram_mb()` retorna `0.0` hardcoded.
+
+- **Execução sequencial (FATO)**: `bin/souls_arena.rs:186` — `for m in &models` roda **um modelo por vez**; nao carrega todos simultaneamente. Ainda assim, `--tier 1` sem `--model` encadeia ~12 cargas na dGPU.
+
+### Estado medido antes de qualquer `run`
+
+`/health`: `vram_free_mb 2319`, `vram_used_mb 3825`, `gpu_temp_c 64.0`, `Nominal`. `nvidia-smi`: GPU **49 %** de utilização, ~28 processos na GPU, incluindo `dungeonbound.exe` (Steam), Chrome Beta, Antigravity ×2, `Hermes.exe`, PowerToys e EdgeWebView. Consequência: `nemotron-3-5-bolt` (4.023,7 MB) e `spark-x2-6-4b-paretrix` (2.893,9 MB) **nao cabem** nos 2.319 MB livres → risco de spillover PCIe (<1,5 tok/s pelo `souls-hardware-watchdog`) e placar invalido. `lfm3` (1.048,7 MB) e `smolvlm2` (166,9 MB + mmproj 103,8 MB) cabem, mas com KV cache de 256K/1M o `Type 1` pode alocar bem mais.
+
+**Decisão**: **nenhuma bateria `run` foi executada**. Um comando de terminal que incluía `sync` foi barrado pelo gate de consentimento (sem resposta em 5 min) e **nao rodou**; nao foi re-tentado nem reempacotado. Nao foi possivel confirmar em execução se o `sync` do binário novo imprime as linhas de hard links — as strings estão presentes no binário, mas a verificação empírica fica pendente. Nenhum restart, nenhum commit/push, nenhum `delegate_task`.
+
+**Status**: FEEDBACK-019 **parcialmente revogado**; build stale e `Ctx(k)` resolvidos; novos achados do verificador em aberto para a Fase 2.
+
+---
+
 ## Entrega Fase 2 — `v0.9.4+5` + Alfândega Verificada ao Vivo (2026-11-28)
 
 Fechamento completo das dívidas técnicas da Fase 2 em commits *Single-Crate* atômicos (`souls_core` `3726447`, `souls_memory` `7a5ea07` + `a822860`, `souls_llm_local_arena` `e3a2487` e `souls_server` `0.9.4+5`), com binários MSVC release reimplantados em `%LOCALAPPDATA%\SoulsEngine\` (daemon vivo em `http://127.0.0.1:9123`, zona `Nominal` a `46.0 °C`, `4.613 MB` VRAM livre, `35.57 GB` livres em `Z:\`):
@@ -656,6 +690,88 @@ Fechamento definitivo das pontas soltas apontadas na revisão geral pré-`v0.9.5
   - Causa identificada do baseline de CPU ociosa: múltiplas conexões SSE abertas em `/api/v1/telemetry/stream` (cada aba/cliente aberto cria uma task com `interval(1500ms)` chamando `read_finops_config_limits()` — leitura/parse de TOML em disco — e `wd.sample_once()`).
   - **Registro de melhoria (`Modo Silencioso / Game-Mode`):** consolidar `/api/v1/telemetry/stream` em um único canal `tokio::sync::broadcast` alimentado apenas quando há assinantes (`>= 1` cliente) e cachear `souls_config.toml` em RAM (recarregar por `mtime` ou evento de escrita); aplicar prioridade `BELOW_NORMAL_PRIORITY_CLASS` / Windows 11 EcoQoS no daemon/workers de fundo; detectar carga alta externa na GPU (>80% util ou processo fullscreen/jogo) para suspender varreduras Catnap/background automaticamente durante jogos.
 - **Status final:** **BASE `v0.9.4+6` 100% QUITADA — PRONTA PARA `v0.9.5` (Souls Anthropophagy).**
+
+---
+
+## FILA ANTIGRAVITY — correções pendentes antes dos testes (2026-11-28)
+
+> **Esta é a fonte de verdade para a ida ao Antigravity.** Apensada **depois** do fechamento
+> `v0.9.4+6` (linha ~692) de propósito: o *"BASE 100% QUITADA"* daquele fechamento vale
+> **apenas para o escopo da Fase 2**, não para os achados de calibração do verificador abaixo.
+> `FEEDBACK-019` (linha 590) e a `RETIFICAÇÃO` (linha 614) ficaram no **meio** do arquivo —
+> quem ler só o final não os encontra. O **Checklist da linha 560 também não os inclui**.
+
+### NÃO refazer — já corrigido na Fase 2 (commit `e3a2487`, validado em 20 modelos)
+
+- Parser de parâmetros com fronteira de token: `LFM3-1.7B → 1.7B`, `SmolVLM2-256M → 256M`, `E4B`, `Draft`, `PARETRIX`, `Tier3Vision`. **Corrigido.**
+- `Ctx(k)` lido do header GGUF: **256 / 128 / 1024** (antes 8 para todos). **Corrigido.**
+- `souls_arena.exe` release: **28/11 14:40**, `sha256 e7c3e277…`, mais novo que o source. **Corrigido.**
+- Logo o **BUG "build stale"** e a **HIPÓTESE "`Ctx(k)=8`"** do FEEDBACK-019 estão **REVOGADOS**. Não gastar tempo neles.
+
+### Checklist atualizado (substitui o da linha 560 para esta rodada)
+
+| # | Arquivo : linha | O que corrigir | Prioridade |
+|---|---|---|---|
+| 1 | `crates/souls_llm_local_arena/src/batteries/type4_speculative.rs` **:58 e :84** | `.arg("-no-cnv")` → `.arg("-st")` nas **2** ocorrências | 🔴 **BLOQUEIA `Type 4`** |
+| 2 | `crates/souls_llm_local_arena/src/harness/nvml_guard.rs` **:13-30** | `check_hardware_safeguards` só barra `>=82 °C` / `Critical`. Incluir checagem de **`vram_free_mb` antes** do `engine.execute` | 🟠 Alta |
+| 3 | `crates/souls_llm_local_arena/src/bin/souls_arena.rs` **:158-161** | Filtro sem match injeta `Qwen3.5-4B-Coder-Synthetic.gguf` e **persiste no vault** → abortar | 🟠 Alta |
+| 4 | `crates/souls_llm_local_arena/src/bin/souls_arena.rs` **:78** | `--help` diz `default: mock/llama-cuda`; o código real (`:135-142`) é `llama-cpu` p/ Tier 0/0.5 e `llama-cuda` p/ demais | 🟡 Baixa (texto) |
+| 5 | `crates/souls_llm_local_arena/src/harness/nvml_guard.rs` **:34-36** | `get_current_process_ram_mb()` retorna `0.0` fixo → `ram_mb` do placar sempre zero | 🟡 Baixa |
+
+**Evidência de que os itens 1 e 2 ainda existem no disco (medido nesta sessão):** `stat` →
+`type4_speculative.rs` de **2026-10-10 20:29**, `nvml_guard.rs` de **2026-10-08 23:56** —
+**nenhum dos dois foi tocado** pelos commits da Fase 2 / `v0.9.4+6`. O `bin/souls_arena.rs`
+(25/11) e o `.exe` (28/11 14:40) são mais novos, mas carregam os módulos antigos.
+
+### Patches prontos para colar
+
+```rust
+// 1) type4_speculative.rs :58 e :84 — as DUAS ocorrências
+.arg("-st")   // era .arg("-no-cnv") -> inexistente no llama.cpp b12144
+// Sem isto o Command falha e cai nos fallbacks 38.0 tps / α estimado (linhas 63-71, 89-99).
+// Atenção: o mesmo bloco usa -ngl 99 (offload total, ignora VRAM livre).
+
+// 3) bin/souls_arena.rs :158-161
+if models.is_empty() {
+    eprintln!("[!] Nenhum modelo encontrado com os filtros. Abortando para nao persistir placar sintético.");
+    return ExitCode::FAILURE;
+}
+
+// 4) bin/souls_arena.rs :78
+println!("    --engine <motor>   Motor: llama-cuda, llama-cpu, onnx-cpu, mock (default: llama-cpu p/ Tier 0/0.5, llama-cuda p/ demais)");
+
+// 2) nvml_guard.rs — dentro de check_hardware_safeguards, antes do Ok(())
+// Versão rápida (piso genérico do souls-hardware-watchdog):
+if telemetry.vram_free_mb < 800.0 {
+    return Err(ArenaError::ThermalThrottled(format!(
+        "VRAM livre insuficiente: {:.0} MB. Abortando antes do spillover PCIe.",
+        telemetry.vram_free_mb
+    )));
+}
+// Versão correta (recomendada): passar &ModelDescriptor ao gate e comparar
+// file_size + margem de KV cache, em vez do piso fixo de 800 MB.
+```
+
+**Por que o item 2 importa mesmo com VRAM abundante:** `SAFE_WDDM_VRAM_CEILING_MB = 5294`
+só é usado **depois** da execução em `batteries/type1_hardware.rs:60-66`, para rotular
+`VRAM_SPILLOVER_WARNING`. O gate **não impede** o derramamento, apenas o reporta tarde.
+
+### Gate de saída (aplicar DEPOIS do rebuild)
+
+1. `cargo build -p souls_llm_local_arena --bin souls_arena --release` e reimplante em `%LOCALAPPDATA%\SoulsEngine\`.
+2. Revalidar frescor: `stat -c '%y %n' target/x86_64-pc-windows-msvc/release/souls_arena.exe crates/souls_llm_local_arena/src/bin/souls_arena.rs` — `.exe` mais novo que `.rs`.
+3. `souls_arena run --type 4 --model spark-x2-6-4b-dspark-32k --engine llama-cuda` deve sair do caminho "Physical Measured" **sem** `error: invalid argument`.
+4. Conferir a linha `[*] Executando ... em N modelo(s)` antes de aceitar qualquer placar.
+
+### Estado do git nesta verificação
+
+`git status -sb`: `## main...origin/main [ahead 20]` — único `M` é
+`docs/planning/HERMES_BUGS_AND_FEEDBACKS.md`. Último commit do arquivo: `550e130`
+(*"docs(release): finalize v0.9.4+6 session closure..."*). **Esta seção e a RETIFICAÇÃO
+(34 linhas) ainda NÃO estão commitadas.** O Antigravity lê o *working tree*, então **vê o
+conteúdo**, mas um checkout/pull ou diff contra `origin/main` o faria desaparecer.
+Nenhum commit/push foi feito por mim — fica com Bruno.
+
 
 
 
