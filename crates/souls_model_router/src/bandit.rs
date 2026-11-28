@@ -14,17 +14,86 @@ use souls_inference_runtime::nvml::{
 use souls_memory::SoulsMemoryStore;
 use souls_protocol::DynamicReasoningRecommendation;
 
+use crate::cloud_provider::{classify_cost_ladder_rung, CostLadderRung};
 use crate::context::TaskContext;
 use crate::error::RouterError;
 use crate::fallback::{CooldownManager, FallbackCandidate, FallbackChain, IncidentKind};
 use crate::metrics::{calculate_e3_metric, TaskOutcome};
 use crate::priors::{
     current_timestamp_sec, decay_bayesian_prior, ensure_router_tables, fetch_active_models,
-    fetch_prior, update_bayesian_prior, update_model_telemetry,
+    fetch_prior, update_bayesian_prior, update_model_telemetry, ModelRecord,
 };
 
 /// Maximum context tokens tolerated by local accelerated Tier 1 before mandatory failover to Cloud.
 pub const LOCAL_ACCELERATED_MAX_CONTEXT_TOKENS: u32 = 16_000;
+
+/// Returns `true` for legacy synthetic placeholder arms (`tier0_onnx_cpu`, `tier05_llama_cpu`, `tier1_qwen_coder_gpu`).
+#[inline]
+pub fn is_synthetic_placeholder_arm(model_id: &str) -> bool {
+    matches!(
+        model_id,
+        "tier0_onnx_cpu" | "tier05_llama_cpu" | "tier1_qwen_coder_gpu"
+    )
+}
+
+/// Estimates capability quality in `[0.0, 1.0]` for checking whether an arm can "dar conta do recado".
+fn estimate_arm_capability_quality(
+    model: &ModelRecord,
+    task: &TaskContext,
+    prior_mean: f64,
+    rung: CostLadderRung,
+) -> f64 {
+    let tags = model.specialty_tags.to_ascii_lowercase();
+    let lower_id = model.model_id.to_ascii_lowercase();
+
+    // Normalized arena baseline: 1000 -> ~0.55, 1200 -> ~0.70, 1400 -> ~0.85, 1500+ -> ~0.92
+    let arena_norm = ((model.score_lmarena as f64 - 800.0) / 800.0).clamp(0.20, 0.95);
+    let mut cap = 0.55 * arena_norm + 0.45 * prior_mean;
+
+    // Bonus for explicit task specialty alignment
+    if task.requires_code_generation
+        && (tags.contains("code") || tags.contains("rust_ast") || tags.contains("generation"))
+    {
+        cap += 0.08;
+    }
+    if task.requires_tools
+        && (tags.contains("mcp_tools")
+            || tags.contains("json_schema")
+            || tags.contains("agentic")
+            || tags.contains("subscription_cli"))
+    {
+        cap += 0.08;
+    }
+    if rung == CostLadderRung::Rung2SubscriptionCli || rung == CostLadderRung::Rung5CloudFrontier {
+        cap = cap.max(0.84);
+    }
+
+    // Hard capability caps for unfit arms so weak/vision models don't falsely win coding/tool tasks
+    if (task.requires_tools || task.requires_code_generation)
+        && (lower_id.contains("smollm2-135m") || lower_id.contains("smollm2-360m"))
+    {
+        cap = cap.min(0.45);
+    }
+    if task.requires_tools
+        && !tags.contains("mcp_tools")
+        && !tags.contains("json_schema")
+        && !tags.contains("agentic")
+        && !tags.contains("subscription_cli")
+        && !tags.contains("code")
+    {
+        cap = cap.min(0.52);
+    }
+    if tags.contains("vision_vlm") && !task.category.to_ascii_lowercase().contains("vision") {
+        cap = cap.min(0.35);
+    }
+    if model.model_id == "tier0_onnx_cpu"
+        && (task.requires_tools || task.requires_code_generation)
+    {
+        cap = cap.min(0.42);
+    }
+
+    cap.clamp(0.0, 1.0)
+}
 
 /// Asynchronous outcome event sent via MPSC channel to worker flusher.
 #[derive(Debug, Clone, PartialEq)]
@@ -84,6 +153,16 @@ pub struct RoutingDecision {
     pub rationale: String,
     /// Dynamic reasoning and thinking budget recommendation based on Tier 0.5 entropy and FinOps calibration.
     pub reasoning_recommendation: Option<DynamicReasoningRecommendation>,
+    /// Selected rung along the 5-rung FinOps Cost Ladder.
+    pub cost_ladder_rung: CostLadderRung,
+    /// Whether dispatching this arm requires explicit human approval (`ASK_FIRST`, Rung 5).
+    pub requires_human_approval: bool,
+    /// Dispatch target mechanism (`"local_openai" | "agentic_cli" | "cloud_api"`).
+    pub dispatch_target: String,
+    /// Whether all prompt data stays strictly on local silicon (`Rung1LocalSilicon`).
+    pub privacy_safe: bool,
+    /// Effective minimum capability quality floor enforced during selection.
+    pub quality_floor_applied: f64,
 }
 
 /// Unpacks lock-free GPU telemetry from an atomic u64 state:
@@ -314,8 +393,22 @@ impl ParetoBanditRouter {
             ));
         }
 
-        let mut best_decision: Option<RoutingDecision> = None;
-        let mut highest_utility = f64::NEG_INFINITY;
+        let has_real_local_gguf = active_models.iter().any(|m| {
+            m.is_local()
+                && !is_synthetic_placeholder_arm(&m.model_id)
+                && !m.model_id.starts_with("cli/")
+        });
+        let strict_local = task.is_strict_local();
+        let quality_floor = task.effective_min_quality_floor();
+
+        struct EvaluatedCandidate {
+            rung: CostLadderRung,
+            capability_quality: f64,
+            utility: f64,
+            decision: RoutingDecision,
+        }
+
+        let mut evaluated: Vec<EvaluatedCandidate> = Vec::new();
         let mut rng = rand::thread_rng();
         let mut excluded_by_context: usize = 0;
         let mut excluded_by_thermal: usize = 0;
@@ -329,6 +422,27 @@ impl ParetoBanditRouter {
         let total_tokens = task.total_projected_tokens();
 
         for model in active_models {
+            // Suppress synthetic placeholder arms whenever real local GGUF arms exist (prevents FEEDBACK-004 oscillation)
+            if has_real_local_gguf
+                && is_synthetic_placeholder_arm(&model.model_id)
+                && !task.category.eq_ignore_ascii_case("intent_probe")
+            {
+                continue;
+            }
+
+            let rung = classify_cost_ladder_rung(
+                &model.model_id,
+                &model.provider_type,
+                &model.specialty_tags,
+                model.cost_input_per_m,
+                model.cost_output_per_m,
+            );
+
+            // Strict local privacy gate: block Rungs 2..=5 completely
+            if strict_local && !rung.is_strict_local_safe() {
+                continue;
+            }
+
             // Check authentication credentials for cloud models
             if !model.is_auth_available() {
                 debug!(
@@ -392,17 +506,22 @@ impl ParetoBanditRouter {
                     0.0
                 }
             } else {
-                // Tier 0 (CPU ONNX), Tier 0.5 (CPU Probing), or Cloud models
+                // Tier 0 (CPU ONNX), Tier 0.5 (CPU Probing), CLI, or Cloud models
                 0.0
             };
 
+            if barrier_phi.is_infinite() {
+                continue;
+            }
+
             // 4. Thompson Sampling from Beta(\alpha, \beta)
             let prior = fetch_prior(&self.pool, &model.model_id, &task.category).await?;
+            let prior_mean = (prior.alpha / (prior.alpha + prior.beta)).clamp(0.0, 1.0);
             let sampled_quality = match Beta::new(prior.alpha, prior.beta) {
                 Ok(dist) => dist.sample(&mut rng),
                 Err(e) => {
                     warn!("Invalid Beta parameters ({}, {}): {}", prior.alpha, prior.beta, e);
-                    (prior.alpha / (prior.alpha + prior.beta)).clamp(0.0, 1.0)
+                    prior_mean
                 }
             };
 
@@ -437,25 +556,36 @@ impl ParetoBanditRouter {
             let (in_cooldown, _remaining_cd) = self.cooldown_manager.is_quarantined(&model.model_id);
             let cooldown_penalty = if in_cooldown { 10_000.0 } else { 0.0 };
 
-            // 7. Scalarized utility calculation U(k | x_i)
-            let utility = if barrier_phi.is_infinite() {
-                f64::NEG_INFINITY
-            } else {
-                (self.weights.w_quality * sampled_quality)
-                    - (self.weights.w_cost * projected_cost_usd)
-                    - (self.weights.w_latency * projected_latency_ms)
-                    - (barrier_phi as f64)
-                    - cooldown_penalty
-            };
+            let capability_quality =
+                estimate_arm_capability_quality(&model, task, prior_mean, rung);
 
+            // 7. Scalarized utility calculation U(k | x_i)
+            let utility = (self.weights.w_quality * sampled_quality)
+                - (self.weights.w_cost * projected_cost_usd)
+                - (self.weights.w_latency * projected_latency_ms)
+                - (barrier_phi as f64)
+                - cooldown_penalty;
+
+            let requires_human_approval = rung == CostLadderRung::Rung5CloudFrontier;
             let rationale = format!(
-                "Arm {}: Q_hat={:.3}, Cost=${:.5}, Lat={:.1}ms, Phi={:.2}, CD_pen={:.1} => U={:.3}",
-                model.model_id, sampled_quality, projected_cost_usd, projected_latency_ms, barrier_phi, cooldown_penalty, utility
+                "Arm {} [{}]: CapQ={:.3} (floor={:.2}), Q_hat={:.3}, Cost=${:.5}, Lat={:.1}ms, Phi={:.2}, CD_pen={:.1} => U={:.3}",
+                model.model_id,
+                rung.label(),
+                capability_quality,
+                quality_floor,
+                sampled_quality,
+                projected_cost_usd,
+                projected_latency_ms,
+                barrier_phi,
+                cooldown_penalty,
+                utility
             );
 
-            if utility > highest_utility {
-                highest_utility = utility;
-                best_decision = Some(RoutingDecision {
+            evaluated.push(EvaluatedCandidate {
+                rung,
+                capability_quality,
+                utility,
+                decision: RoutingDecision {
                     model_id: model.model_id.clone(),
                     tier_name: model.model_id.clone(),
                     provider_type: model.provider_type.clone(),
@@ -466,15 +596,58 @@ impl ParetoBanditRouter {
                     thermodynamic_barrier_phi: barrier_phi,
                     rationale,
                     reasoning_recommendation: Some(reasoning_rec.clone()),
-                });
-            }
+                    cost_ladder_rung: rung,
+                    requires_human_approval,
+                    dispatch_target: rung.dispatch_target().to_string(),
+                    privacy_safe: rung.is_strict_local_safe(),
+                    quality_floor_applied: quality_floor,
+                },
+            });
         }
+
+        // 8. Select lowest CostLadderRung containing at least one healthy arm meeting the quality floor;
+        //    if no arm meets the floor (e.g., degraded priors), pick highest-utility eligible arm overall.
+        let winning_rung = [
+            CostLadderRung::Rung1LocalSilicon,
+            CostLadderRung::Rung2SubscriptionCli,
+            CostLadderRung::Rung3CloudFree,
+            CostLadderRung::Rung4CloudCheapFast,
+            CostLadderRung::Rung5CloudFrontier,
+        ]
+        .into_iter()
+        .find(|&r| {
+            evaluated.iter().any(|c| {
+                c.rung == r && c.capability_quality >= quality_floor && c.utility > -5_000.0
+            })
+        });
+
+        let best_decision = if let Some(target_rung) = winning_rung {
+            evaluated
+                .into_iter()
+                .filter(|c| c.rung == target_rung && c.capability_quality >= quality_floor)
+                .max_by(|a, b| {
+                    a.utility
+                        .partial_cmp(&b.utility)
+                        .unwrap_or(std::cmp::Ordering::Equal)
+                })
+                .map(|c| c.decision)
+        } else {
+            evaluated
+                .into_iter()
+                .max_by(|a, b| {
+                    a.utility
+                        .partial_cmp(&b.utility)
+                        .unwrap_or(std::cmp::Ordering::Equal)
+                })
+                .map(|c| c.decision)
+        };
 
         match best_decision {
             Some(decision) if decision.expected_utility > f64::NEG_INFINITY => {
                 info!(
                     task_id = %task.task_id,
                     selected_model = %decision.model_id,
+                    rung = %decision.cost_ladder_rung.label(),
                     utility = decision.expected_utility,
                     "Routing decision selected successfully"
                 );
@@ -486,7 +659,8 @@ impl ParetoBanditRouter {
                 )))
             }
             _ => Err(RouterError::NoActiveCandidates(
-                "All model arms blocked by thermodynamic barrier or context limits".to_string(),
+                "All model arms blocked by thermodynamic barrier, privacy gate, or context limits"
+                    .to_string(),
             )),
         }
     }

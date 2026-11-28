@@ -5,6 +5,86 @@
 
 use serde::{Deserialize, Serialize};
 
+/// 5-rung FinOps Cost Ladder governing subagent and auxiliary dispatch (`FEEDBACK-016`):
+/// 1. Local Silicon ($0.00, 100% private)
+/// 2. Subscription CLI (`cli/agy`, `cli/claude`, `cli/codex` — $0.00 marginal)
+/// 3. Cloud Free (`:free` / $0.00 endpoints — blocked under `strict_local`)
+/// 4. Cloud Cheap/Fast (low-cost models within budget — blocked under `strict_local`)
+/// 5. Cloud Frontier (requires explicit human `ASK_FIRST` approval)
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[repr(u8)]
+pub enum CostLadderRung {
+    Rung1LocalSilicon = 1,
+    Rung2SubscriptionCli = 2,
+    Rung3CloudFree = 3,
+    Rung4CloudCheapFast = 4,
+    Rung5CloudFrontier = 5,
+}
+
+impl CostLadderRung {
+    /// Numeric rung index (`1..=5`).
+    #[inline]
+    pub fn as_u8(self) -> u8 {
+        self as u8
+    }
+
+    /// Human-readable label for telemetry and MCP diagnostics.
+    #[inline]
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Rung1LocalSilicon => "degrau_1_local_silicio",
+            Self::Rung2SubscriptionCli => "degrau_2_cli_assinatura",
+            Self::Rung3CloudFree => "degrau_3_cloud_gratuito",
+            Self::Rung4CloudCheapFast => "degrau_4_cloud_economico",
+            Self::Rung5CloudFrontier => "degrau_5_cloud_frontier_ask_first",
+        }
+    }
+
+    /// Canonical dispatch target identifier (`local_openai`, `agentic_cli`, `cloud_api`).
+    #[inline]
+    pub fn dispatch_target(self) -> &'static str {
+        match self {
+            Self::Rung1LocalSilicon => "local_openai",
+            Self::Rung2SubscriptionCli => "agentic_cli",
+            Self::Rung3CloudFree | Self::Rung4CloudCheapFast | Self::Rung5CloudFrontier => {
+                "cloud_api"
+            }
+        }
+    }
+
+    /// Returns `true` only when no prompt data ever leaves the local machine.
+    #[inline]
+    pub fn is_strict_local_safe(self) -> bool {
+        matches!(self, Self::Rung1LocalSilicon)
+    }
+}
+
+/// Classifies a `model_registry` entry into its canonical 5-rung Cost Ladder position.
+pub fn classify_cost_ladder_rung(
+    model_id: &str,
+    provider_type: &str,
+    specialty_tags: &str,
+    cost_input_per_m: f64,
+    cost_output_per_m: f64,
+) -> CostLadderRung {
+    let lower_id = model_id.to_ascii_lowercase();
+    let lower_tags = specialty_tags.to_ascii_lowercase();
+
+    if lower_id.starts_with("cli/") || lower_tags.contains("subscription_cli") {
+        CostLadderRung::Rung2SubscriptionCli
+    } else if provider_type.eq_ignore_ascii_case("LOCAL") {
+        CostLadderRung::Rung1LocalSilicon
+    } else if lower_id.ends_with(":free")
+        || (cost_input_per_m <= 0.0 && cost_output_per_m <= 0.0)
+    {
+        CostLadderRung::Rung3CloudFree
+    } else if cost_input_per_m <= 0.80 && cost_output_per_m <= 2.50 {
+        CostLadderRung::Rung4CloudCheapFast
+    } else {
+        CostLadderRung::Rung5CloudFrontier
+    }
+}
+
 /// Canonical cloud and local provider classification.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum CloudProvider {

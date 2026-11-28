@@ -33,6 +33,12 @@ pub struct TaskContext {
     pub preferred_provider: Option<String>,
     /// Optional preferred model identifier.
     pub preferred_model_id: Option<String>,
+    /// Optional privacy tier (`"strict_local"` blocks cloud & external CLI rungs).
+    #[serde(default)]
+    pub privacy_tier: Option<String>,
+    /// Optional minimum capability quality floor in `[0.0, 1.0]` ("dar conta do recado").
+    #[serde(default)]
+    pub min_quality_floor: Option<f64>,
 }
 
 impl TaskContext {
@@ -59,6 +65,8 @@ impl TaskContext {
             max_budget_usd: None,
             preferred_provider: None,
             preferred_model_id: None,
+            privacy_tier: None,
+            min_quality_floor: None,
         }
     }
 
@@ -113,6 +121,49 @@ impl TaskContext {
     pub fn with_preferred_model(mut self, model_id: impl Into<String>) -> Self {
         self.preferred_model_id = Some(model_id.into());
         self
+    }
+
+    /// Builder method to set privacy tier (`"strict_local"` or `"standard"`).
+    pub fn with_privacy_tier(mut self, privacy_tier: impl Into<String>) -> Self {
+        self.privacy_tier = Some(privacy_tier.into());
+        self
+    }
+
+    /// Builder method to set explicit minimum quality floor (`0.0..=1.0`).
+    pub fn with_min_quality_floor(mut self, floor: f64) -> Self {
+        self.min_quality_floor = Some(floor.clamp(0.0, 1.0));
+        self
+    }
+
+    /// Returns `true` when strict local-only privacy enforcement is requested.
+    #[inline]
+    pub fn is_strict_local(&self) -> bool {
+        self.privacy_tier
+            .as_deref()
+            .is_some_and(|p| p.eq_ignore_ascii_case("strict_local") || p.eq_ignore_ascii_case("local_only"))
+    }
+
+    /// Computes effective minimum capability quality floor ("dar conta do recado").
+    #[inline]
+    pub fn effective_min_quality_floor(&self) -> f64 {
+        if let Some(explicit) = self.min_quality_floor {
+            return explicit.clamp(0.0, 1.0);
+        }
+        let cat = self.category.to_ascii_lowercase();
+        let mut floor: f64 = if cat.contains("triage") || cat.contains("classify") || cat.contains("format") {
+            0.45
+        } else if self.requires_tools || self.requires_code_generation || cat.contains("code") {
+            0.66
+        } else if cat.contains("reason") || cat.contains("arch") || cat.contains("security") {
+            0.70
+        } else {
+            0.55
+        };
+
+        if self.entropy_score.unwrap_or(0.5) >= 0.78 || self.is_retry == Some(true) {
+            floor = floor.max(0.76);
+        }
+        floor
     }
 
     /// Computes the total projected tokens (input + output).

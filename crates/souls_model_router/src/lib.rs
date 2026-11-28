@@ -25,11 +25,12 @@ pub mod priors;
 
 // Canonical public surface exports
 pub use bandit::{
-    pack_gpu_telemetry, unpack_gpu_telemetry, OutcomeEvent, ParetoBanditRouter, ParetoWeights,
-    RoutingDecision, LOCAL_ACCELERATED_MAX_CONTEXT_TOKENS,
+    is_synthetic_placeholder_arm, pack_gpu_telemetry, unpack_gpu_telemetry, OutcomeEvent,
+    ParetoBanditRouter, ParetoWeights, RoutingDecision, LOCAL_ACCELERATED_MAX_CONTEXT_TOKENS,
 };
 pub use cloud_provider::{
-    get_canonical_frontier_providers, CloudProvider, FrontierModelSpec, FrontierProviderSpec,
+    classify_cost_ladder_rung, get_canonical_frontier_providers, CloudProvider, CostLadderRung,
+    FrontierModelSpec, FrontierProviderSpec,
 };
 pub use context::TaskContext;
 pub use error::RouterError;
@@ -767,6 +768,108 @@ mod tests {
             ds_with_cache.utility_score,
             ds_no_cache.utility_score
         );
+    }
+
+    #[tokio::test]
+    async fn test_v0944_five_rung_cost_ladder_strict_local_and_synthetic_suppression() {
+        let router = setup_test_router(45.0, 850).await;
+
+        // Add real local GGUF, subscription CLI, cloud :free, and frontier arms
+        let extra_arms = [
+            ModelRecord {
+                model_id: "qwen3-5-4b-agentic-coder-v4-i1-q4-k-s".to_string(),
+                provider_type: "LOCAL".to_string(),
+                vram_base_mb: 2509,
+                kv_cache_cost_per_k: 64,
+                max_context_window: 16384,
+                specialty_tags: "[\"code\",\"mcp_tools\",\"json_schema\"]".to_string(),
+                score_lmarena: 1250,
+                cost_input_per_m: 0.0,
+                cost_output_per_m: 0.0,
+                is_active: true,
+                ema_latency_ms: 120,
+                success_rate_ema: 0.99,
+            },
+            ModelRecord {
+                model_id: "cli/agy".to_string(),
+                provider_type: "LOCAL".to_string(),
+                vram_base_mb: 0,
+                kv_cache_cost_per_k: 0,
+                max_context_window: 128000,
+                specialty_tags: "[\"subscription_cli\",\"agentic\",\"code\",\"reasoning\",\"mcp_tools\"]".to_string(),
+                score_lmarena: 1380,
+                cost_input_per_m: 0.0,
+                cost_output_per_m: 0.0,
+                is_active: true,
+                ema_latency_ms: 450,
+                success_rate_ema: 0.99,
+            },
+            ModelRecord {
+                model_id: "openrouter/qwen/qwen3-coder:free".to_string(),
+                provider_type: "CLOUD".to_string(),
+                vram_base_mb: 0,
+                kv_cache_cost_per_k: 0,
+                max_context_window: 131072,
+                specialty_tags: "[\"code\",\"mcp_tools\"]".to_string(),
+                score_lmarena: 1340,
+                cost_input_per_m: 0.0,
+                cost_output_per_m: 0.0,
+                is_active: true,
+                ema_latency_ms: 350,
+                success_rate_ema: 0.99,
+            },
+            ModelRecord {
+                model_id: "google/gemini-4-carbon".to_string(),
+                provider_type: "CLOUD".to_string(),
+                vram_base_mb: 0,
+                kv_cache_cost_per_k: 0,
+                max_context_window: 1000000,
+                specialty_tags: "[\"reasoning\",\"code\",\"agentic\"]".to_string(),
+                score_lmarena: 1520,
+                cost_input_per_m: 5.0,
+                cost_output_per_m: 15.0,
+                is_active: true,
+                ema_latency_ms: 800,
+                success_rate_ema: 0.99,
+            },
+        ];
+        for arm in extra_arms {
+            upsert_model(router.pool(), &arm).await.unwrap();
+        }
+
+        // 1. Coding + tools <= 16k picks real local GGUF (Rung 1), NOT synthetic tier0_onnx_cpu
+        let local_code_task = TaskContext::new("ladder_local", "sess_l", "code", 1500, 500)
+            .with_tools(true)
+            .with_code_generation(true, Some(4));
+        let d1 = router.route_task(&local_code_task).await.unwrap();
+        assert_eq!(d1.model_id, "qwen3-5-4b-agentic-coder-v4-i1-q4-k-s");
+        assert_eq!(d1.cost_ladder_rung, CostLadderRung::Rung1LocalSilicon);
+        assert!(d1.privacy_safe);
+        assert!(!d1.requires_human_approval);
+
+        // 2. Context > 16k on standard privacy escalates to Rung 2 (cli/agy), ahead of Cloud
+        let large_std_task = TaskContext::new("ladder_cli", "sess_l", "reasoning", 20_000, 4_000)
+            .with_tools(true)
+            .with_privacy_tier("standard");
+        let d2 = router.route_task(&large_std_task).await.unwrap();
+        assert_eq!(d2.model_id, "cli/agy");
+        assert_eq!(d2.cost_ladder_rung, CostLadderRung::Rung2SubscriptionCli);
+        assert_eq!(d2.dispatch_target, "agentic_cli");
+        assert!(!d2.requires_human_approval);
+
+        // 3. strict_local + context > 16k refuses Rung 2..5 (never leaks PII to cloud or CLI)
+        let large_strict_task = TaskContext::new("ladder_strict", "sess_l", "code", 20_000, 4_000)
+            .with_privacy_tier("strict_local");
+        let strict_err = router.route_task(&large_strict_task).await.unwrap_err();
+        assert!(matches!(strict_err, RouterError::ContextWindowExceeded(_)));
+
+        // 4. Frontier-only scenario (budget allows frontier, low rungs excluded via context > 131k) flags ASK_FIRST
+        let frontier_task = TaskContext::new("ladder_frontier", "sess_l", "reasoning", 250_000, 10_000)
+            .with_privacy_tier("standard");
+        let d5 = router.route_task(&frontier_task).await.unwrap();
+        assert_eq!(d5.model_id, "google/gemini-4-carbon");
+        assert_eq!(d5.cost_ladder_rung, CostLadderRung::Rung5CloudFrontier);
+        assert!(d5.requires_human_approval);
     }
 }
 
