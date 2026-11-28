@@ -311,7 +311,7 @@ CREATE TABLE IF NOT EXISTS weevolve_ratings (
 -- 19. Cognitive Catnap & Shadow Probing Consolidation Ledger (v0.9.4 / ADR-034)
 CREATE TABLE IF NOT EXISTS catnap_consolidation_ledger (
     slice_id TEXT PRIMARY KEY NOT NULL,
-    slice_kind TEXT NOT NULL CHECK(slice_kind IN ('shadow_probe_ppc', 'ladybug_reconcile', 'langevin_micro_batch', 'diary_distillation', 'ralph_crystallize')),
+    slice_kind TEXT NOT NULL CHECK(slice_kind IN ('shadow_probe_ppc', 'ladybug_reconcile', 'obsidian_wiki_sync', 'langevin_micro_batch', 'diary_distillation', 'ralph_crystallize')),
     runmark_fingerprint TEXT NOT NULL,
     cursor_checkpoint TEXT NOT NULL,
     status TEXT NOT NULL CHECK(status IN ('completed', 'preempted', 'skipped', 'failed')),
@@ -435,6 +435,62 @@ pub async fn ensure_catnap_audit_columns(pool: &Pool<Sqlite>) -> Result<(), Memo
         )
         .execute(pool)
         .await?;
+    }
+
+    let existing_ddl: Option<String> = sqlx::query_scalar(
+        "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'catnap_consolidation_ledger';",
+    )
+    .fetch_optional(pool)
+    .await?
+    .flatten();
+
+    if existing_ddl
+        .as_deref()
+        .is_some_and(|ddl| !ddl.contains("obsidian_wiki_sync"))
+    {
+        let mut tx = pool.begin().await?;
+        sqlx::query(
+            r#"
+            CREATE TABLE catnap_consolidation_ledger_v2 (
+                slice_id TEXT PRIMARY KEY NOT NULL,
+                slice_kind TEXT NOT NULL CHECK(slice_kind IN ('shadow_probe_ppc', 'ladybug_reconcile', 'obsidian_wiki_sync', 'langevin_micro_batch', 'diary_distillation', 'ralph_crystallize')),
+                runmark_fingerprint TEXT NOT NULL,
+                cursor_checkpoint TEXT NOT NULL,
+                status TEXT NOT NULL CHECK(status IN ('completed', 'preempted', 'skipped', 'failed')),
+                duration_ms REAL NOT NULL DEFAULT 0.0,
+                cost_usd REAL NOT NULL DEFAULT 0.0,
+                summary_pt TEXT NOT NULL,
+                trigger_mode TEXT NOT NULL DEFAULT 'auto',
+                actor TEXT NOT NULL DEFAULT 'catnap_scheduler',
+                provenance_json TEXT NOT NULL DEFAULT '{}',
+                created_at INTEGER NOT NULL
+            ) STRICT;
+            "#,
+        )
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query(
+            r#"
+            INSERT INTO catnap_consolidation_ledger_v2
+                (slice_id, slice_kind, runmark_fingerprint, cursor_checkpoint, status, duration_ms, cost_usd, summary_pt, trigger_mode, actor, provenance_json, created_at)
+            SELECT slice_id, slice_kind, runmark_fingerprint, cursor_checkpoint, status, duration_ms, cost_usd, summary_pt, trigger_mode, actor, provenance_json, created_at
+            FROM catnap_consolidation_ledger;
+            "#,
+        )
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query("DROP TABLE catnap_consolidation_ledger;")
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("ALTER TABLE catnap_consolidation_ledger_v2 RENAME TO catnap_consolidation_ledger;")
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query(
+            "CREATE INDEX IF NOT EXISTS idx_catnap_ledger_created ON catnap_consolidation_ledger (created_at DESC);",
+        )
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
     }
     Ok(())
 }

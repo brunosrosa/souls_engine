@@ -593,3 +593,66 @@ async fn test_v0944_epistemic_observations_and_test_residue_backup_cleanup() {
         ]
     );
 }
+
+#[tokio::test]
+async fn test_v0945_catnap_ledger_obsidian_wiki_sync_check_and_lossless_migration() {
+    let raw_pool = souls_memory::create_in_memory_sqlite_pool().await.unwrap();
+
+    // Simulate legacy pre-0.9.4+5 catnap_consolidation_ledger missing 'obsidian_wiki_sync' in CHECK constraint
+    sqlx::query("DROP TABLE catnap_consolidation_ledger;")
+        .execute(&raw_pool)
+        .await
+        .unwrap();
+    sqlx::query(
+        r#"
+        CREATE TABLE catnap_consolidation_ledger (
+            slice_id TEXT PRIMARY KEY NOT NULL,
+            slice_kind TEXT NOT NULL CHECK(slice_kind IN ('shadow_probe_ppc', 'ladybug_reconcile', 'langevin_micro_batch', 'diary_distillation', 'ralph_crystallize')),
+            runmark_fingerprint TEXT NOT NULL,
+            cursor_checkpoint TEXT NOT NULL,
+            status TEXT NOT NULL CHECK(status IN ('completed', 'preempted', 'skipped', 'failed')),
+            duration_ms REAL NOT NULL DEFAULT 0.0,
+            cost_usd REAL NOT NULL DEFAULT 0.0,
+            summary_pt TEXT NOT NULL,
+            created_at INTEGER NOT NULL
+        ) STRICT;
+        "#,
+    )
+    .execute(&raw_pool)
+    .await
+    .unwrap();
+
+    sqlx::query(
+        "INSERT INTO catnap_consolidation_ledger (slice_id, slice_kind, runmark_fingerprint, cursor_checkpoint, status, duration_ms, cost_usd, summary_pt, created_at) VALUES ('legacy_slice_1', 'ladybug_reconcile', 'fp0', 'cur0', 'completed', 5.0, 0.0, 'legacy row', 1000);",
+    )
+    .execute(&raw_pool)
+    .await
+    .unwrap();
+
+    souls_memory::sqlite::ensure_catnap_audit_columns(&raw_pool)
+        .await
+        .unwrap();
+
+    // Verify new 'obsidian_wiki_sync' slice succeeds and legacy row survived intact
+    let rec = CatnapSliceRecordDto {
+        slice_id: "catnap_obsidian_wiki_sync_2000".to_string(),
+        slice_kind: "obsidian_wiki_sync".to_string(),
+        runmark_fingerprint: "fp_wiki".to_string(),
+        cursor_checkpoint: "cur_wiki".to_string(),
+        status: "completed".to_string(),
+        duration_ms: 12.5,
+        cost_usd: 0.0,
+        summary_pt: "Wiki sync migrated clean".to_string(),
+        trigger_mode: "manual_forced".to_string(),
+        actor: "test_suite".to_string(),
+        authorization_provenance: None,
+        created_at: 2000,
+    };
+    record_catnap_slice(&raw_pool, &rec).await.unwrap();
+
+    let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM catnap_consolidation_ledger")
+        .fetch_one(&raw_pool)
+        .await
+        .unwrap();
+    assert_eq!(count, 2);
+}
