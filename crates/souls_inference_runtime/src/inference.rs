@@ -520,6 +520,13 @@ impl Tier1GenerativeEngine {
             cmd.arg("-p").arg(prompt);
         }
 
+        let ctx_cap: usize = std::env::var("SOULS_LLAMA_CTX_CAP")
+            .ok()
+            .and_then(|v| v.trim().parse().ok())
+            .filter(|&n| n >= 512)
+            .unwrap_or(131_072);
+        let ctx_arg = ((prompt.len() / 3).max(4096)).min(ctx_cap);
+
         cmd.arg("-n")
             .arg(params.max_tokens.to_string())
             .arg("--temp")
@@ -533,7 +540,7 @@ impl Tier1GenerativeEngine {
             .arg("-fa")
             .arg(if self.kv_config.flash_attention { "on" } else { "off" })
             .arg("-c")
-            .arg(if prompt.len() > 16000 { "8192" } else { "4096" })
+            .arg(ctx_arg.to_string())
             .arg("--no-warmup")
             .arg("-no-cnv")
             .arg("--single-turn");
@@ -764,18 +771,26 @@ impl Tier1GenerativeEngine {
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::null());
 
-        let output = cmd.output().map_err(|e| {
-            InferenceError::LlamaCppError(format!("Failed to execute llama-bench: {}", e))
-        })?;
+        let timeout = resolve_llama_timeout();
+        let (success, stdout_bytes, timed_out) =
+            spawn_command_with_timeout(&mut cmd, timeout).map_err(|e| {
+                InferenceError::LlamaCppError(format!("Failed to execute llama-bench: {}", e))
+            })?;
 
-        if !output.status.success() {
+        if timed_out {
             return Err(InferenceError::LlamaCppError(format!(
-                "llama-bench exited with error code: {:?}",
-                output.status.code()
+                "llama-bench timed out after {}s; child process killed",
+                timeout.as_secs()
             )));
         }
 
-        let stdout_str = String::from_utf8_lossy(&output.stdout);
+        if !success {
+            return Err(InferenceError::LlamaCppError(
+                "llama-bench exited with non-zero failure status".to_string(),
+            ));
+        }
+
+        let stdout_str = String::from_utf8_lossy(&stdout_bytes);
         let json_start = stdout_str.find('[').ok_or_else(|| {
             InferenceError::LlamaCppError("No valid JSON output found from llama-bench".to_string())
         })?;

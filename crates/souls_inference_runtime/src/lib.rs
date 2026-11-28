@@ -51,9 +51,9 @@ pub use minions::{
     StatisticDataPoint, StructuredLocalOutput, WDDM_MINIONS_SAFE_VRAM_CEILING_MB,
 };
 pub use nvml::{
-    compute_thermodynamic_barrier, evaluate_operational_zone, GpuTelemetrySnapshot,
-    HardwareSnapshot, HardwareWatchdog, OperationalZone, RTX_2060M_VRAM_TOTAL_MB,
-    simulated_rtx2060m_snapshot,
+    compute_thermodynamic_barrier, current_process_ram_mb, evaluate_operational_zone,
+    GpuTelemetrySnapshot, HardwareSnapshot, HardwareWatchdog, OperationalZone,
+    RTX_2060M_VRAM_TOTAL_MB, simulated_rtx2060m_snapshot,
 };
 pub use onnx::{
     ClassificationLabel, ClassificationOutput, OrtClassifierEngine, OrtSessionBuilder,

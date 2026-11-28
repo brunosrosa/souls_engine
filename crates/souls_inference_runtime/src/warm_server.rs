@@ -143,8 +143,23 @@ pub fn compute_warm_server_plan_with_alias(
     let (gpu_layers, context_size) = if cpu_fallback_active {
         (0, requested_ctx.unwrap_or(MAX_CPU_FALLBACK_CTX).clamp(512, MAX_CPU_FALLBACK_CTX))
     } else {
-        (99, requested_ctx.unwrap_or(MAX_LOCAL_GPU_CTX).clamp(512, MAX_LOCAL_GPU_CTX))
+        // Compute safe WDDM context cap from remaining free VRAM after weights (~0.15 MB/token budget)
+        let headroom_mb = snap.vram_free_mb.saturating_sub(gguf_mb.saturating_add(160));
+        let vram_derived_max = if headroom_mb > 0 {
+            headroom_mb.saturating_mul(6_000).max(MAX_LOCAL_GPU_CTX)
+        } else {
+            MAX_LOCAL_GPU_CTX
+        };
+        let target = requested_ctx
+            .unwrap_or(MAX_LOCAL_GPU_CTX)
+            .clamp(512, vram_derived_max.min(131_072));
+        (99, target)
     };
+
+    let cache_reuse: u32 = std::env::var("SOULS_LLAMA_CACHE_REUSE")
+        .ok()
+        .and_then(|v| v.trim().parse().ok())
+        .unwrap_or(256);
 
     let slots = parallel_slots.max(1);
     let host = "127.0.0.1".to_string();
@@ -164,7 +179,12 @@ pub fn compute_warm_server_plan_with_alias(
         gpu_layers.to_string(),
         "--flash-attn".to_string(),
         "auto".to_string(),
+        "--cache-prompt".to_string(),
     ];
+    if cache_reuse > 0 {
+        args.push("--cache-reuse".to_string());
+        args.push(cache_reuse.to_string());
+    }
     if let Some(alias) = model_alias.map(str::trim).filter(|s| !s.is_empty()) {
         args.push("--alias".to_string());
         args.push(alias.to_string());
@@ -557,6 +577,8 @@ mod tests {
         assert!(plan.args.contains(&"--jinja".to_string()));
         assert!(plan.args.contains(&"--n-gpu-layers".to_string()));
         assert!(plan.args.contains(&"99".to_string()));
+        assert!(plan.args.contains(&"--cache-prompt".to_string()));
+        assert!(plan.args.contains(&"--cache-reuse".to_string()));
 
         let plan_alias = compute_warm_server_plan_with_alias(
             Path::new(r"\\?\Z:\models\qwen3.5-4b.gguf"),

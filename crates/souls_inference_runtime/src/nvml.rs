@@ -203,6 +203,54 @@ pub fn query_host_cpu_name() -> String {
     "Host CPU AVX2".to_string()
 }
 
+/// Returns the current process resident working set memory in megabytes.
+#[cfg(windows)]
+pub fn current_process_ram_mb() -> f64 {
+    use windows_sys::Win32::System::ProcessStatus::{
+        K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS,
+    };
+    use windows_sys::Win32::System::Threading::GetCurrentProcess;
+
+    let mut counters = PROCESS_MEMORY_COUNTERS {
+        cb: std::mem::size_of::<PROCESS_MEMORY_COUNTERS>() as u32,
+        PageFaultCount: 0,
+        PeakWorkingSetSize: 0,
+        WorkingSetSize: 0,
+        QuotaPeakPagedPoolUsage: 0,
+        QuotaPagedPoolUsage: 0,
+        QuotaPeakNonPagedPoolUsage: 0,
+        QuotaNonPagedPoolUsage: 0,
+        PagefileUsage: 0,
+        PeakPagefileUsage: 0,
+    };
+
+    // SAFETY: GetCurrentProcess returns a pseudo-handle to the current process, and `counters`
+    // is a properly initialized `PROCESS_MEMORY_COUNTERS` struct of size `counters.cb`.
+    let ok = unsafe {
+        K32GetProcessMemoryInfo(
+            GetCurrentProcess(),
+            &mut counters as *mut PROCESS_MEMORY_COUNTERS,
+            counters.cb,
+        )
+    };
+    if ok != 0 {
+        counters.WorkingSetSize as f64 / (1024.0 * 1024.0)
+    } else {
+        0.0
+    }
+}
+
+/// Returns the current process resident working set memory in megabytes.
+#[cfg(not(windows))]
+pub fn current_process_ram_mb() -> f64 {
+    if let Ok(statm) = std::fs::read_to_string("/proc/self/statm") {
+        if let Some(rss_pages) = statm.split_whitespace().nth(1).and_then(|s| s.parse::<f64>().ok()) {
+            return (rss_pages * 4096.0) / (1024.0 * 1024.0);
+        }
+    }
+    0.0
+}
+
 /// Queries live CPU and GPU fan tachometer RPM via the ASUS ATKACPI kernel driver (`\\.\ATKACPI`)
 /// on Windows laptops. Returns `(cpu_fan_rpm, gpu_fan_rpm)`.
 #[cfg(windows)]
@@ -745,5 +793,11 @@ mod tests {
         assert_eq!(snapshot.vram_allocated_mb, 850);
         assert!(snapshot.vram_total_mb >= 5_000);
         assert!(snapshot.vram_free_mb > 0);
+    }
+
+    #[test]
+    fn test_current_process_ram_mb_returns_positive_working_set() {
+        let ram_mb = current_process_ram_mb();
+        assert!(ram_mb > 1.0, "expected positive process RAM working set, got {ram_mb}");
     }
 }
