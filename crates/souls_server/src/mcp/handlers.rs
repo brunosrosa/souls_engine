@@ -63,6 +63,16 @@ pub async fn handle_route_subtask(
         .or_else(|| args.get("max_cost_usd"))
         .and_then(Value::as_f64);
 
+    let privacy_tier = args
+        .get("privacy_tier")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+
+    let min_quality_floor = args
+        .get("min_quality_floor")
+        .and_then(Value::as_f64);
+
     let mut task_ctx = TaskContext::new(
         format!("task_{:x}", SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis()),
         "subagent_mcp",
@@ -84,6 +94,12 @@ pub async fn handle_route_subtask(
     }
     if is_retry {
         task_ctx = task_ctx.with_retry(true);
+    }
+    if let Some(pt) = privacy_tier {
+        task_ctx = task_ctx.with_privacy_tier(pt);
+    }
+    if let Some(floor) = min_quality_floor {
+        task_ctx = task_ctx.with_min_quality_floor(floor);
     }
 
     // Execute route_task and resolve_fallback_chain on dedicated thread to isolate local ThreadRng future
@@ -163,19 +179,57 @@ pub async fn handle_route_subtask(
         format!(" | Context Window: {} tokens", active_context_window_tokens)
     };
 
+    let max_chunk_tokens = if decision.cost_ladder_rung == souls_model_router::CostLadderRung::Rung1LocalSilicon {
+        active_context_window_tokens.min(4_096)
+    } else {
+        active_context_window_tokens
+    };
+
+    let dispatch_recipe = match decision.cost_ladder_rung {
+        souls_model_router::CostLadderRung::Rung1LocalSilicon => json!({
+            "target": "local_openai",
+            "provider": "custom",
+            "base_url": "http://127.0.0.1:9123/v1",
+            "model": decision.model_id,
+            "max_chunk_tokens": max_chunk_tokens,
+            "ask_first": false
+        }),
+        souls_model_router::CostLadderRung::Rung2SubscriptionCli => {
+            let cli_name = decision.model_id.strip_prefix("cli/").unwrap_or("agy");
+            json!({
+                "target": "agentic_cli",
+                "tool": "harness_dispatch",
+                "cli": cli_name,
+                "max_chunk_tokens": max_chunk_tokens,
+                "ask_first": false
+            })
+        }
+        _ => json!({
+            "target": "cloud_api",
+            "model": decision.model_id,
+            "projected_cost_usd": decision.projected_cost_usd,
+            "max_chunk_tokens": max_chunk_tokens,
+            "ask_first": decision.requires_human_approval
+        }),
+    };
+
     Ok(json!({
         "content": [{
             "type": "text",
             "text": format!(
-                "Optimal Model: {} (Tier: {}, Provider: {}, Utility: {:.4}, Latency: {:.1}ms, VRAM: {}MB, Temp: {:.1}°C, Zone: {:?}){}",
+                "Optimal Model: {} (Ladder: {} [{}], Provider: {}, Utility: {:.4}, Cost: ${:.5}, Latency: {:.1}ms, VRAM: {}MB, Temp: {:.1}°C, Zone: {:?}, PrivacySafe: {}, AskFirst: {}){}",
                 decision.model_id,
-                decision.tier_name,
+                decision.cost_ladder_rung.label(),
+                decision.dispatch_target,
                 decision.provider_type,
                 decision.expected_utility,
+                decision.projected_cost_usd,
                 decision.projected_latency_ms,
                 vram_allocated_mb,
                 gpu_temp_c,
                 zone,
+                decision.privacy_safe,
+                decision.requires_human_approval,
                 reasoning_text
             )
         }],
@@ -183,6 +237,14 @@ pub async fn handle_route_subtask(
             "model_id": decision.model_id,
             "tier_name": decision.tier_name,
             "provider_type": decision.provider_type,
+            "cost_ladder_rung": decision.cost_ladder_rung.as_u8(),
+            "cost_ladder_label": decision.cost_ladder_rung.label(),
+            "dispatch_target": decision.dispatch_target,
+            "requires_human_approval": decision.requires_human_approval,
+            "privacy_safe": decision.privacy_safe,
+            "quality_floor_applied": decision.quality_floor_applied,
+            "max_chunk_tokens": max_chunk_tokens,
+            "dispatch_recipe": dispatch_recipe,
             "expected_utility": decision.expected_utility,
             "sampled_quality": decision.sampled_quality,
             "projected_cost_usd": decision.projected_cost_usd,
@@ -978,7 +1040,7 @@ pub async fn handle_knowledge(
 pub async fn handle_sqlite_query(
     state: &AppState,
     args: &serde_json::Map<String, Value>,
-) -> Result<Value, McpDomainError> {
+) -> Result<Value, JsonRpcError> {
     let query = args
         .get("query")
         .or_else(|| args.get("sql"))
@@ -996,7 +1058,22 @@ pub async fn handle_sqlite_query(
         }));
     }
 
-    let rows = state.memory.execute_read_only_query(query).await.map_err(|_| McpDomainError::InternalEnginePanic)?;
+    let rows = match state.memory.execute_read_only_query(query).await {
+        Ok(r) => r,
+        Err(e) => {
+            let err_str = e.to_string();
+            let lower_q = query.to_ascii_lowercase();
+            let hint = if lower_q.contains("ladybug_nodes") && err_str.contains("no such column: name") {
+                "Colunas válidas de ladybug_nodes: id, node_type, canonical_name, metadata_json, created_at. Use `canonical_name` em vez de `name`."
+            } else {
+                "Consulte o esquema canônico com `SELECT name, sql FROM sqlite_master WHERE type='table'`."
+            };
+            return Err(McpDomainError::InvalidInputParameters.to_jsonrpc_error_with_data(json!({
+                "sqlite_error": err_str,
+                "hint": hint
+            })));
+        }
+    };
 
     Ok(json!({
         "content": [{
@@ -1042,8 +1119,8 @@ pub async fn handle_semantic_search(
     }))
 }
 
-/// Handles `mem_create_entities` on LadybugDB.
-fn validate_entity_name(raw: &str) -> Result<String, McpDomainError> {
+/// Handles `mem_create_entities` on LadybugDB with production test-residue protection.
+fn validate_entity_name(raw: &str, allow_test_namespace: bool) -> Result<String, McpDomainError> {
     let trimmed = raw.trim();
     let len = trimmed.chars().count();
     if !(2..=80).contains(&len) {
@@ -1059,6 +1136,19 @@ fn validate_entity_name(raw: &str) -> Result<String, McpDomainError> {
     {
         return Err(McpDomainError::InvalidInputParameters);
     }
+    if trimmed.eq_ignore_ascii_case("entity") || trimmed.starts_with("Benchmark_") {
+        return Err(McpDomainError::InvalidInputParameters);
+    }
+    let looks_synthetic_test = trimmed
+        .strip_prefix("Test")
+        .is_some_and(|rest| rest.starts_with(|c: char| c.is_ascii_uppercase() || c == '_'))
+        || trimmed.to_ascii_lowercase().starts_with("test_node_");
+    if looks_synthetic_test && !(allow_test_namespace && trimmed.starts_with("test.")) {
+        return Err(McpDomainError::InvalidInputParameters);
+    }
+    if trimmed.starts_with("test.") && !allow_test_namespace {
+        return Err(McpDomainError::InvalidInputParameters);
+    }
     Ok(trimmed.to_string())
 }
 
@@ -1068,11 +1158,20 @@ pub async fn handle_mem_create_entities(
 ) -> Result<Value, McpDomainError> {
     let pool = state.memory.pool();
     let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs() as i64;
+    let allow_test_namespace = args
+        .get("allow_test_namespace")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
 
     if args.get("cleanup_residue").and_then(Value::as_bool) == Some(true) {
-        let removed_ids = souls_memory::cleanup_residue_ladybug_nodes(&pool, state.memory.ladybug())
-            .await
-            .map_err(|_| McpDomainError::InternalEnginePanic)?;
+        let backup_dir = crate::resolve_data_dir().join("backups");
+        let (removed_ids, backup_path) = souls_memory::snapshot_and_cleanup_residue_ladybug_nodes(
+            &pool,
+            state.memory.ladybug(),
+            &backup_dir,
+        )
+        .await
+        .map_err(|_| McpDomainError::InternalEnginePanic)?;
         return Ok(json!({
             "content": [{
                 "type": "text",
@@ -1081,7 +1180,8 @@ pub async fn handle_mem_create_entities(
             "structuredContent": {
                 "status": "ok",
                 "removed_count": removed_ids.len(),
-                "removed_ids": removed_ids
+                "removed_ids": removed_ids,
+                "backup_path": backup_path.map(|p| p.to_string_lossy().to_string()),
             },
             "isError": false
         }));
@@ -1095,8 +1195,11 @@ pub async fn handle_mem_create_entities(
                 Some(o) => o,
                 None => return Err(McpDomainError::InvalidInputParameters),
             };
-            let raw_name = ent_obj.get("name").and_then(Value::as_str).unwrap_or("");
-            let name = validate_entity_name(raw_name)?;
+            let raw_name = ent_obj
+                .get("name")
+                .and_then(Value::as_str)
+                .ok_or(McpDomainError::InvalidInputParameters)?;
+            let name = validate_entity_name(raw_name, allow_test_namespace)?;
             let node_type = ent_obj
                 .get("entity_type")
                 .or_else(|| ent_obj.get("entityType"))
@@ -1112,7 +1215,12 @@ pub async fn handle_mem_create_entities(
                 banned_patterns: Vec::new(),
             };
 
-            let _ = state.memory.ladybug().insert_node(&pool, node.clone(), now).await;
+            state
+                .memory
+                .ladybug()
+                .insert_node(&pool, node.clone(), now)
+                .await
+                .map_err(|_| McpDomainError::InternalEnginePanic)?;
             created_nodes.push(node);
         }
 
@@ -1126,8 +1234,11 @@ pub async fn handle_mem_create_entities(
         }));
     }
 
-    let raw_name = args.get("name").and_then(Value::as_str).unwrap_or("entity");
-    let name = validate_entity_name(raw_name)?;
+    let raw_name = args
+        .get("name")
+        .and_then(Value::as_str)
+        .ok_or(McpDomainError::InvalidInputParameters)?;
+    let name = validate_entity_name(raw_name, allow_test_namespace)?;
     let node_type = args
         .get("entity_type")
         .or_else(|| args.get("entityType"))

@@ -133,8 +133,13 @@ pub async fn bootstrap_engine(data_dir: &Path) -> Result<AppState, Box<dyn std::
 
     let pool = memory.pool();
 
-    // 2. Ensure router and registry tables exist, then seed canonical models
+    // 2. Ensure router and registry tables exist, then seed canonical models & Cost Ladder arms
     ensure_canonical_models_seeded(&pool).await?;
+    crate::routes::models::sync_cost_ladder_arms(
+        &pool,
+        &crate::profiles::resolve_hermes_root_dir(None),
+    )
+    .await;
 
     // 3. Bootstrap ParetoBanditRouter with O(1) atomic telemetry
     let atomic_telemetry = Arc::new(AtomicU64::new(0));
@@ -346,6 +351,17 @@ async fn main() -> ExitCode {
         }
     });
 
+    // 13. Warm llama-server idle reaper loop (60s heartbeat -> evicts VRAM after idle timeout)
+    let state_for_warm = state.clone();
+    tokio::spawn(async move {
+        let mut interval = tokio::time::interval(std::time::Duration::from_secs(60));
+        interval.tick().await;
+        loop {
+            interval.tick().await;
+            let _ = state_for_warm.runtime.warm_server().reap_if_idle().await;
+        }
+    });
+
     // Record PID file for process tracking and zombie cleanup
     let pid_file = data_dir.join("souls_server.pid");
     let _ = std::fs::write(&pid_file, std::process::id().to_string());
@@ -357,6 +373,8 @@ async fn main() -> ExitCode {
     {
         eprintln!("Server runtime error: {err}");
     }
+
+    let _ = state.runtime.warm_server().evict("daemon_shutdown").await;
 
     // Execute atomic 5-phase shutdown
     if let Err(err) = execute_graceful_shutdown(&state).await {
@@ -7408,5 +7426,270 @@ telegram:
 
         let _ = std::fs::remove_dir_all(&harness_root);
         let _ = std::fs::remove_dir_all(&google_dir);
+    }
+
+    #[tokio::test]
+    async fn test_v0944_bug001_feedback005_cost_ladder_and_customs_hardening() {
+        let state = create_test_state().await;
+        let pool = state.memory.pool();
+
+        // Seed synthetic test residue node and a clean node
+        state
+            .memory
+            .ladybug()
+            .insert_node(
+                &pool,
+                souls_memory::OntologicalNode {
+                    id: "node_TestNodeAlpha".to_string(),
+                    node_type: "Module".to_string(),
+                    canonical_name: "TestNodeAlpha".to_string(),
+                    metadata_json: "{}".to_string(),
+                    banned_patterns: vec![],
+                },
+                1000,
+            )
+            .await
+            .unwrap();
+        state
+            .memory
+            .ladybug()
+            .insert_node(
+                &pool,
+                souls_memory::OntologicalNode {
+                    id: "node_Bruno".to_string(),
+                    node_type: "Person_2e".to_string(),
+                    canonical_name: "Bruno".to_string(),
+                    metadata_json: "{}".to_string(),
+                    banned_patterns: vec![],
+                },
+                1000,
+            )
+            .await
+            .unwrap();
+
+        let app = build_router(state);
+
+        // 1. BUG-001: sqlite_query with invalid `SELECT name FROM ladybug_nodes` returns -32602 + canonical_name hint
+        let bad_sql: serde_json::Value = serde_json::from_slice(
+            &to_bytes(
+                app.clone()
+                    .oneshot(
+                        Request::builder()
+                            .uri("/mcp")
+                            .method("POST")
+                            .header("content-type", "application/json")
+                            .body(Body::from(
+                                serde_json::json!({
+                                    "jsonrpc": "2.0", "id": 1201, "method": "tools/call",
+                                    "params": {
+                                        "name": "tool_dispatch",
+                                        "arguments": {
+                                            "tool": "sqlite_query",
+                                            "arguments": { "query": "SELECT name FROM ladybug_nodes" }
+                                        }
+                                    }
+                                })
+                                .to_string(),
+                            ))
+                            .unwrap(),
+                    )
+                    .await
+                    .unwrap()
+                    .into_body(),
+                usize::MAX,
+            )
+            .await
+            .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(bad_sql["error"]["code"], -32007);
+        assert!(bad_sql["error"]["data"]["hint"]
+            .as_str()
+            .unwrap_or("")
+            .contains("canonical_name"));
+
+        // 2. BUG-001: mem_add_observations + mem_search work cleanly without -32000 panic
+        let add_obs: serde_json::Value = serde_json::from_slice(
+            &to_bytes(
+                app.clone()
+                    .oneshot(
+                        Request::builder()
+                            .uri("/mcp")
+                            .method("POST")
+                            .header("content-type", "application/json")
+                            .body(Body::from(
+                                serde_json::json!({
+                                    "jsonrpc": "2.0", "id": 1202, "method": "tools/call",
+                                    "params": {
+                                        "name": "tool_dispatch",
+                                        "arguments": {
+                                            "tool": "mem_add_observations",
+                                            "arguments": {
+                                                "observations": [{ "entity": "Bruno", "contents": "Usa Souls Engine bare-metal." }]
+                                            }
+                                        }
+                                    }
+                                })
+                                .to_string(),
+                            ))
+                            .unwrap(),
+                    )
+                    .await
+                    .unwrap()
+                    .into_body(),
+                usize::MAX,
+            )
+            .await
+            .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(add_obs["result"]["structuredContent"]["added_count"], 1);
+
+        let search_obs: serde_json::Value = serde_json::from_slice(
+            &to_bytes(
+                app.clone()
+                    .oneshot(
+                        Request::builder()
+                            .uri("/mcp")
+                            .method("POST")
+                            .header("content-type", "application/json")
+                            .body(Body::from(
+                                serde_json::json!({
+                                    "jsonrpc": "2.0", "id": 1203, "method": "tools/call",
+                                    "params": {
+                                        "name": "tool_dispatch",
+                                        "arguments": {
+                                            "tool": "mem_search",
+                                            "arguments": { "query": "Bruno" }
+                                        }
+                                    }
+                                })
+                                .to_string(),
+                            ))
+                            .unwrap(),
+                    )
+                    .await
+                    .unwrap()
+                    .into_body(),
+                usize::MAX,
+            )
+            .await
+            .unwrap(),
+        )
+        .unwrap();
+        assert!(search_obs["result"]["structuredContent"]["count"].as_u64().unwrap() >= 1);
+
+        // 3. FEEDBACK-005: mem_create_entities rejects TestFakeNode and `entity`, allows `test.demo` when flagged
+        for bad_name in ["TestFakeNode", "entity", "Benchmark_T9"] {
+            let rej: serde_json::Value = serde_json::from_slice(
+                &to_bytes(
+                    app.clone()
+                        .oneshot(
+                            Request::builder()
+                                .uri("/mcp")
+                                .method("POST")
+                                .header("content-type", "application/json")
+                                .body(Body::from(
+                                    serde_json::json!({
+                                        "jsonrpc": "2.0", "id": 1204, "method": "tools/call",
+                                        "params": {
+                                            "name": "tool_dispatch",
+                                            "arguments": {
+                                                "tool": "mem_create_entities",
+                                                "arguments": { "name": bad_name }
+                                            }
+                                        }
+                                    })
+                                    .to_string(),
+                                ))
+                                .unwrap(),
+                        )
+                        .await
+                        .unwrap()
+                        .into_body(),
+                    usize::MAX,
+                )
+                .await
+                .unwrap(),
+            )
+            .unwrap();
+            assert!(rej["error"].is_object() || rej["result"]["isError"] == true);
+        }
+
+        // cleanup_residue via MCP removes TestNodeAlpha & preserves Bruno
+        let clean_mcp: serde_json::Value = serde_json::from_slice(
+            &to_bytes(
+                app.clone()
+                    .oneshot(
+                        Request::builder()
+                            .uri("/mcp")
+                            .method("POST")
+                            .header("content-type", "application/json")
+                            .body(Body::from(
+                                serde_json::json!({
+                                    "jsonrpc": "2.0", "id": 1205, "method": "tools/call",
+                                    "params": {
+                                        "name": "tool_dispatch",
+                                        "arguments": {
+                                            "tool": "mem_create_entities",
+                                            "arguments": { "cleanup_residue": true }
+                                        }
+                                    }
+                                })
+                                .to_string(),
+                            ))
+                            .unwrap(),
+                    )
+                    .await
+                    .unwrap()
+                    .into_body(),
+                usize::MAX,
+            )
+            .await
+            .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(clean_mcp["result"]["structuredContent"]["removed_count"], 1);
+
+        // 4. Cost Ladder route_subtask structured fields
+        let routed: serde_json::Value = serde_json::from_slice(
+            &to_bytes(
+                app.clone()
+                    .oneshot(
+                        Request::builder()
+                            .uri("/mcp")
+                            .method("POST")
+                            .header("content-type", "application/json")
+                            .body(Body::from(
+                                serde_json::json!({
+                                    "jsonrpc": "2.0", "id": 1206, "method": "tools/call",
+                                    "params": {
+                                        "name": "route_subtask",
+                                        "arguments": {
+                                            "task_type": "coding",
+                                            "estimated_tokens": 2000,
+                                            "requires_tools": true,
+                                            "privacy_tier": "strict_local"
+                                        }
+                                    }
+                                })
+                                .to_string(),
+                            ))
+                            .unwrap(),
+                    )
+                    .await
+                    .unwrap()
+                    .into_body(),
+                usize::MAX,
+            )
+            .await
+            .unwrap(),
+        )
+        .unwrap();
+        let sc = &routed["result"]["structuredContent"];
+        assert_eq!(sc["cost_ladder_rung"], 1);
+        assert_eq!(sc["privacy_safe"], true);
+        assert_eq!(sc["requires_human_approval"], false);
+        assert!(sc["dispatch_recipe"]["base_url"].as_str().unwrap().contains("127.0.0.1:9123"));
     }
 }

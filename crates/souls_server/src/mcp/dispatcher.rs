@@ -312,9 +312,7 @@ pub async fn dispatch_jsonrpc(
                         .map_err(|e| e.to_jsonrpc_error())
                 }
                 "sqlite_query" => {
-                    handlers::handle_sqlite_query(state, args)
-                        .await
-                        .map_err(|e| e.to_jsonrpc_error())
+                    handlers::handle_sqlite_query(state, args).await
                 }
                 "semantic_search" => {
                     handlers::handle_semantic_search(state, args)

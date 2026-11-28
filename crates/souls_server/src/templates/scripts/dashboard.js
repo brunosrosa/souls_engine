@@ -5465,6 +5465,65 @@
       await repairHermesCustoms(false, false, !currentlyEnabled);
     }
 
+    async function hardenHermesDelegationPreview() {
+      showToast('Gerando prévia das alterações por perfil...', 'info');
+      try {
+        const previewRes = await fetch('/api/v1/hermes/customs/repair', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            dry_run: true,
+            repair_delegation_and_kanban: true,
+            repair_configs: false,
+            unpin_sessions: false
+          })
+        });
+        const previewData = await previewRes.json();
+        if (!previewRes.ok || previewData.status !== 'success') {
+          showToast(previewData.message || 'Falha ao gerar prévia de blindagem.', 'error');
+          return;
+        }
+        const changed = (previewData.diffs || []).filter(d => d.changed);
+        if (changed.length === 0) {
+          showToast('Todos os perfis já estão protegidos no silício local ($0,00)!', 'success');
+          await fetchHermesCustoms();
+          return;
+        }
+        const summary = changed.map(d => `[${d.profile_id}]\n${(d.diff || '').slice(0, 700)}`).join('\n\n');
+        const confirmed = await appConfirm(
+          `Serão protegidos ${changed.length} perfil(is) com backup automático (.yaml.bak):\n\n${summary}`,
+          {
+            title: 'Blindar Subagentes & Tarefas Locais',
+            confirmText: 'Aplicar Proteção com Backup',
+            cancelText: 'Cancelar'
+          }
+        );
+        if (!confirmed) return;
+
+        const applyRes = await fetch('/api/v1/hermes/customs/repair', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            dry_run: false,
+            repair_delegation_and_kanban: true,
+            repair_configs: false,
+            unpin_sessions: false
+          })
+        });
+        const applyData = await applyRes.json();
+        if (applyRes.ok && applyData.status === 'success') {
+          const count = (applyData.hardened_delegation_profiles || []).length;
+          showToast(`Proteção aplicada em ${count} perfil(is) com backup seguro.`, 'success');
+          if (applyData.customs) applyCustomsBannerData(applyData.customs);
+          else await fetchHermesCustoms();
+        } else {
+          showToast(applyData.message || 'Falha ao aplicar proteção.', 'error');
+        }
+      } catch (e) {
+        showToast(`Erro ao blindar perfis: ${e.message}`, 'error');
+      }
+    }
+
     function renderDynamicActiveGatewayPills(customs) {
       const slot = document.getElementById('cloud-dynamic-gateways-pills');
       if (!slot || !customs || !Array.isArray(customs.active_gateway_ids)) return;
@@ -5549,6 +5608,11 @@
         btnRepair.classList.toggle('is-hidden', !showRepair);
       }
 
+      const btnHarden = document.getElementById('btn-hermes-harden-delegation');
+      if (btnHarden) {
+        btnHarden.classList.toggle('is-hidden', !Boolean(report.needs_delegation_kanban_hardening));
+      }
+
       if (btnReauth) {
         btnReauth.classList.remove('is-hidden');
         btnReauth.innerHTML = report.nous_needs_reauth
@@ -5557,7 +5621,14 @@
       }
 
       if (alertEl) {
-        const issues = report.issues || [];
+        const issues = [...(report.issues || [])];
+        if (Array.isArray(report.profiles)) {
+          report.profiles.forEach(p => {
+            if (Array.isArray(p.delegation_issues)) {
+              p.delegation_issues.forEach(msg => issues.push(msg));
+            }
+          });
+        }
         if (issues.length > 0) {
           alertEl.classList.remove('is-hidden');
           alertEl.innerHTML = issues.map(msg => `<div>${uiIcon('alert-triangle', 'icon-xs')} ${escapeHtml(msg)}</div>`).join('');
@@ -5569,16 +5640,19 @@
 
       if (auditGrid && Array.isArray(report.profiles)) {
         auditGrid.innerHTML = report.profiles.map(p => {
-          const pillCls = p.issues && p.issues.length > 0 ? 'customs-pill-warn' : 'customs-pill-ok';
-          const pillTxt = p.issues && p.issues.length > 0 ? `${p.issues.length} alerta(s)` : 'OK';
+          const allAlerts = [...(p.issues || []), ...(p.delegation_issues || [])];
+          const pillCls = allAlerts.length > 0 ? 'customs-pill-warn' : 'customs-pill-ok';
+          const pillTxt = allAlerts.length > 0 ? `${allAlerts.length} alerta(s)` : 'OK';
+          const delTxt = p.delegation_is_local_pinned ? 'Local ($0)' : 'Nuvem/Herdado';
+          const privTxt = p.privacy_sensitive ? ' • Privacidade Estrita' : '';
           return `
             <div class="customs-profile-chip">
               <div class="u-d-flex u-justify-between u-items-center u-mb-1">
-                <strong class="u-text-white">${escapeHtml(p.profile_id)}</strong>
+                <strong class="u-text-white">${escapeHtml(p.profile_id)}${privTxt}</strong>
                 <span class="customs-status-pill ${pillCls}">${pillTxt}</span>
               </div>
               <div class="u-text-cyan u-mono u-s-6262d0">${escapeHtml(p.default_model || '--')}</div>
-              <div class="u-text-muted u-mt-1">Gateway: <code>${escapeHtml(p.raw_provider)}</code> • MoA: ${p.moa_enabled ? 'Ativo' : 'Desligado'} • Sessões presas: ${p.stuck_fallback_sessions || 0}</div>
+              <div class="u-text-muted u-mt-1">Provedor: <code>${escapeHtml(p.raw_provider)}</code> • Subagentes: ${delTxt} • Presas: ${p.stuck_fallback_sessions || 0}</div>
             </div>
           `;
         }).join('');

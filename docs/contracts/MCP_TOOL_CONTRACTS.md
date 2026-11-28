@@ -1448,5 +1448,12 @@ Em `crates/souls_server/src/mcp/switchboard.rs` (`CANONICAL_SKILLS`), a 16ª ski
 - **Proveniência Estrita em Mutações HTTP (`authorization.provenance`):** `POST /api/v1/harness/pins/resign` (com suporte seletivo a `paths`) e `POST /api/v1/harness/ralph/approve` retornam `400 Bad Request` caso `authorization.provenance` (`channel`, `timestamp > 0`, `scope`) esteja ausente.
 - **Keywords de Afinidade Semântica:** `harness`, `evolve`, `evolucao`, `auto-evolucao`, `catnap`, `cordis`, `rollback`, `tombstone`, `ralph`, `skill`, `quarantine`, `weevolve`, `elo`, `c1`, `pin`, `idle`, `ocio`
 
+### 10.5 Contratos da Release `0.9.4+4` (Destravamento do Orquestrador & Higiene L3)
+- **`route_subtask` (Escada de Custo 5 Degraus):** Aceita opcionalmente `privacy_tier` (`"standard" | "strict_local"`) e `min_quality_floor` (`0.0..=1.0`). Em `strict_local`, restringe exclusivamente ao Degrau 1 (`degrau_1_local_silicio`). Expõe no `structuredContent`: `cost_ladder_rung` (`1..=5`), `cost_ladder_label`, `dispatch_target` (`"local_openai" | "agentic_cli" | "cloud_api"`), `requires_human_approval` (`true` no Degrau 5 `ASK_FIRST`), `privacy_safe`, `quality_floor_applied`, `max_chunk_tokens` e `dispatch_recipe`. Suprime braços sintéticos (`tier0_onnx_cpu`, `tier05_llama_cpu`, `tier1_qwen_coder_gpu`) quando há GGUFs reais ativos.
+- **`sqlite_query` (BUG-001):** Consultas SQL inválidas retornam `-32007 InvalidInputParameters` com `data.sqlite_error` e `data.hint` (ex.: orientando o uso de `canonical_name` em `ladybug_nodes`), nunca `-32000 InternalEnginePanic`.
+- **`mem_search` / `mem_add_observations`:** Operam sobre a tabela `STRICT` `epistemic_observations` unificada com `epistemic_memories`, `ladybug_nodes` (`canonical_name`) e LanceDB vetorial.
+- **`mem_create_entities` (FEEDBACK-005):** Exige `name` explícito (remove fallback `"entity"`), bloqueia `entity`, `Benchmark_*`, `Test*` e `test_node_*` em produção (salvo `allow_test_namespace: true` com prefixo `test.`), e quando `cleanup_residue: true` grava backup JSON (LF puro) em `.souls_data/backups/` antes de remover resíduos e retorna `backup_path`.
+- **`POST /v1/chat/completions`:** Suporta `tools`, `tool_choice`, `parallel_tool_calls`, `tool_calls`, `role: "tool"`, `content: string | null | [...]` e `model: "auto"` via `ManagedLlamaServer` (`--jinja`, idle auto-unload 5 min).
+
 
 

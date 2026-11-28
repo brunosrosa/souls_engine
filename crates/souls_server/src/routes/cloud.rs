@@ -420,6 +420,8 @@ pub struct HermesRepairRequest {
     pub unpin_sessions: Option<bool>,
     pub moa_enabled: Option<bool>,
     pub launch_login_provider: Option<String>,
+    pub dry_run: Option<bool>,
+    pub repair_delegation_and_kanban: Option<bool>,
 }
 
 /// POST /api/v1/hermes/customs/repair — Repara configurações inválidas, alterna MoA, destrava sessões ou inicia login interativo.
@@ -470,13 +472,17 @@ pub async fn hermes_customs_repair_handler(
         }
     }
 
-    let do_repair = payload.repair_configs.unwrap_or(payload.launch_login_provider.is_none());
-    let do_unpin = payload.unpin_sessions.unwrap_or(payload.launch_login_provider.is_none());
-    match crate::profiles::repair_hermes_customs(
+    let dry_run = payload.dry_run.unwrap_or(false);
+    let do_harden = payload.repair_delegation_and_kanban.unwrap_or(false);
+    let do_repair = payload.repair_configs.unwrap_or(payload.launch_login_provider.is_none() && !do_harden);
+    let do_unpin = payload.unpin_sessions.unwrap_or(payload.launch_login_provider.is_none() && !do_harden);
+    match crate::profiles::repair_hermes_customs_with_options(
         &hermes_root,
         do_repair,
         do_unpin,
         payload.moa_enabled,
+        do_harden,
+        dry_run,
     )
     .await
     {

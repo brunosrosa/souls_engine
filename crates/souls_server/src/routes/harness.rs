@@ -31,10 +31,10 @@ use souls_core::{
     ConstitutionalPinVerifier, CordisMicrokernel, EffectUndoOp,
 };
 use souls_memory::{
-    apply_memory_tombstone, cleanup_residue_ladybug_nodes, detect_and_apply_jit_tombstones,
-    get_catnap_utc_day_totals, list_catnap_slices, list_memory_tombstones, list_weevolve_ratings,
-    record_catnap_slice, record_weevolve_signal, restore_tombstoned_memory, DomainExperienceLibrary,
-    OntologicalEdge, OntologicalNode,
+    apply_memory_tombstone, detect_and_apply_jit_tombstones, get_catnap_utc_day_totals,
+    list_catnap_slices, list_memory_tombstones, list_weevolve_ratings, record_catnap_slice,
+    record_weevolve_signal, restore_tombstoned_memory, DomainExperienceLibrary, OntologicalEdge,
+    OntologicalNode,
 };
 use souls_protocol::{
     AuthorizationProvenanceDto, CatnapConfigDto, CatnapSliceRecordDto, ConstitutionalPinStatusDto,
@@ -2150,17 +2150,19 @@ pub async fn approve_ralph_skill_handler(
     }
 }
 
-/// `POST /api/v1/memory/ladybug/cleanup-residue` (idempotent removal of legacy prose/URL nodes)
+/// `POST /api/v1/memory/ladybug/cleanup-residue` (idempotent removal of legacy prose/URL/test nodes with backup)
 pub async fn cleanup_ladybug_residue_handler(State(state): State<AppState>) -> impl IntoResponse {
     let _guard = state.acquire_connection();
     let pool = state.memory.pool();
-    match cleanup_residue_ladybug_nodes(&pool, state.memory.ladybug()).await {
-        Ok(removed_ids) => (
+    let backup_dir = crate::resolve_data_dir().join("backups");
+    match souls_memory::snapshot_and_cleanup_residue_ladybug_nodes(&pool, state.memory.ladybug(), &backup_dir).await {
+        Ok((removed_ids, backup_path)) => (
             StatusCode::OK,
             Json(json!({
                 "status": "ok",
                 "removed_count": removed_ids.len(),
                 "removed_ids": removed_ids,
+                "backup_path": backup_path.map(|p| p.to_string_lossy().to_string()),
             })),
         ),
         Err(e) => (

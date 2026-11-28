@@ -439,8 +439,11 @@
               </div>
             </div>
             <div class="u-d-flex u-items-center u-gap-2 u-flex-wrap">
-              <button class="btn btn-sm is-hidden" id="btn-hermes-repair-customs" onclick="repairHermesCustoms(true, true, null)" title="Corrige slugs inválidos, base_url e destrava conversas presas no modelo local">
+              <button class="btn btn-sm is-hidden" id="btn-hermes-repair-customs" onclick="repairHermesCustoms(true, true, null)" title="Corrige slugs inválidos, rota base e destrava conversas presas no modelo local">
                 <svg class="ui-icon icon-xs" aria-hidden="true"><use href="#icon-wrench"></use></svg> Reparar Alfândega
+              </button>
+              <button class="btn btn-sm btn-cyan is-hidden" id="btn-hermes-harden-delegation" onclick="hardenHermesDelegationPreview()" title="Mostra a prévia das alterações e trava subagentes e tarefas automáticas no silício local ($0,00) em todos os perfis">
+                <svg class="ui-icon icon-xs" aria-hidden="true"><use href="#icon-shield"></use></svg> Blindar Subagentes &amp; Tarefas (Prévia)
               </button>
               <button class="btn btn-sm is-hidden" id="btn-hermes-moa-toggle" onclick="toggleHermesMoa()" title="Alterna o modo paralelo multi-modelo (MoA) nos perfis do Hermes">
                 <svg class="ui-icon icon-xs" aria-hidden="true"><use href="#icon-layers"></use></svg> <span id="btn-hermes-moa-label">Desligar MoA</span>

@@ -562,3 +562,16 @@ Ourocard, `R$` e `privacy_tier: strict_local` continuam `SENSITIVO`;
 > BUG-001, BUG-003 (contorno), FEEDBACK-003, 009, 010, 013, 014, 015. BUG-002 fica
 > **unificado na v0.9.5** (decisão de Bruno em 28/11), não nesta release.
 
+---
+
+## Entrega Fase 1 — `v0.9.4+4` Verificada ao Vivo (2026-11-28)
+
+- **Escopo concluído (Single-Crate commits atômicos + Release MSVC em `%LOCALAPPDATA%\SoulsEngine`):**
+  - **BUG-001 (CORRIGIDO E VERIFICADO):** Criada tabela `STRICT` `epistemic_observations` + índice em `souls_memory`; `mem_search(query="Bruno")` retornou **18 matches** (`isError: false`); `sqlite_query("SELECT name FROM ladybug_nodes")` agora retorna `-32007 InvalidInputParameters` com `hint` explícito apontando para `canonical_name` (zero `-32000 InternalEnginePanic`).
+  - **FEEDBACK-005 (CORRIGIDO E VERIFICADO):** `mem_create_entities` rejeita `"TestFakeNode"`, `"entity"` e `"Benchmark_*"` com `-32007`; `cleanup_residue: true` gerou backup JSON LF em `Z:/souls_engine/.souls_data/backups/ladybug_residue_backup_1795850070.json` e expurgou exatamente os **5 nós residuais** (`37 → 32` nós limpos), sendo idempotente na 2ª execução (`removed_count: 0`).
+  - **FEEDBACK-001 / 002 (DESTRAVADO AO VIVO):** `POST /v1/chat/completions` agora aceita contrato OpenAI completo (`tools`, `tool_choice`, `tool_calls`, `role: "tool"`, `content: string | null | [...]`, `model: "auto"`) via `ManagedLlamaServer` (`--jinja`, exclusão mútua de VRAM, fallback CPU AVX2 `-ngl 0` sob pressão térmica/WDDM e auto-unload idle de 5 min). Smoke test real com `model: "auto"` + `get_weather` retornou `HTTP 200`, `model: "qwen3-5-4b-agentic-coder-v4-i1-q4-k-s"`, `finish_reason: "tool_calls"` com GPU em `Nominal` (`49.0 °C`, `4.367 MB` livre).
+  - **FEEDBACK-004 / 016 (ESCALA DE 5 DEGRAUS ATIVA):** `souls_model_router` + `sync_cost_ladder_arms` suprimem braços sintéticos quando há GGUFs reais, sincronizam `cli/agy` (Degrau 2) + `:free` + Nous OAuth e aplicam `strict_local` + piso de qualidade. Medido em `route_subtask`: `coding + tools (2k)` → Degrau 1 (`xlam-2-1b-fc-r-q4-k-m`, `privacy_safe: true`); `reasoning (24k)` → Degrau 2 (`cli/agy`); `strict_local` → Degrau 1.
+  - **FEEDBACK-012 / 016 Hermes Customs Multi-Perfil (CORRIGIDO E VERIFICADO):** Auditoria + prévia Myers Diff (`dry_run: true`) + blindagem 1-clique com `.yaml.bak` aplicados aos sub-perfis `financas`, `hiperfocos` e `saude` (junto ao `default`), fixando `delegation` local (`http://127.0.0.1:9123/v1`) e `kanban.auto_decompose: false` / `dispatch_in_gateway: false`. Validado por `yaml.safe_load` nos 4 arquivos e `hermes config get delegation` (`rc=0`).
+- **Pendências mantidas para a Fase 2 (`v0.9.4+5`):** pipeline determinístico `wiki/ → L3` + slice `obsidian_wiki_sync` no Catnap (`FEEDBACK-006/011`), redirecionamento `raw/inbox/` → `staging/inbox/` (`BUG-002` aprovado para `v0.9.4+5`), redação/`agy mcp list` no Google Doctor (`FEEDBACK-007/008`), leitura RO de `kanban.db` (`FEEDBACK-017`) e `GIT_TERMINAL_PROMPT=0` nos subprocessos CLIs (`BUG-003`).
+
+

@@ -705,6 +705,24 @@ CREATE INDEX IF NOT EXISTS idx_catnap_ledger_created
     ON catnap_consolidation_ledger (created_at DESC);
 ```
 
+### 8.4 Tabela `#20 epistemic_observations` (`v0.9.4+4` — BUG-001)
+
+Armazena observações factuais estruturadas associadas a entidades do Hipocampo L3 e consultadas por `mem_search` / `mem_add_observations` / `mem_delete_observations`.
+
+```sql
+-- 20. Epistemic Observations (Structured Entity Observations)
+CREATE TABLE IF NOT EXISTS epistemic_observations (
+    id TEXT PRIMARY KEY NOT NULL,
+    entity_name TEXT NOT NULL,
+    observation TEXT NOT NULL,
+    source_ref TEXT NOT NULL DEFAULT 'mcp',
+    created_at INTEGER NOT NULL
+) STRICT;
+
+CREATE INDEX IF NOT EXISTS idx_epistemic_observations_entity
+    ON epistemic_observations (entity_name, created_at DESC);
+```
+
 ### 8.4 Correspondência em Rust (`crates/souls_protocol/src/harness_evolve.rs`)
 
 - **`MemoryTombstoneDto`:** Espelha `epistemic_memory_tombstones` e é complementado por arestas `conflicts_with` no `LadybugDB`.

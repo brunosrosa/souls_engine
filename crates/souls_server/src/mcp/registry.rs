@@ -394,14 +394,18 @@ fn build_canonical_tools() -> Vec<ToolMeta> {
         ToolMeta {
             name: "mem_create_entities",
             namespace: "memory",
-            description: "Cria entidades idempotentes no grafo LadybugDB via MPSC assíncrono.",
+            description: "Cria entidades idempotentes no grafo LadybugDB via MPSC assíncrono (bloqueia resíduos Test*/entity em produção).",
             is_level_0: false,
             input_schema: || json!({
                 "type": "object",
                 "properties": {
-                    "entities": { "type": "array", "items": { "type": "object" }, "description": "Entidades a registrar." }
+                    "entities": { "type": "array", "items": { "type": "object" }, "description": "Entidades a registrar." },
+                    "name": { "type": "string", "description": "Nome canônico de entidade única." },
+                    "entity_type": { "type": "string", "description": "Tipo ontológico da entidade." },
+                    "metadata_json": { "type": "string", "description": "Metadados JSON opcionais." },
+                    "cleanup_residue": { "type": "boolean", "description": "Se verdadeiro, faz backup JSON e limpa nós residuais de teste/URL." },
+                    "allow_test_namespace": { "type": "boolean", "description": "Permite entidades sintéticas prefixadas com `test.`." }
                 },
-                "required": ["entities"],
                 "additionalProperties": false
             }),
         },
@@ -615,14 +619,19 @@ fn build_canonical_tools() -> Vec<ToolMeta> {
         ToolMeta {
             name: "route_subtask",
             namespace: "ops",
-            description: "Roteador FinOps ParetoBandit multiobjetivo com barreira termodinâmica Phi.",
+            description: "Roteador FinOps ParetoBandit em Escada de 5 Degraus (Local -> CLI -> Free -> Barato -> Frontier ASK_FIRST).",
             is_level_0: true,
             input_schema: || json!({
                 "type": "object",
                 "properties": {
                     "task_type": { "type": "string", "description": "Categoria da subtarefa (coding, fast, reasoning, agentic)." },
                     "estimated_tokens": { "type": "integer", "default": 500, "description": "Expectativa de tokens a processar." },
-                    "latency_sensitivity": { "type": "number", "default": 0.5, "description": "Sensibilidade à latência (0.0 a 1.0)." }
+                    "latency_sensitivity": { "type": "number", "default": 0.5, "description": "Sensibilidade à latência (0.0 a 1.0)." },
+                    "requires_tools": { "type": "boolean", "default": false, "description": "Exige tool calling estruturado." },
+                    "requires_code": { "type": "boolean", "description": "Exige geração/edição de código." },
+                    "privacy_tier": { "type": "string", "enum": ["standard", "strict_local"], "default": "standard", "description": "strict_local restringe exclusivamente ao silício local." },
+                    "min_quality_floor": { "type": "number", "description": "Piso mínimo de qualidade (0.0 a 1.0) para 'dar conta do recado'." },
+                    "max_budget_usd": { "type": "number", "description": "Teto financeiro opcional em USD." }
                 },
                 "required": ["task_type"],
                 "additionalProperties": false

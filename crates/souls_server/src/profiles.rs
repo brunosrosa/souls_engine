@@ -1043,7 +1043,7 @@ fn parse_yaml_scalar(raw: &str) -> String {
         .to_string()
 }
 
-/// Reads full top-level `model:` fields + `moa:` + `fallback_providers:` metadata from a `config.yaml`.
+/// Reads full top-level `model:`, `moa:`, `fallback_providers:`, `delegation:`, `auxiliary.kanban_decomposer:`, and `kanban:` fields from a `config.yaml`.
 #[derive(Debug, Clone, Default)]
 pub struct ParsedHermesConfigAudit {
     pub default_model: String,
@@ -1054,6 +1054,20 @@ pub struct ParsedHermesConfigAudit {
     pub moa_reference_count: usize,
     pub moa_uses_nous: bool,
     pub fallback_providers: Vec<Value>,
+    pub delegation_provider: String,
+    pub delegation_base_url: Option<String>,
+    pub delegation_model: String,
+    pub kanban_auto_decompose: Option<bool>,
+    pub kanban_dispatch_in_gateway: Option<bool>,
+    pub kanban_decomposer_provider: String,
+    pub kanban_decomposer_base_url: Option<String>,
+}
+
+fn is_local_souls_endpoint(provider: &str, base_url: Option<&str>) -> bool {
+    provider.eq_ignore_ascii_case("custom")
+        && base_url
+            .map(|u| u.contains("127.0.0.1:9123") || u.contains("localhost:9123"))
+            .unwrap_or(false)
 }
 
 pub fn parse_hermes_config_audit(cfg_path: &Path) -> ParsedHermesConfigAudit {
@@ -1068,9 +1082,13 @@ pub fn parse_hermes_config_audit(cfg_path: &Path) -> ParsedHermesConfigAudit {
         Model,
         Moa,
         Fallback,
+        Delegation,
+        Kanban,
+        Auxiliary,
     }
     let mut section = Section::Other;
     let mut in_moa_ref_item = false;
+    let mut in_aux_decomposer = false;
     let mut current_fb: Option<serde_json::Map<String, Value>> = None;
 
     for line in content.lines() {
@@ -1084,12 +1102,19 @@ pub fn parse_hermes_config_audit(cfg_path: &Path) -> ParsedHermesConfigAudit {
                 audit.fallback_providers.push(Value::Object(fb));
             }
             in_moa_ref_item = false;
+            in_aux_decomposer = false;
             if trimmed.starts_with("model:") {
                 section = Section::Model;
             } else if trimmed.starts_with("moa:") {
                 section = Section::Moa;
             } else if trimmed.starts_with("fallback_providers:") {
                 section = Section::Fallback;
+            } else if trimmed.starts_with("delegation:") {
+                section = Section::Delegation;
+            } else if trimmed.starts_with("kanban:") {
+                section = Section::Kanban;
+            } else if trimmed.starts_with("auxiliary:") {
+                section = Section::Auxiliary;
             } else {
                 section = Section::Other;
             }
@@ -1144,6 +1169,55 @@ pub fn parse_hermes_config_audit(cfg_path: &Path) -> ParsedHermesConfigAudit {
                 } else if let Some(ref mut map) = current_fb {
                     if let Some((k, v)) = trimmed.split_once(':') {
                         map.insert(k.trim().to_string(), json!(parse_yaml_scalar(v)));
+                    }
+                }
+            }
+            Section::Delegation => {
+                if indent == 2 {
+                    if let Some((k, v)) = trimmed.split_once(':') {
+                        let val = parse_yaml_scalar(v);
+                        match k.trim() {
+                            "provider" if !val.is_empty() => audit.delegation_provider = val,
+                            "base_url" if !val.is_empty() => audit.delegation_base_url = Some(val),
+                            "model" if !val.is_empty() => audit.delegation_model = val,
+                            _ => {}
+                        }
+                    }
+                }
+            }
+            Section::Kanban => {
+                if indent == 2 {
+                    if let Some((k, v)) = trimmed.split_once(':') {
+                        let val = parse_yaml_scalar(v);
+                        match k.trim() {
+                            "auto_decompose" => {
+                                audit.kanban_auto_decompose =
+                                    Some(val.eq_ignore_ascii_case("true"));
+                            }
+                            "dispatch_in_gateway" => {
+                                audit.kanban_dispatch_in_gateway =
+                                    Some(val.eq_ignore_ascii_case("true"));
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+            }
+            Section::Auxiliary => {
+                if indent == 2 {
+                    in_aux_decomposer = trimmed.starts_with("kanban_decomposer:");
+                } else if indent == 4 && in_aux_decomposer {
+                    if let Some((k, v)) = trimmed.split_once(':') {
+                        let val = parse_yaml_scalar(v);
+                        match k.trim() {
+                            "provider" if !val.is_empty() => {
+                                audit.kanban_decomposer_provider = val
+                            }
+                            "base_url" if !val.is_empty() => {
+                                audit.kanban_decomposer_base_url = Some(val)
+                            }
+                            _ => {}
+                        }
                     }
                 }
             }
@@ -1634,6 +1708,24 @@ pub struct ProfileConfigAudit {
     pub fallback_providers: Vec<Value>,
     pub stuck_fallback_sessions: usize,
     pub issues: Vec<String>,
+    #[serde(default)]
+    pub delegation_provider: String,
+    #[serde(default)]
+    pub delegation_base_url: Option<String>,
+    #[serde(default)]
+    pub delegation_model: String,
+    #[serde(default)]
+    pub delegation_is_local_pinned: bool,
+    #[serde(default)]
+    pub kanban_auto_decompose: Option<bool>,
+    #[serde(default)]
+    pub kanban_dispatch_in_gateway: Option<bool>,
+    #[serde(default)]
+    pub kanban_decomposer_is_local: bool,
+    #[serde(default)]
+    pub privacy_sensitive: bool,
+    #[serde(default)]
+    pub delegation_issues: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1653,6 +1745,8 @@ pub struct HermesCustomsReport {
     pub needs_session_unpin: bool,
     pub nous_needs_reauth: bool,
     pub favorites_count: usize,
+    #[serde(default)]
+    pub needs_delegation_kanban_hardening: bool,
 }
 
 fn load_env_vars_from_file(path: &Path, out: &mut HashMap<String, String>) {
@@ -1960,6 +2054,8 @@ pub async fn inspect_hermes_customs_with_options(
     let mut needs_session_unpin = false;
     let mut moa_enabled_anywhere = false;
 
+    let mut needs_delegation_kanban_hardening = false;
+
     for (prof_id, cfg_path) in cfgs {
         let parsed = parse_hermes_config_audit(&cfg_path);
         let expected = normalize_hermes_provider_and_route(&parsed.provider, &parsed.default_model);
@@ -1976,6 +2072,55 @@ pub async fn inspect_hermes_customs_with_options(
         }
         if parsed.moa_enabled {
             moa_enabled_anywhere = true;
+        }
+
+        let delegation_is_local_pinned = is_local_souls_endpoint(
+            &parsed.delegation_provider,
+            parsed.delegation_base_url.as_deref(),
+        );
+        let kanban_decomposer_is_local = is_local_souls_endpoint(
+            &parsed.kanban_decomposer_provider,
+            parsed.kanban_decomposer_base_url.as_deref(),
+        );
+        let privacy_sensitive = prof_id.eq_ignore_ascii_case("financas")
+            || prof_id.eq_ignore_ascii_case("saude");
+
+        let mut delegation_issues = Vec::new();
+        let has_any_delegation_or_kanban = !parsed.delegation_provider.is_empty()
+            || !parsed.delegation_model.is_empty()
+            || parsed.kanban_auto_decompose.is_some()
+            || parsed.kanban_dispatch_in_gateway.is_some()
+            || !parsed.kanban_decomposer_provider.is_empty()
+            || privacy_sensitive
+            || prof_id.eq_ignore_ascii_case("hiperfocos");
+
+        if has_any_delegation_or_kanban {
+            if !delegation_is_local_pinned {
+                needs_delegation_kanban_hardening = true;
+                if privacy_sensitive {
+                    delegation_issues.push(format!(
+                        "Privacidade estrita ({}): subagentes ainda podem herdar nuvem paga em vez do silício local ($0,00).",
+                        prof_id
+                    ));
+                } else {
+                    delegation_issues.push(format!(
+                        "Subagentes do perfil '{}' não estão fixados no silício local ($0,00).",
+                        prof_id
+                    ));
+                }
+            }
+            if parsed.kanban_auto_decompose != Some(false) {
+                needs_delegation_kanban_hardening = true;
+                delegation_issues.push("Decomposição automática do painel de tarefas ainda não está travada como desligada.".to_string());
+            }
+            if parsed.kanban_dispatch_in_gateway != Some(false) {
+                needs_delegation_kanban_hardening = true;
+                delegation_issues.push("Despacho automático em segundo plano do painel de tarefas precisa ser travado.".to_string());
+            }
+            if !kanban_decomposer_is_local {
+                needs_delegation_kanban_hardening = true;
+                delegation_issues.push("Quebra auxiliar de tarefas ainda não está fixada no motor local ($0,00).".to_string());
+            }
         }
 
         let mut p_issues = Vec::new();
@@ -2028,6 +2173,15 @@ pub async fn inspect_hermes_customs_with_options(
             fallback_providers: parsed.fallback_providers,
             stuck_fallback_sessions: stuck,
             issues: p_issues,
+            delegation_provider: parsed.delegation_provider,
+            delegation_base_url: parsed.delegation_base_url,
+            delegation_model: parsed.delegation_model,
+            delegation_is_local_pinned,
+            kanban_auto_decompose: parsed.kanban_auto_decompose,
+            kanban_dispatch_in_gateway: parsed.kanban_dispatch_in_gateway,
+            kanban_decomposer_is_local,
+            privacy_sensitive,
+            delegation_issues,
         });
     }
 
@@ -2105,7 +2259,377 @@ pub async fn inspect_hermes_customs_with_options(
         needs_session_unpin,
         nous_needs_reauth: !nous_authenticated,
         favorites_count,
+        needs_delegation_kanban_hardening,
     }
+}
+
+/// Hierarchically rewrites `delegation:`, `auxiliary.kanban_decomposer:`, and `kanban:`
+/// inside a Hermes `config.yaml` without disturbing unrelated keys or comments (pure LF).
+pub fn build_delegation_kanban_hardening_yaml(original: &str, local_model_slug: &str) -> String {
+    #[derive(Copy, Clone, PartialEq)]
+    enum Block {
+        Other,
+        Delegation,
+        Kanban,
+        Auxiliary,
+    }
+
+    let clean = original.replace("\r\n", "\n");
+    let mut out: Vec<String> = Vec::new();
+    let mut block = Block::Other;
+
+    let mut found_delegation = false;
+    let mut del_provider = false;
+    let mut del_base_url = false;
+    let mut del_model = false;
+    let mut del_api_mode = false;
+
+    let mut found_kanban = false;
+    let mut kb_auto_decompose = false;
+    let mut kb_dispatch_gw = false;
+
+    let mut found_auxiliary = false;
+    let mut found_aux_decomposer = false;
+    let mut in_aux_decomposer = false;
+    let mut aux_dec_provider = false;
+    let mut aux_dec_base_url = false;
+    let mut aux_dec_model = false;
+
+    let local_url = "http://127.0.0.1:9123/v1";
+
+    let flush_delegation = |lines: &mut Vec<String>,
+                            p: &mut bool,
+                            b: &mut bool,
+                            m: &mut bool,
+                            a: &mut bool| {
+        if !*p {
+            lines.push("  provider: custom".to_string());
+            *p = true;
+        }
+        if !*b {
+            lines.push(format!("  base_url: {local_url}"));
+            *b = true;
+        }
+        if !*m {
+            lines.push(format!("  model: {local_model_slug}"));
+            *m = true;
+        }
+        if !*a {
+            lines.push("  api_mode: chat_completions".to_string());
+            *a = true;
+        }
+    };
+
+    let flush_kanban = |lines: &mut Vec<String>, ad: &mut bool, dg: &mut bool| {
+        if !*ad {
+            lines.push("  auto_decompose: false".to_string());
+            *ad = true;
+        }
+        if !*dg {
+            lines.push("  dispatch_in_gateway: false".to_string());
+            *dg = true;
+        }
+    };
+
+    let flush_aux_decomposer = |lines: &mut Vec<String>,
+                                p: &mut bool,
+                                b: &mut bool,
+                                m: &mut bool| {
+        if !*p {
+            lines.push("    provider: custom".to_string());
+            *p = true;
+        }
+        if !*b {
+            lines.push(format!("    base_url: {local_url}"));
+            *b = true;
+        }
+        if !*m {
+            lines.push(format!("    model: {local_model_slug}"));
+            *m = true;
+        }
+    };
+
+    for line in clean.lines() {
+        let trimmed = line.trim();
+        let indent = line.len() - line.trim_start().len();
+
+        if indent == 0 && !trimmed.is_empty() && !trimmed.starts_with('#') {
+            match block {
+                Block::Delegation => flush_delegation(
+                    &mut out,
+                    &mut del_provider,
+                    &mut del_base_url,
+                    &mut del_model,
+                    &mut del_api_mode,
+                ),
+                Block::Kanban => flush_kanban(&mut out, &mut kb_auto_decompose, &mut kb_dispatch_gw),
+                Block::Auxiliary => {
+                    if in_aux_decomposer {
+                        flush_aux_decomposer(
+                            &mut out,
+                            &mut aux_dec_provider,
+                            &mut aux_dec_base_url,
+                            &mut aux_dec_model,
+                        );
+                        in_aux_decomposer = false;
+                    }
+                    if !found_aux_decomposer {
+                        out.push("  kanban_decomposer:".to_string());
+                        out.push("    provider: custom".to_string());
+                        out.push(format!("    model: {local_model_slug}"));
+                        out.push(format!("    base_url: {local_url}"));
+                        found_aux_decomposer = true;
+                    }
+                }
+                Block::Other => {}
+            }
+
+            if trimmed.starts_with("delegation:") {
+                block = Block::Delegation;
+                found_delegation = true;
+            } else if trimmed.starts_with("kanban:") {
+                block = Block::Kanban;
+                found_kanban = true;
+            } else if trimmed.starts_with("auxiliary:") {
+                block = Block::Auxiliary;
+                found_auxiliary = true;
+            } else {
+                block = Block::Other;
+            }
+            out.push(line.to_string());
+            continue;
+        }
+
+        match block {
+            Block::Delegation if indent == 2 => {
+                if trimmed.starts_with("provider:") {
+                    out.push("  provider: custom".to_string());
+                    del_provider = true;
+                    continue;
+                } else if trimmed.starts_with("base_url:") {
+                    out.push(format!("  base_url: {local_url}"));
+                    del_base_url = true;
+                    continue;
+                } else if trimmed.starts_with("model:") {
+                    out.push(format!("  model: {local_model_slug}"));
+                    del_model = true;
+                    continue;
+                } else if trimmed.starts_with("api_mode:") {
+                    out.push("  api_mode: chat_completions".to_string());
+                    del_api_mode = true;
+                    continue;
+                }
+            }
+            Block::Kanban if indent == 2 => {
+                if trimmed.starts_with("auto_decompose:") {
+                    out.push("  auto_decompose: false".to_string());
+                    kb_auto_decompose = true;
+                    continue;
+                } else if trimmed.starts_with("dispatch_in_gateway:") {
+                    out.push("  dispatch_in_gateway: false".to_string());
+                    kb_dispatch_gw = true;
+                    continue;
+                }
+            }
+            Block::Auxiliary => {
+                if indent == 2 && !trimmed.is_empty() && !trimmed.starts_with('#') {
+                    if in_aux_decomposer {
+                        flush_aux_decomposer(
+                            &mut out,
+                            &mut aux_dec_provider,
+                            &mut aux_dec_base_url,
+                            &mut aux_dec_model,
+                        );
+                    }
+                    in_aux_decomposer = trimmed.starts_with("kanban_decomposer:");
+                    if in_aux_decomposer {
+                        found_aux_decomposer = true;
+                    }
+                } else if indent == 4 && in_aux_decomposer {
+                    if trimmed.starts_with("provider:") {
+                        out.push("    provider: custom".to_string());
+                        aux_dec_provider = true;
+                        continue;
+                    } else if trimmed.starts_with("base_url:") {
+                        out.push(format!("    base_url: {local_url}"));
+                        aux_dec_base_url = true;
+                        continue;
+                    } else if trimmed.starts_with("model:") {
+                        out.push(format!("    model: {local_model_slug}"));
+                        aux_dec_model = true;
+                        continue;
+                    }
+                }
+            }
+            _ => {}
+        }
+
+        out.push(line.to_string());
+    }
+
+    match block {
+        Block::Delegation => flush_delegation(
+            &mut out,
+            &mut del_provider,
+            &mut del_base_url,
+            &mut del_model,
+            &mut del_api_mode,
+        ),
+        Block::Kanban => flush_kanban(&mut out, &mut kb_auto_decompose, &mut kb_dispatch_gw),
+        Block::Auxiliary => {
+            if in_aux_decomposer {
+                flush_aux_decomposer(
+                    &mut out,
+                    &mut aux_dec_provider,
+                    &mut aux_dec_base_url,
+                    &mut aux_dec_model,
+                );
+            }
+            if !found_aux_decomposer {
+                out.push("  kanban_decomposer:".to_string());
+                out.push("    provider: custom".to_string());
+                out.push(format!("    model: {local_model_slug}"));
+                out.push(format!("    base_url: {local_url}"));
+            }
+        }
+        Block::Other => {}
+    }
+
+    if !found_delegation {
+        out.push(String::new());
+        out.push("delegation:".to_string());
+        out.push("  provider: custom".to_string());
+        out.push(format!("  base_url: {local_url}"));
+        out.push(format!("  model: {local_model_slug}"));
+        out.push("  api_mode: chat_completions".to_string());
+    }
+    if !found_auxiliary {
+        out.push(String::new());
+        out.push("auxiliary:".to_string());
+        out.push("  kanban_decomposer:".to_string());
+        out.push("    provider: custom".to_string());
+        out.push(format!("    model: {local_model_slug}"));
+        out.push(format!("    base_url: {local_url}"));
+    }
+    if !found_kanban {
+        out.push(String::new());
+        out.push("kanban:".to_string());
+        out.push("  auto_decompose: false".to_string());
+        out.push("  dispatch_in_gateway: false".to_string());
+    }
+
+    format!("{}\n", out.join("\n"))
+}
+
+/// Previews (`dry_run: true`) with Myers Diff or atomically applies (with `.yaml.bak`)
+/// local `delegation` and `kanban` safety hardening across all discovered Hermes profiles.
+pub fn harden_hermes_delegation_and_kanban(
+    hermes_root: &Path,
+    dry_run: bool,
+) -> Result<(Vec<String>, Vec<Value>), String> {
+    let local_model = souls_llm_local_arena::LocalModelInventory::scan()
+        .list_models()
+        .into_iter()
+        .find(|m| m.model_id == "qwen3-5-4b-agentic-coder-v4-i1-q4-k-s")
+        .map(|m| m.model_id.clone())
+        .unwrap_or_else(|| "qwen3-5-4b-agentic-coder-v4-i1-q4-k-s".to_string());
+
+    let mut hardened_profiles = Vec::new();
+    let mut diffs = Vec::new();
+
+    for (prof_id, cfg_path) in discover_hermes_profile_configs(hermes_root) {
+        let before_raw = fs::read_to_string(&cfg_path)
+            .map_err(|e| format!("Falha ao ler {}: {e}", cfg_path.display()))?;
+        let before = before_raw.replace("\r\n", "\n");
+        let after = build_delegation_kanban_hardening_yaml(&before, &local_model);
+        let changed = before != after;
+        let diff_str = if changed {
+            souls_ast::myers_diff(&before, &after).unwrap_or_default()
+        } else {
+            String::new()
+        };
+
+        if changed && !dry_run {
+            let _ = fs::copy(&cfg_path, cfg_path.with_extension("yaml.bak"));
+            fs::write(&cfg_path, after.as_bytes())
+                .map_err(|e| format!("Falha ao gravar {}: {e}", cfg_path.display()))?;
+            hardened_profiles.push(prof_id.clone());
+        }
+
+        diffs.push(json!({
+            "profile_id": prof_id,
+            "config_path": cfg_path.to_string_lossy().to_string(),
+            "changed": changed,
+            "diff": diff_str,
+        }));
+    }
+
+    Ok((hardened_profiles, diffs))
+}
+
+/// Repairs Hermes `config.yaml` files (canonical slugs + base URLs), optional `moa.enabled`,
+/// fallback-pinned sessions in `state.db`, favorites sync, and optional delegation/kanban hardening.
+pub async fn repair_hermes_customs_with_options(
+    hermes_root: &Path,
+    repair_configs: bool,
+    unpin_sessions: bool,
+    moa_enabled: Option<bool>,
+    repair_delegation_and_kanban: bool,
+    dry_run: bool,
+) -> Result<Value, String> {
+    let mut repaired_configs = Vec::new();
+    let mut moa_updated = Vec::new();
+    let mut fav_entries = Vec::new();
+    let mut unpinned_sessions = 0usize;
+
+    if !dry_run {
+        if repair_configs {
+            for (prof_name, cfg_path) in discover_hermes_profile_configs(hermes_root) {
+                let parsed = parse_hermes_config_audit(&cfg_path);
+                if parsed.default_model.is_empty() {
+                    continue;
+                }
+                let route = normalize_hermes_provider_and_route(&parsed.provider, &parsed.default_model);
+                let _ = write_single_hermes_config(&cfg_path, &parsed.default_model, &route)?;
+                fav_entries.push((route.provider.clone(), parsed.default_model.clone()));
+                repaired_configs.push(prof_name);
+            }
+        }
+
+        if let Some(target_moa) = moa_enabled {
+            moa_updated = set_hermes_moa_enabled(hermes_root, target_moa, true)?;
+        }
+
+        if unpin_sessions {
+            let root_cfg = hermes_root.join("config.yaml");
+            let (m, p) = read_active_hermes_model(&root_cfg);
+            let route = normalize_hermes_provider_and_route(&p, &m);
+            unpinned_sessions = unpin_hermes_fallback_sessions(hermes_root, &route, &m).await?;
+        }
+    }
+
+    let (hardened_profiles, delegation_diffs) = if repair_delegation_and_kanban {
+        harden_hermes_delegation_and_kanban(hermes_root, dry_run)?
+    } else {
+        (Vec::new(), Vec::new())
+    };
+
+    let favorites_synced = if !dry_run {
+        sync_hermes_desktop_favorites(hermes_root, &fav_entries).unwrap_or(false)
+    } else {
+        false
+    };
+
+    Ok(json!({
+        "status": "success",
+        "dry_run": dry_run,
+        "repaired_configs": repaired_configs,
+        "moa_updated_profiles": moa_updated,
+        "unpinned_sessions": unpinned_sessions,
+        "favorites_synced": favorites_synced,
+        "hardened_delegation_profiles": hardened_profiles,
+        "diffs": delegation_diffs,
+    }))
 }
 
 /// Repairs Hermes `config.yaml` files (canonical slugs + base URLs), optional `moa.enabled`,
@@ -2116,44 +2640,15 @@ pub async fn repair_hermes_customs(
     unpin_sessions: bool,
     moa_enabled: Option<bool>,
 ) -> Result<Value, String> {
-    let mut repaired_configs = Vec::new();
-    let mut moa_updated = Vec::new();
-    let mut fav_entries = Vec::new();
-    let mut unpinned_sessions = 0usize;
-
-    if repair_configs {
-        for (prof_name, cfg_path) in discover_hermes_profile_configs(hermes_root) {
-            let parsed = parse_hermes_config_audit(&cfg_path);
-            if parsed.default_model.is_empty() {
-                continue;
-            }
-            let route = normalize_hermes_provider_and_route(&parsed.provider, &parsed.default_model);
-            let _ = write_single_hermes_config(&cfg_path, &parsed.default_model, &route)?;
-            fav_entries.push((route.provider.clone(), parsed.default_model.clone()));
-            repaired_configs.push(prof_name);
-        }
-    }
-
-    if let Some(target_moa) = moa_enabled {
-        moa_updated = set_hermes_moa_enabled(hermes_root, target_moa, true)?;
-    }
-
-    if unpin_sessions {
-        let root_cfg = hermes_root.join("config.yaml");
-        let (m, p) = read_active_hermes_model(&root_cfg);
-        let route = normalize_hermes_provider_and_route(&p, &m);
-        unpinned_sessions = unpin_hermes_fallback_sessions(hermes_root, &route, &m).await?;
-    }
-
-    let favorites_synced = sync_hermes_desktop_favorites(hermes_root, &fav_entries).unwrap_or(false);
-
-    Ok(json!({
-        "status": "success",
-        "repaired_configs": repaired_configs,
-        "moa_updated_profiles": moa_updated,
-        "unpinned_sessions": unpinned_sessions,
-        "favorites_synced": favorites_synced
-    }))
+    repair_hermes_customs_with_options(
+        hermes_root,
+        repair_configs,
+        unpin_sessions,
+        moa_enabled,
+        false,
+        false,
+    )
+    .await
 }
 
 #[cfg(test)]
@@ -2433,6 +2928,27 @@ fallback_providers:
         assert!(!report_after.needs_config_repair);
         assert_eq!(report_after.total_stuck_fallback_sessions, 0);
         assert!(!report_after.moa_enabled_anywhere);
+        assert!(report_after.needs_delegation_kanban_hardening);
+
+        // Dry-run Myers Diff preview must NOT modify disk
+        let (dry_updated, dry_diffs) = harden_hermes_delegation_and_kanban(&dir, true).unwrap();
+        assert!(dry_updated.is_empty());
+        assert_eq!(dry_diffs.len(), 2);
+        assert!(dry_diffs[0]["changed"].as_bool().unwrap());
+        assert!(dry_diffs[0]["diff"].as_str().unwrap().contains("delegation:"));
+
+        // Apply hardening with .yaml.bak backup
+        let (hardened, _) = harden_hermes_delegation_and_kanban(&dir, false).unwrap();
+        assert_eq!(hardened.len(), 2);
+        let hardened_fin = fs::read_to_string(prof_dir.join("config.yaml")).unwrap();
+        assert!(!hardened_fin.contains('\r'));
+        assert!(hardened_fin.contains("delegation:\n  provider: custom\n  base_url: http://127.0.0.1:9123/v1"));
+        assert!(hardened_fin.contains("auto_decompose: false"));
+        assert!(hardened_fin.contains("dispatch_in_gateway: false"));
+        assert!(prof_dir.join("config.yaml.bak").exists());
+
+        let report_hardened = inspect_hermes_customs_with_options(&dir, false).await;
+        assert!(!report_hardened.needs_delegation_kanban_hardening);
 
         let _ = fs::remove_dir_all(&dir);
     }

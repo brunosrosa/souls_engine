@@ -792,21 +792,23 @@ pub async fn handle_mem_search(state: &AppState, args: &serde_json::Map<String, 
         .and_then(Value::as_str)
         .ok_or(McpDomainError::InvalidInputParameters)?;
 
-    let limit = args.get("limit").and_then(Value::as_u64).unwrap_or(20) as usize;
+    let limit = args.get("limit").and_then(Value::as_u64).unwrap_or(20).clamp(1, 100) as usize;
+    let like_pat = format!("%{query}%");
 
     let pool = state.memory.pool();
-    let rows = sqlx::query(
+    let obs_rows = sqlx::query(
         "SELECT entity_name, observation, created_at FROM epistemic_observations
          WHERE observation LIKE $1 OR entity_name LIKE $1
-         LIMIT 20"
+         ORDER BY created_at DESC LIMIT $2"
     )
-    .bind(format!("%{}%", query))
+    .bind(&like_pat)
+    .bind(limit as i64)
     .fetch_all(&*pool)
     .await
     .map_err(|_| McpDomainError::InternalEnginePanic)?;
 
     let mut observations = Vec::new();
-    for r in rows {
+    for r in obs_rows {
         let entity: String = r.get(0);
         let obs: String = r.get(1);
         let ts: i64 = r.get(2);
@@ -814,8 +816,50 @@ pub async fn handle_mem_search(state: &AppState, args: &serde_json::Map<String, 
             "entity": entity,
             "observation": obs,
             "timestamp": ts,
-            "source": "sqlite_wal"
+            "source": "epistemic_observations"
         }));
+    }
+
+    if let Ok(mem_rows) = sqlx::query(
+        "SELECT category, content, updated_at, partition FROM epistemic_memories
+         WHERE content LIKE $1 OR category LIKE $1
+         ORDER BY salience DESC, updated_at DESC LIMIT $2"
+    )
+    .bind(&like_pat)
+    .bind(limit as i64)
+    .fetch_all(&*pool)
+    .await
+    {
+        for r in mem_rows {
+            observations.push(json!({
+                "entity": r.get::<String, _>(0),
+                "observation": r.get::<String, _>(1),
+                "timestamp": r.get::<i64, _>(2),
+                "partition": r.get::<String, _>(3),
+                "source": "epistemic_memories"
+            }));
+        }
+    }
+
+    if let Ok(node_rows) = sqlx::query(
+        "SELECT canonical_name, node_type, metadata_json, created_at FROM ladybug_nodes
+         WHERE canonical_name LIKE $1 OR node_type LIKE $1
+         ORDER BY created_at DESC LIMIT $2"
+    )
+    .bind(&like_pat)
+    .bind(limit as i64)
+    .fetch_all(&*pool)
+    .await
+    {
+        for r in node_rows {
+            observations.push(json!({
+                "entity": r.get::<String, _>(0),
+                "node_type": r.get::<String, _>(1),
+                "observation": r.get::<String, _>(2),
+                "timestamp": r.get::<i64, _>(3),
+                "source": "ladybug_nodes"
+            }));
+        }
     }
 
     // Optional vector search if vector embedding is provided
@@ -842,10 +886,12 @@ pub async fn handle_mem_search(state: &AppState, args: &serde_json::Map<String, 
         }
     }
 
+    observations.truncate(limit);
+
     Ok(json!({
         "content": [{
             "type": "text",
-            "text": format!("Found {} observation matches (SQLite WAL + LanceDB).", observations.len())
+            "text": format!("Found {} match(es) across observations, epistemic memories, LadybugDB, and LanceDB.", observations.len())
         }],
         "structuredContent": { "query": query, "count": observations.len(), "results": observations },
         "isError": false
@@ -960,8 +1006,8 @@ pub async fn handle_mem_add_observations(state: &AppState, args: &serde_json::Ma
         let contents = obs_obj.get("contents").or_else(|| obs_obj.get("observation")).and_then(Value::as_str).unwrap_or("");
 
         if !contents.is_empty() {
-            let obs_id = format!("obs_{:x}", SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos());
-            let _ = sqlx::query(
+            let obs_id = format!("obs_{:x}_{added}", SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos());
+            sqlx::query(
                 "INSERT INTO epistemic_observations (id, entity_name, observation, created_at)
                  VALUES ($1, $2, $3, $4)"
             )
@@ -970,7 +1016,8 @@ pub async fn handle_mem_add_observations(state: &AppState, args: &serde_json::Ma
             .bind(contents)
             .bind(now)
             .execute(&*pool)
-            .await;
+            .await
+            .map_err(|_| McpDomainError::InternalEnginePanic)?;
             added += 1;
         }
     }
@@ -1073,13 +1120,12 @@ pub async fn handle_mem_delete_observations(state: &AppState, args: &serde_json:
 
     for id_val in ids {
         if let Some(id_str) = id_val.as_str() {
-            let res = sqlx::query("DELETE FROM epistemic_observations WHERE id = $1")
+            let r = sqlx::query("DELETE FROM epistemic_observations WHERE id = $1")
                 .bind(id_str)
                 .execute(&*pool)
-                .await;
-            if let Ok(r) = res {
-                deleted += r.rows_affected();
-            }
+                .await
+                .map_err(|_| McpDomainError::InternalEnginePanic)?;
+            deleted += r.rows_affected();
         }
     }
 
