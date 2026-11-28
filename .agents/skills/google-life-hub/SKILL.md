@@ -45,7 +45,7 @@ Nenhuma mutacao externa silenciosa e tolerada. Toda acao passa por `evaluate_act
 | Tier | Identificador Canonico | Operacoes Tipicas | Modo de Execucao |
 | :--- | :--- | :--- | :--- |
 | **Tier 0** | `tier0_read_only` (`Tier0ReadOnly`) | Leituras e analises deterministicas (`gmail.triage`, `gmail.read`, `calendar.list`, `calendar.focus_slots`, `drive.search`, `drive.metadata`, `drive.download_sandbox`, `docs_scratchpad.load/render`, `sheets.analyze/read`, `slides.plan`, `tasks.list`, `tasks.check_keep_eligibility`, `contacts.*`, `commute`, `youtube`, `notebooklm` consultas, `briefing`, `accounts.list/doctor`). | **Direto (Read-Only)**. Leituras externas acionam o **Taint Guard** na sessao. |
-| **Tier 1** | `tier1_safe_reversible` (`Tier1SafeReversible`) | Escritas locais ou reversiveis (`gmail.draft`, `calendar.create` com `send_updates="none"`, `docs_scratchpad.insert/replace/delete`, `tasks.create/complete`, `tasks.quick_capture` para Obsidian `raw/inbox/`). | **HOTL** (`AllowDirect`) em sessao limpa. **Escalado para HITL + Gravity Lock** no BMAD Inbox se a sessao estiver *tainted*. |
+| **Tier 1** | `tier1_safe_reversible` (`Tier1SafeReversible`) | Escritas locais ou reversiveis (`gmail.draft`, `calendar.create` com `send_updates="none"`, `docs_scratchpad.insert/replace/delete`, `tasks.create/complete`, `tasks.quick_capture` para Obsidian `staging/inbox/`). | **HOTL** (`AllowDirect`) em sessao limpa. **Escalado para HITL + Gravity Lock** no BMAD Inbox se a sessao estiver *tainted*. |
 | **Tier 2** | `tier2_external_destructive` (`Tier2ExternalDestructive`) | Mutacoes externas ou destrutivas (`gmail.send`, `gmail.bulk`, `calendar.create` com convites externos, `calendar.delete`, `drive.share`, `drive.delete`, `docs_scratchpad.push`, `sheets.write`, `slides.create`). | **HITL Obrigatorio** via `AgentInboxStore` com **Myers Diff** (`souls_ast`) e confirmacao dupla **Gravity Lock** (`gravity_lock_confirmed: true` + token `glock_*`) no Dashboard SPA (`Agent Inbox`) ou via `/api/v1/inbox/proposals/:id/approve`. |
 
 ### 2.2 Matriz das 4 Politicas Multi-Conta (`AccountPermissionPolicy`)
@@ -123,7 +123,7 @@ Corpos/snippets de e-mails do Gmail, arquivos do Drive e transcricoes do YouTube
 
 - **Contorno Oficial Soberano:**
   1. Para listas acionaveis e prazos: use `google_tasks` (`action="list"`, `"create"`, `"complete"`).
-  2. Para notas rapidas de bolso / scratchpad relampago: use `google_tasks(action="quick_capture", title="...", body="...", tags=[...])` (ou `POST /api/v1/google/quick-capture`), que higieniza PII/segredos e grava uma nota Markdown **LF puro** com frontmatter YAML direto em `raw/inbox/` do cofre Obsidian para curadoria posterior via `obsidian-vault-curator`.
+  2. Para notas rapidas de bolso / scratchpad relampago: use `google_tasks(action="quick_capture", title="...", body="...", tags=[...])` (ou `POST /api/v1/google/quick-capture`), que higieniza PII/segredos e grava uma nota Markdown **LF puro** com frontmatter YAML direto em `staging/inbox/` do cofre Obsidian para curadoria posterior via `obsidian-vault-curator`.
 
 ### 4.9 Google Contacts & YouTube (`google_contacts`, `google_youtube`)
 - `google_contacts`: `action="search"` via People API (`people:searchContacts`) e `action="upcoming_birthdays"` (`within_days`).
@@ -157,7 +157,7 @@ Corpos/snippets de e-mails do Gmail, arquivos do Drive e transcricoes do YouTube
 ### 4.14 Google Forms (`google_forms`) & Exportacao 1-Clique
 - **Suportado em `@gmail.com` e Workspace:** Use `action="get"` para ler o esquema do formulario, `action="responses"` para listar envios e `action="stats"` para gerar agregacao deterministica por pergunta mais `markdown_summary`.
 - **Criacao Governada:** `action="create"` passa obrigatoriamente pelo BMAD Agent Inbox (`Tier2`).
-- **Fluxo de Exportacao 1-Clique:** Envie o `markdown_summary` diretamente para o cofre Obsidian (`raw/inbox/` via `google_tasks(action="quick_capture")`) ou como fonte em um caderno NotebookLM (`google_notebooklm(action="add_source")`).
+- **Fluxo de Exportacao 1-Clique:** Envie o `markdown_summary` diretamente para o cofre Obsidian (`staging/inbox/` via `google_tasks(action="quick_capture")`) ou como fonte em um caderno NotebookLM (`google_notebooklm(action="add_source")`).
 
 ### 4.15 Google Chat (`google_chat`) — Restricao Workspace
 - **Exclusivo Workspace Corporativo:** Use `action="check_eligibility"` antes de operar `list_spaces` / `list_messages`. Contas pessoais `@gmail.com` e `secondary_sandbox` sao bloqueadas deterministicamente em `check_chat_eligibility`.
@@ -169,7 +169,7 @@ Corpos/snippets de e-mails do Gmail, arquivos do Drive e transcricoes do YouTube
   - `"auto"` (padrao): prepara o corpus no Tier 0 (`pdf_extractor`, `html_cleaner`, `chunker`, `bm25` + `wrap_untrusted_content`), verifica o **cache SHA-256** em `.souls_data/google/minions_cache/` (respostas repetidas em sub-5ms) e escala para SLM local (`MinionBatchOrchestrator` com teto WDDM 4.8 GB / fallback CPU AVX2) apenas se houver modelo `.gguf` + `llama-completion` disponiveis.
   - `"fast_deterministic"`: retorna apenas a sintese BM25 deterministica (0 VRAM, latencia minima).
   - `"force_local_slm"`: exige execucao via SLM local (degradando graciosamente se indisponivel).
-- **Exportacao 1-Clique:** O campo `markdown_export` pode ser salvo imediatamente no Obsidian (`raw/inbox/` via `google_tasks(action="quick_capture")`) ou enviado ao NotebookLM (`google_notebooklm`).
+- **Exportacao 1-Clique:** O campo `markdown_export` pode ser salvo imediatamente no Obsidian (`staging/inbox/` via `google_tasks(action="quick_capture")`) ou enviado ao NotebookLM (`google_notebooklm`).
 
 ---
 

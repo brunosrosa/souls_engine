@@ -407,11 +407,24 @@ pub async fn hermes_customs_handler(State(state): State<AppState>) -> Json<Value
     let _guard = state.acquire_connection();
     let hermes_root = crate::profiles::resolve_hermes_root_dir(None);
     let report = crate::profiles::inspect_hermes_customs_with_options(&hermes_root, true).await;
+    let kanban_audit = crate::profiles::audit_hermes_kanban_db(&hermes_root).await;
     let mut val = serde_json::to_value(report).unwrap_or_else(|_| json!({}));
     if let Value::Object(ref mut m) = val {
         m.insert("status".to_string(), json!("success"));
+        m.insert("kanban_db_audit".to_string(), json!(kanban_audit));
     }
     Json(val)
+}
+
+/// GET /api/v1/hermes/kanban/audit — Auditoria estritamente somente-leitura do kanban.db (FEEDBACK-017).
+pub async fn hermes_kanban_audit_handler(State(state): State<AppState>) -> Json<Value> {
+    let _guard = state.acquire_connection();
+    let hermes_root = crate::profiles::resolve_hermes_root_dir(None);
+    let audit = crate::profiles::audit_hermes_kanban_db(&hermes_root).await;
+    Json(json!({
+        "status": if audit.readable { "success" } else { "unavailable" },
+        "audit": audit,
+    }))
 }
 
 #[derive(Debug, Deserialize)]

@@ -462,7 +462,7 @@ flowchart TD
 * **Estúdio de Criação & Player de Áudio HTTP Range:** Disparo de **Audio Overviews**, consultas RAG (`orqRsd`) e Mapas Mentais (`yyryJe`), com streaming de áudio local via endpoint `/api/v1/google/notebooks/:id/audio/:artifact_id`.
 
 #### 3. Superfícies de Rotina Pessoal (Tasks + Obsidian, Contacts, Routes v2 & YouTube) — **[CONCLUÍDO]**
-* **Google Tasks + Obsidian Quick Capture (`google_tasks`):** Como a Google Keep API é restrita a contas Workspace Enterprise com Domain-Wide Delegation (`check_keep_eligibility`), contas pessoais `@gmail.com` operam nativamente via **Google Tasks API** + **Obsidian Quick Capture** (`raw/inbox/` com frontmatter YAML, LF puro e redação PII).
+* **Google Tasks + Obsidian Quick Capture (`google_tasks`):** Como a Google Keep API é restrita a contas Workspace Enterprise com Domain-Wide Delegation (`check_keep_eligibility`), contas pessoais `@gmail.com` operam nativamente via **Google Tasks API** + **Obsidian Quick Capture** (`staging/inbox/` com frontmatter YAML, LF puro e redação PII).
 * **Google Contacts (`google_contacts`):** Busca via People API (`people:searchContacts`) e detector determinístico de aniversários próximos (`upcoming_birthdays`).
 * **Google Maps Routes API v2 (`google_commute`):** Substituição da Directions Legacy (End of Sale) pela **Routes API v2** (`computeRoutes`, `TRAFFIC_AWARE`, `X-Goog-FieldMask`), cruzando tráfego em tempo real com compromissos do Calendar para alertas proativos de horário de saída.
 * **YouTube Transcripts (`google_youtube`):** Extração via Innertube (`ANDROID` client) + parser XML/SRV3 puro em Rust com cache local em `.souls_data/google/youtube_cache/` e framing anti-injection.
@@ -491,7 +491,7 @@ Fechamento completo do Google Personal & Life Hub com proatividade contínua zer
 * **Google Apps Script 24/7 (`google_apps_script`):**
   - Cliente REST nativo (`script.googleapis.com/v1`) + probe `clasp`, 5 templates curados (`gmail_bills_organizer`, `drive_attachments_archiver`, `forms_instant_notifier`, `gmail_promo_cleaner`, `morning_digest_cloud`), scanner estático de manifesto/segredos e **Cartão de Permissões em Português Humano** na Agent Inbox antes do Gravity Lock.
 * **Google Forms & Google Chat (`google_forms`, `google_chat`):**
-  - Forms API v1 para `@gmail.com` e Workspace com estatísticas determinísticas, `markdown_summary` e botões 1-clique para **Obsidian (`raw/inbox/`)** e **Gemini Notebooks**; Chat API v1 restrito a `WorkspaceEnterprise` (`check_chat_eligibility`) + Webhook validado.
+  - Forms API v1 para `@gmail.com` e Workspace com estatísticas determinísticas, `markdown_summary` e botões 1-clique para **Obsidian (`staging/inbox/`)** e **Gemini Notebooks**; Chat API v1 restrito a `WorkspaceEnterprise` (`check_chat_eligibility`) + Webhook validado.
 * **Leitura Econômica MinionS (`google_deep_analyze`):**
   - Cascata `auto` / `fast_deterministic` / `force_local_slm` reaproveitando Tier 0 (`pdf_extractor`, `html_cleaner`, `chunker`, `bm25`), cache SHA-256 em `.souls_data/google/minions_cache/`, guarda de modelo `.gguf`/`llama-completion` antes de `MinionBatchOrchestrator` (WDDM 4,8 GB / CPU AVX2) e exportação 1-clique para Obsidian/NotebookLM.
 * **Auto-Sync Drive ↔ NotebookLM & OAuth Incremental:**

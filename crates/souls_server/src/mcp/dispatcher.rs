@@ -329,6 +329,16 @@ pub async fn dispatch_jsonrpc(
                         .await
                         .map_err(|e| e.to_jsonrpc_error())
                 }
+                "mem_sync_wiki" => {
+                    handlers::handle_mem_sync_wiki(state, args)
+                        .await
+                        .map_err(|e| e.to_jsonrpc_error())
+                }
+                "hermes_kanban_audit" => {
+                    handlers::handle_hermes_kanban_audit(args)
+                        .await
+                        .map_err(|e| e.to_jsonrpc_error())
+                }
                 "outline" => handlers::handle_outline(state, args).map_err(|e| e.to_jsonrpc_error()),
                 "symbol" => handlers::handle_symbol(state, args).map_err(|e| e.to_jsonrpc_error()),
                 "callers" => handlers::handle_callers(state, args).map_err(|e| e.to_jsonrpc_error()),

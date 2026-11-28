@@ -37,9 +37,9 @@ pub static CANONICAL_SKILLS: &[SkillMeta] = &[
     },
     SkillMeta {
         name: "souls-memory-triad",
-        description: "Hipocampo bare-metal L2: busca híbrida RRF, LanceDB e SQLite STRICT WAL.",
-        primary_tools: &["knowledge", "sqlite_query", "semantic_search", "mem_search"],
-        keywords: &["memory", "sqlite", "query", "sql", "epistemic", "fts5", "lancedb", "fact"],
+        description: "Hipocampo bare-metal L2: busca híbrida RRF, LanceDB, SQLite STRICT WAL e sync wiki/ Obsidian.",
+        primary_tools: &["knowledge", "sqlite_query", "semantic_search", "mem_search", "mem_sync_wiki"],
+        keywords: &["memory", "sqlite", "query", "sql", "epistemic", "fts5", "lancedb", "fact", "wiki", "obsidian"],
     },
     SkillMeta {
         name: "souls-ontology-graph",
@@ -55,9 +55,9 @@ pub static CANONICAL_SKILLS: &[SkillMeta] = &[
     },
     SkillMeta {
         name: "souls-cloud-arena-advisor",
-        description: "Consulta e ranking da Fronteira de Pareto nos 5 perfis cognitivos e governança do Master Brain.",
-        primary_tools: &["cloud_champions", "cloud_arena_sync", "profile_list", "profile_switch"],
-        keywords: &["cloud", "arena", "pricing", "cost", "pareto", "nous", "openrouter", "model", "profile", "preset", "hermes", "brain"],
+        description: "Consulta e ranking da Fronteira de Pareto nos 5 perfis cognitivos, auditoria Kanban RO e governança do Master Brain.",
+        primary_tools: &["cloud_champions", "cloud_arena_sync", "profile_list", "profile_switch", "hermes_kanban_audit"],
+        keywords: &["cloud", "arena", "pricing", "cost", "pareto", "nous", "openrouter", "model", "profile", "preset", "hermes", "brain", "kanban"],
     },
     SkillMeta {
         name: "souls-hardware-watchdog",
@@ -220,7 +220,7 @@ fn compute_semantic_score(
                     domain_boost = 1.8;
                 }
             }
-            "memory" | "sqlite" | "lancedb" | "ladybug" | "graph" | "fact" | "store" | "lembrar" | "salvar" => {
+            "memory" | "sqlite" | "lancedb" | "ladybug" | "graph" | "fact" | "lembrar" | "salvar" | "wiki" | "obsidian" => {
                 if namespace == "memory" {
                     domain_boost = 1.8;
                 }

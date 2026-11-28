@@ -1907,3 +1907,77 @@ pub async fn handle_profile_switch(
     }))
 }
 
+/// Handles `mem_sync_wiki`: deterministic, zero-VRAM ingestion from Obsidian `wiki/` into L3.
+pub async fn handle_mem_sync_wiki(
+    state: &AppState,
+    args: &serde_json::Map<String, Value>,
+) -> Result<Value, McpDomainError> {
+    let vault_root = args
+        .get("vault_path")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(std::path::PathBuf::from)
+        .or_else(crate::routes::dashboard::resolve_obsidian_vault_path)
+        .ok_or(McpDomainError::InvalidInputParameters)?;
+
+    let opts = souls_memory::WikiSyncOptions {
+        force_full: args.get("force_full").and_then(Value::as_bool).unwrap_or(false),
+        max_notes: args.get("max_notes").and_then(Value::as_u64).unwrap_or(500) as usize,
+    };
+
+    let report = souls_memory::sync_obsidian_wiki_to_l3(&state.memory, &vault_root, opts, None)
+        .await
+        .map_err(|_| McpDomainError::InternalEnginePanic)?;
+
+    let summary = format!(
+        "Obsidian wiki/ -> L3 concluído (vault='{}'): {} ingerida(s), {} inalterada(s), {} pulada(s), {} aresta(s), {} memória(s), preempted={}.",
+        report.vault_path,
+        report.notes_ingested,
+        report.notes_unchanged,
+        report.notes_skipped,
+        report.edges_upserted,
+        report.memories_upserted,
+        report.preempted
+    );
+
+    Ok(json!({
+        "content": [{ "type": "text", "text": summary }],
+        "structuredContent": report,
+        "isError": false
+    }))
+}
+
+/// Handles `hermes_kanban_audit`: strictly read-only inspection of Hermes `kanban.db` (`FEEDBACK-017`).
+pub async fn handle_hermes_kanban_audit(
+    args: &serde_json::Map<String, Value>,
+) -> Result<Value, McpDomainError> {
+    let hermes_root = args
+        .get("hermes_root")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| crate::profiles::resolve_hermes_root_dir(None));
+
+    let audit = crate::profiles::audit_hermes_kanban_db(&hermes_root).await;
+    let text = format!(
+        "Kanban DB (read-only): exists={}, readable={}, running={}, active_runs={}, archived_residual_block_kind={}, notify_subs_on_archived={}, stale_events_on_archived={}, stale_echo_risk={}. {}",
+        audit.exists,
+        audit.readable,
+        audit.running_tasks,
+        audit.active_runs,
+        audit.archived_with_residual_block_kind,
+        audit.notify_subs_on_archived,
+        audit.stale_events_on_archived,
+        audit.stale_echo_risk,
+        audit.truth_guidance_pt
+    );
+
+    Ok(json!({
+        "content": [{ "type": "text", "text": text }],
+        "structuredContent": audit,
+        "isError": false
+    }))
+}
+

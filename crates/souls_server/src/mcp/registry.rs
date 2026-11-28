@@ -480,6 +480,21 @@ fn build_canonical_tools() -> Vec<ToolMeta> {
             }),
         },
         ToolMeta {
+            name: "mem_sync_wiki",
+            namespace: "memory",
+            description: "Sincroniza notas curadas de wiki/ (entities, concepts, summaries, queries) do Obsidian para o Hipocampo L3 (LadybugDB + FTS5) de forma determinística e idempotente (0 MB VRAM).",
+            is_level_0: false,
+            input_schema: || json!({
+                "type": "object",
+                "properties": {
+                    "vault_path": { "type": "string", "description": "Caminho opcional do cofre Obsidian (padrão: resolução dinâmica)." },
+                    "force_full": { "type": "boolean", "default": false, "description": "Quando true, reprocessa notas mesmo sem alteração no SHA-256." },
+                    "max_notes": { "type": "integer", "default": 500, "description": "Máximo de notas novas/alteradas ingeridas nesta chamada." }
+                },
+                "additionalProperties": false
+            }),
+        },
+        ToolMeta {
             name: "handoff",
             namespace: "memory",
             description: "Persiste payloads de troca de turno e contexto entre subagentes delegados.",
@@ -1153,7 +1168,8 @@ fn build_canonical_tools() -> Vec<ToolMeta> {
                     "kind": { "type": "string", "enum": ["personal_gmail", "workspace_enterprise", "secondary_sandbox"] },
                     "policy": { "type": "string", "enum": ["read_only", "drafts_and_tasks_only", "balanced_hotl_hitl", "whitelist_write"] },
                     "is_primary": { "type": "boolean" },
-                    "write_whitelist_ids": { "type": "array", "items": { "type": "string" } }
+                    "write_whitelist_ids": { "type": "array", "items": { "type": "string" } },
+                    "refresh": { "type": "boolean", "default": false, "description": "Quando true em action='doctor', ignora cache de 45s e reexecuta sondas." }
                 },
                 "additionalProperties": false
             }),
@@ -1653,8 +1669,21 @@ fn build_canonical_tools() -> Vec<ToolMeta> {
             input_schema: || json!({
                 "type": "object",
                 "properties": {
-                    "slice_kind": { "type": "string", "enum": ["shadow_probe_ppc", "ladybug_reconcile", "langevin_micro_batch", "diary_distillation", "ralph_crystallize"], "description": "Tipo específico de micro-tarefa de manutenção." },
+                    "slice_kind": { "type": "string", "enum": ["shadow_probe_ppc", "ladybug_reconcile", "obsidian_wiki_sync", "langevin_micro_batch", "diary_distillation", "ralph_crystallize"], "description": "Tipo específico de micro-tarefa de manutenção." },
                     "force_manual": { "type": "boolean", "default": true, "description": "Ignorar espera mínima de 180s quando acionado manualmente pelo operador." }
+                },
+                "additionalProperties": false
+            }),
+        },
+        ToolMeta {
+            name: "hermes_kanban_audit",
+            namespace: "ops",
+            description: "Audita kanban.db do Hermes Desktop em modo estritamente somente-leitura usando tasks.status como fonte única de verdade (FEEDBACK-017).",
+            is_level_0: false,
+            input_schema: || json!({
+                "type": "object",
+                "properties": {
+                    "hermes_root": { "type": "string", "description": "Diretório opcional raiz do Hermes Desktop (padrão: detecção automática)." }
                 },
                 "additionalProperties": false
             }),

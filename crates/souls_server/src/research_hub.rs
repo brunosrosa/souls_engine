@@ -1079,11 +1079,11 @@ impl ResearchIndex {
         let mut obsidian_target_path = None;
         let mut promoted_obs = false;
 
-        // 2. Promotion to Obsidian Vault raw/research/
+        // 2. Promotion to Obsidian Vault staging/research/ (raw/ is immutable per AGENTS.md §3)
         if promote_obsidian {
-            let raw_research_dir = self.roots.obsidian_vault.join("raw").join("research");
+            let staging_research_dir = self.roots.obsidian_vault.join("staging").join("research");
             let file_name = format!("{}.md", mission.slug);
-            let target_file = raw_research_dir.join(&file_name);
+            let target_file = staging_research_dir.join(&file_name);
             obsidian_target_path = Some(target_file.display().to_string());
 
             let frontmatter = format!(
@@ -1098,7 +1098,7 @@ impl ResearchIndex {
             let full_obsidian_content = format!("{}{}", frontmatter, sanitized_report);
 
             if !dry_run {
-                fs::create_dir_all(&raw_research_dir)
+                fs::create_dir_all(&staging_research_dir)
                     .map_err(|e| format!("Falha ao criar diretório no cofre Obsidian: {e}"))?;
                 atomic_write_file(&target_file, full_obsidian_content.as_bytes())?;
                 promoted_obs = true;

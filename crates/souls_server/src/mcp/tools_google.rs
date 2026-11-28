@@ -9,8 +9,6 @@
 
 #![forbid(unsafe_code)]
 
-use std::path::PathBuf;
-
 use axum::http::StatusCode;
 use chrono::{Duration as ChronoDuration, Utc};
 use serde_json::{json, Value};
@@ -19,7 +17,7 @@ use souls_core::error::CoreError;
 use souls_core::google_bridge::{
     build_secondary_stream_generate_payload, builtin_apps_script_templates, check_chat_eligibility,
     check_keep_eligibility, compute_form_stats, dispatch_gem_official_api, evaluate_action_policy,
-    import_gws_credentials, quick_capture_to_obsidian, run_google_doctor, scan_apps_script_security,
+    import_gws_credentials, quick_capture_to_obsidian, scan_apps_script_security,
     upcoming_birthdays, wrap_untrusted_content, GoogleAccountRecord, GoogleAppsScriptClient,
     GoogleChatClient, GoogleFormsClient, GoogleSessionCredentials, GoogleTasksClient,
     GoogleWorkspaceClient, NewProposalInput, NlmCliBridge, PeopleClient, PolicyVerdict,
@@ -102,8 +100,11 @@ async fn handle_google_accounts(
             ))
         }
         "doctor" => {
-            let vault = state.google_hub.vault.read().await;
-            let report = run_google_doctor(&state.google_hub.data_dir, &vault);
+            let refresh = args
+                .get("refresh")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            let report = state.google_hub.get_doctor_report(refresh).await;
             Ok(mcp_ok(
                 format!(
                     "Google Doctor status: {} ({} account(s), {} warning(s))",
@@ -1331,11 +1332,8 @@ async fn handle_google_tasks(
                 .ok_or(McpDomainError::InvalidInputParameters)?;
             let body = args.get("body").and_then(Value::as_str).unwrap_or("");
             let tags = json_str_vec(args.get("tags"));
-            let dir = std::env::var("OBSIDIAN_VAULT_PATH")
-                .ok()
-                .map(|v| v.trim().to_string())
-                .filter(|v| !v.is_empty())
-                .map(|v| PathBuf::from(v).join("raw").join("inbox"))
+            let dir = crate::routes::dashboard::resolve_obsidian_vault_path()
+                .map(|v| v.join("staging").join("inbox"))
                 .unwrap_or_else(|| state.google_hub.data_dir.join("quick_capture"));
             let note_path = quick_capture_to_obsidian(&dir, title, body, &tags)
                 .map_err(|_| McpDomainError::StructuredFailure)?;

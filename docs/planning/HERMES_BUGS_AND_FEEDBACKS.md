@@ -609,4 +609,33 @@ Após a inspeção aprofundada pré-Fase 2, os 5 achados (**A1–A5**) foram cor
 
 - **Status**: **CONTORNADO VIA MANIFEST / BUILD STALE AINDA ABERTO**. Rebuild e eventual restart/reload do engine ficam com Bruno (skill `bruno-resuminho-e-autonomia` §3). Nenhum commit/push foi feito nesta rodada.
 
+---
+
+## Entrega Fase 2 — `v0.9.4+5` + Alfândega Verificada ao Vivo (2026-11-28)
+
+Fechamento completo das dívidas técnicas da Fase 2 em commits *Single-Crate* atômicos (`souls_core` `3726447`, `souls_memory` `7a5ea07` + `a822860`, `souls_llm_local_arena` `e3a2487` e `souls_server` `0.9.4+5`), com binários MSVC release reimplantados em `%LOCALAPPDATA%\SoulsEngine\` (daemon vivo em `http://127.0.0.1:9123`, zona `Nominal` a `46.0 °C`, `4.613 MB` VRAM livre, `35.57 GB` livres em `Z:\`):
+
+- **FEEDBACK-006 / 011 (`wiki/ → L3` + Catnap `obsidian_wiki_sync`, CORRIGIDO E VERIFICADO):**
+  - Implementado ingestor determinístico puro em Rust (`0 MB VRAM`, `R$ 0,00`) em `souls_memory::sync_obsidian_wiki_to_l3` (`POST /api/v1/memory/wiki/sync` + ferramenta MCP `mem_sync_wiki`), restringindo a varredura estritamente a `wiki/{entities,concepts,summaries,queries}/*.md` (sem tocar em `raw/`, `audit/`, `archive/`, `.pre_*` ou índices de pasta) com preservação da partição `STABLE` e preempção `< 1 ms`.
+  - Na primeira execução ao vivo contra o cofre do operador (`resolve_obsidian_vault_path`): **96 notas ingeridas**, **313 arestas tipadas `[[wikilink]]`**, **96 memórias em `epistemic_memories` + FTS5**, `0` alterações em `raw/`, em **396,88 ms**. Na reexecução imediata: **0 ingeridas / 96 inalteradas** (100% idempotente). `mem_search(query="souls_engine")` retornou **5 resultados**.
+  - **Achado da Alfândega remediado (`a822860`):** O teste E2E `test_v0945_fase2_wiki_sync_catnap_kanban_audit_and_staging_inbox` capturou um `CHECK` legado na tabela `STRICT` `catnap_consolidation_ledger` que rejeitava `'obsidian_wiki_sync'` (`SQLite code 275`). Adicionada migração transacional sem perda em `ensure_catnap_audit_columns` e sincronizado `SCHEMAS_DDL_MANIFEST.md`; validado no banco vivo via `sqlite_query` (`CATNAP_DDL_HAS_WIKI_SYNC = true`).
+  - **Nota transparente de governança `c1`:** No host vivo, `harness_catnap_pulse(slice_kind="obsidian_wiki_sync", force_manual=true)` acionou corretamente o bloqueio *fail-closed* pois `hermes/SOUL.md` sofreu alteração local em disco fora desta sessão (mantido intacto sem auto-reassinatura silenciosa; basta acionar 1-clique *"Re-assinar Pinagens c1"* na UI quando desejar liberar os cochilos locais).
+- **BUG-002 (CORRIGIDO E VERIFICADO — Zero Escritas em `raw/`):**
+  - `quick_capture_to_obsidian` (`life.rs`), `tools_google.rs`, `google.rs` (`POST /api/v1/google/quick-capture`), `research_hub.rs` (`staging/research/`), `ADR-030`, `ADR-031`, `SOULS_ENGINE_ROADMAP_NEXT_DELIVERIES.md` e `google-life-hub/SKILL.md` alinhados para `staging/inbox/`. Validação ao vivo gravou nota em `staging/inbox/` (LF puro, `raw/inbox` inexistente), com limpeza imediata do arquivo de smoke test.
+- **BUG-003 (CORRIGIDO E VERIFICADO):**
+  - `agentic_cli.rs` + `oauth.rs` aplicam `GIT_TERMINAL_PROMPT=0`, `GCM_INTERACTIVE=never` e `Stdio::null()` nos subprocessos `git` e CLIs externas.
+- **FEEDBACK-007 / 008 (CORRIGIDO E VERIFICADO — Doctor Redigido + `agy mcp list`):**
+  - `run_google_doctor` (`GET /api/v1/google/doctor` + `google_accounts(action="doctor", refresh?)`) inclui a sonda paralela segura em Windows (`agy mcp list`, dreno de pipes por threads e timeout 7s) detectando `gemini_notebook_mcp=enabled` e `souls_engine=enabled` no Antigravity (`5` CLIs: `gws`, `nlm`, `gemini`, `clasp`, `agy`) e mascara PII de e-mails (`redact_email_for_doctor` / `redact_emails_in_text`, `0` e-mails em texto claro).
+- **FEEDBACK-017 (CORRIGIDO E VERIFICADO — Auditoria Somente-Leitura do `kanban.db`):**
+  - `audit_hermes_kanban_db` (`GET /api/v1/hermes/kanban/audit`, embutido em `/api/v1/hermes/customs`, + ferramenta MCP `hermes_kanban_audit`) lê `<hermes_root>/kanban.db` em modo estritamente *read-only* sem alterar mtime/tamanho. Medido ao vivo: `archived: 36`, `blocked: 7`, `done: 2`, `running_tasks: 0`, `active_runs: 0`, `archived_with_residual_block_kind: 15`, `notify_subs_total: 9`, `stale_events_on_archived: 578`, `stale_echo_risk: true`.
+- **FEEDBACK-019 (CORRIGIDO E RECOMPILADO — `souls_arena.exe`):**
+  - Parser com fronteira de token (`LFM3-1.7B -> 1.7B`, `SmolVLM2-256M -> 256M`, `E4B`, `Draft`, `PARETRIX`, `Tier3Vision`) e enriquecimento O(1) de `context_length` GGUF no scanner, com rebuild `--release` do `souls_arena.exe` validado nos **20 modelos** locais (`Ctx(k)` real de `8` a `1024`).
+- **Suítes de Regressão Completas (`0` warnings):**
+  - `souls_core`: **95/95 PASS** (`3726447`).
+  - `souls_memory`: **46/46 PASS** (`7a5ea07` + `a822860`).
+  - `souls_llm_local_arena`: **17/17 PASS** (`e3a2487`).
+  - `souls_server`: **99/99 PASS** (`--test-threads=1`, `0` warnings).
+  - Regressão Fase 1 ao vivo (`v0.9.4+5`): `route_subtask` (`strict_local`) mantido 100% em `degrau_1_local_silicio` e `POST /v1/chat/completions` (`model="auto"`, `stream=true`, `tools`) com `44` chunks normalizados (`models_seen=["qwen3-5-4b-agentic-coder-v4-i1-q4-k-s"]`, `saw_tool_delta=true`, `saw_done=true`).
+
+
 

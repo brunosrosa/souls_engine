@@ -684,10 +684,10 @@ CREATE TABLE IF NOT EXISTS weevolve_ratings (
 Registra cada micro-fatia cooperativa executada ou preemptada pelo **Cognitive Catnap Protocol**, preservando `runmark_fingerprint` SHA-256, `cursor_checkpoint` e custo FinOps real.
 
 ```sql
--- 19. Cognitive Catnap & Shadow Probing Consolidation Ledger (v0.9.4+3 / ADR-034)
+-- 19. Cognitive Catnap & Shadow Probing Consolidation Ledger (v0.9.4+5 / ADR-034)
 CREATE TABLE IF NOT EXISTS catnap_consolidation_ledger (
     slice_id TEXT PRIMARY KEY NOT NULL,
-    slice_kind TEXT NOT NULL CHECK(slice_kind IN ('shadow_probe_ppc', 'ladybug_reconcile', 'langevin_micro_batch', 'diary_distillation', 'ralph_crystallize')),
+    slice_kind TEXT NOT NULL CHECK(slice_kind IN ('shadow_probe_ppc', 'ladybug_reconcile', 'obsidian_wiki_sync', 'langevin_micro_batch', 'diary_distillation', 'ralph_crystallize')),
     runmark_fingerprint TEXT NOT NULL,
     cursor_checkpoint TEXT NOT NULL,
     status TEXT NOT NULL CHECK(status IN ('completed', 'preempted', 'skipped', 'failed')),

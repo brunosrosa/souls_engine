@@ -33,8 +33,8 @@ use souls_core::{
 use souls_memory::{
     apply_memory_tombstone, detect_and_apply_jit_tombstones, get_catnap_utc_day_totals,
     list_catnap_slices, list_memory_tombstones, list_weevolve_ratings, record_catnap_slice,
-    record_weevolve_signal, restore_tombstoned_memory, DomainExperienceLibrary, OntologicalEdge,
-    OntologicalNode,
+    record_weevolve_signal, restore_tombstoned_memory, sync_obsidian_wiki_to_l3,
+    DomainExperienceLibrary, OntologicalEdge, OntologicalNode, WikiSyncOptions,
 };
 use souls_protocol::{
     AuthorizationProvenanceDto, CatnapConfigDto, CatnapSliceRecordDto, ConstitutionalPinStatusDto,
@@ -52,6 +52,7 @@ use crate::state::AppState;
 const VALID_SLICE_KINDS: &[&str] = &[
     "shadow_probe_ppc",
     "ladybug_reconcile",
+    "obsidian_wiki_sync",
     "langevin_micro_batch",
     "diary_distillation",
     "ralph_crystallize",
@@ -1066,6 +1067,49 @@ impl EvolutiveHarnessService {
                         edges_reconciled
                     ),
                 )
+            }
+            "obsidian_wiki_sync" => {
+                match crate::routes::dashboard::resolve_obsidian_vault_path() {
+                    None => (
+                        "skipped",
+                        "Cofre Obsidian não encontrado para sincronização incremental wiki/ → L3."
+                            .to_string(),
+                    ),
+                    Some(vault_root) => {
+                        let preempt = self.catnap.preempt_flag();
+                        let opts = WikiSyncOptions {
+                            force_full: false,
+                            max_notes: if force_manual { 500 } else { 25 },
+                        };
+                        match sync_obsidian_wiki_to_l3(
+                            &state.memory,
+                            &vault_root,
+                            opts,
+                            Some(preempt.as_ref()),
+                        )
+                        .await
+                        {
+                            Ok(rep) if rep.preempted => (
+                                "preempted",
+                                format!(
+                                    "Sincronização wiki/ → L3 cedida cooperativamente após {} nota(s) ingerida(s).",
+                                    rep.notes_ingested
+                                ),
+                            ),
+                            Ok(rep) => (
+                                "completed",
+                                format!(
+                                    "Sincronização Obsidian wiki/ → L3 concluída: {} nota(s) ingerida(s), {} inalterada(s), {} aresta(s) atualizada(s) (0 MB VRAM).",
+                                    rep.notes_ingested, rep.notes_unchanged, rep.edges_upserted
+                                ),
+                            ),
+                            Err(e) => {
+                                self.catnap.finish_slice_idle();
+                                return Err(format!("Falha em obsidian_wiki_sync: {e}"));
+                            }
+                        }
+                    }
+                }
             }
             "langevin_micro_batch" => {
                 let stale_cutoff = now - 7 * 86_400;
@@ -2230,6 +2274,61 @@ pub async fn record_weevolve_signal_handler(
                 })),
             )
         }
+        Err(e) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({
+                "status": "error",
+                "error": e.to_string(),
+            })),
+        ),
+    }
+}
+
+#[derive(Debug, Deserialize, Default)]
+pub struct SyncWikiRequest {
+    pub vault_path: Option<String>,
+    pub force_full: Option<bool>,
+    pub max_notes: Option<usize>,
+}
+
+/// `POST /api/v1/memory/wiki/sync` — Deterministically ingests Obsidian `wiki/` into Hipocampo L3 (0 MB VRAM).
+pub async fn sync_obsidian_wiki_handler(
+    State(state): State<AppState>,
+    body: Option<Json<SyncWikiRequest>>,
+) -> impl IntoResponse {
+    let _guard = state.acquire_connection();
+    let req = body.map(|Json(b)| b).unwrap_or_default();
+    let vault_root = req
+        .vault_path
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(PathBuf::from)
+        .or_else(crate::routes::dashboard::resolve_obsidian_vault_path);
+
+    let Some(vault_path) = vault_root else {
+        return (
+            StatusCode::NOT_FOUND,
+            Json(json!({
+                "status": "error",
+                "error": "Cofre Obsidian não encontrado para sincronização wiki/ -> L3."
+            })),
+        );
+    };
+
+    let opts = WikiSyncOptions {
+        force_full: req.force_full.unwrap_or(false),
+        max_notes: req.max_notes.unwrap_or(500),
+    };
+
+    match sync_obsidian_wiki_to_l3(&state.memory, &vault_path, opts, None).await {
+        Ok(report) => (
+            StatusCode::OK,
+            Json(json!({
+                "status": "ok",
+                "report": report,
+            })),
+        ),
         Err(e) => (
             StatusCode::INTERNAL_SERVER_ERROR,
             Json(json!({

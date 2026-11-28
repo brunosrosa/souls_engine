@@ -2882,11 +2882,8 @@ pub async fn quick_capture_handler(
     State(state): State<AppState>,
     Json(payload): Json<QuickCaptureRequest>,
 ) -> impl IntoResponse {
-    let target_dir = std::env::var("OBSIDIAN_VAULT_PATH")
-        .ok()
-        .map(|v| v.trim().to_string())
-        .filter(|v| !v.is_empty())
-        .map(|v| PathBuf::from(v).join("raw").join("inbox"))
+    let target_dir = crate::routes::dashboard::resolve_obsidian_vault_path()
+        .map(|v| v.join("staging").join("inbox"))
         .unwrap_or_else(|| state.google_hub.data_dir.join("quick_capture"));
 
     match quick_capture_to_obsidian(&target_dir, &payload.title, &payload.body, &payload.tags) {

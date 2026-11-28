@@ -107,7 +107,12 @@ fn read_finops_config_limits() -> FinopsConfigLimits {
     let vault_path = obsidian
         .and_then(|o| o.get("vault_path"))
         .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && Path::new(s).is_dir())
         .map(|s| s.to_string())
+        .or_else(|| {
+            resolve_obsidian_vault_path().map(|p| p.to_string_lossy().to_string())
+        })
         .unwrap_or_else(|| {
             let user_profile = std::env::var("USERPROFILE").unwrap_or_else(|_| {
                 std::env::var("HOME").unwrap_or_else(|_| "C:\\Users\\Default".to_string())
@@ -121,6 +126,76 @@ fn read_finops_config_limits() -> FinopsConfigLimits {
         gpu_temp_throttle_c,
         vault_path,
     }
+}
+
+/// Resolves the active Obsidian vault root dynamically (`OBSIDIAN_VAULT_PATH`, `souls_config.toml`,
+/// standard `%USERPROFILE%\OneDrive\Documentos\Obsidian DB`, or manifest/wiki heuristic scan).
+pub fn resolve_obsidian_vault_path() -> Option<PathBuf> {
+    if let Ok(env_path) = std::env::var("OBSIDIAN_VAULT_PATH") {
+        let trimmed = env_path.trim();
+        if !trimmed.is_empty() {
+            let p = PathBuf::from(trimmed);
+            if p.is_dir() {
+                return Some(p);
+            }
+        }
+    }
+
+    let cfg_path = get_config_file_path();
+    if cfg_path.exists() {
+        if let Ok(content) = fs::read_to_string(&cfg_path) {
+            let parsed = parse_toml_to_json(&content);
+            if let Some(vp) = parsed
+                .get("obsidian")
+                .and_then(|o| o.get("vault_path"))
+                .and_then(|v| v.as_str())
+            {
+                let trimmed = vp.trim();
+                if !trimmed.is_empty() {
+                    let p = PathBuf::from(trimmed);
+                    if p.is_dir() {
+                        return Some(p);
+                    }
+                }
+            }
+        }
+    }
+
+    let user_profile = std::env::var("USERPROFILE")
+        .or_else(|_| std::env::var("HOME"))
+        .ok()
+        .filter(|s| !s.trim().is_empty())?;
+    let base = PathBuf::from(&user_profile);
+    let default_db = base.join("OneDrive").join("Documentos").join("Obsidian DB");
+    if default_db.is_dir() {
+        return Some(default_db);
+    }
+
+    // Dynamic discovery across standard document roots looking for a curated wiki/ tree
+    for doc_root in [
+        base.join("OneDrive").join("Documentos"),
+        base.join("Documentos"),
+        base.join("Documents"),
+    ] {
+        if let Ok(entries) = fs::read_dir(&doc_root) {
+            let mut dirs: Vec<PathBuf> = entries
+                .flatten()
+                .map(|e| e.path())
+                .filter(|p| p.is_dir())
+                .collect();
+            dirs.sort();
+            for cand in dirs {
+                let wiki = cand.join("wiki");
+                if wiki.join("raw_manifest.json").is_file()
+                    || (wiki.is_dir() && cand.join("staging").is_dir())
+                {
+                    return Some(cand);
+                }
+            }
+        }
+    }
+
+    None
 }
 
 fn count_obsidian_vault_notes(vault_root: &str) -> (usize, usize) {
@@ -4693,21 +4768,24 @@ pub async fn system_storage_provision_handler(
 /// Handler do endpoint POST /api/v1/system/vault/validate
 /// Valida a conformidade da estrutura do cofre Obsidian
 pub async fn system_vault_validate_handler() -> Json<serde_json::Value> {
-    let user_profile = std::env::var("USERPROFILE").unwrap_or_else(|_| {
-        std::env::var("HOME").unwrap_or_else(|_| "C:\\Users\\Default".to_string())
+    let default_vault = resolve_obsidian_vault_path().unwrap_or_else(|| {
+        let user_profile = std::env::var("USERPROFILE").unwrap_or_else(|_| {
+            std::env::var("HOME").unwrap_or_else(|_| "C:\\Users\\Default".to_string())
+        });
+        std::path::PathBuf::from(format!(
+            r"{}\OneDrive\Documentos\Obsidian DB",
+            user_profile
+        ))
     });
-    let default_vault = std::path::PathBuf::from(format!(
-        "{}\\OneDrive\\Documentos\\Obsidian DB",
-        user_profile
-    ));
 
     let checks = [
         ("raw", default_vault.join("raw").exists()),
-        ("concepts", default_vault.join("wiki\\concepts").exists() || default_vault.join("concepts").exists()),
-        ("entities", default_vault.join("wiki\\entities").exists() || default_vault.join("entities").exists()),
-        ("summaries", default_vault.join("wiki\\summaries").exists() || default_vault.join("summaries").exists()),
-        ("manifest", default_vault.join("manifest.yaml").exists() || default_vault.join("wiki\\manifest.yaml").exists()),
-        ("log", default_vault.join("log.md").exists() || default_vault.join("wiki\\log.md").exists()),
+        ("staging_inbox", default_vault.join("staging").join("inbox").exists()),
+        ("concepts", default_vault.join("wiki").join("concepts").exists() || default_vault.join("concepts").exists()),
+        ("entities", default_vault.join("wiki").join("entities").exists() || default_vault.join("entities").exists()),
+        ("summaries", default_vault.join("wiki").join("summaries").exists() || default_vault.join("summaries").exists()),
+        ("manifest", default_vault.join("manifest.yaml").exists() || default_vault.join("wiki").join("raw_manifest.json").exists()),
+        ("log", default_vault.join("log.md").exists() || default_vault.join("wiki").join("log.md").exists()),
     ];
 
     let conforming_count = checks.iter().filter(|(_, exists)| *exists).count();

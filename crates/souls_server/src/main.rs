@@ -744,7 +744,9 @@ mod tests {
         let body_bytes_full = to_bytes(resp_full.into_body(), usize::MAX).await.unwrap();
         let val_full: serde_json::Value = serde_json::from_slice(&body_bytes_full).unwrap();
         let tools_full = val_full["result"]["tools"].as_array().unwrap();
-        assert_eq!(tools_full.len(), 97, "Full mode must expose all 97 canonical tools (64 baseline + 19 google.* + 3 inbox.* + 5 multimodal ui.* + 6 evolutive harness_*)");
+        assert_eq!(tools_full.len(), 99, "Full mode must expose all 99 canonical tools (64 baseline + 19 google.* + 3 inbox.* + 5 multimodal ui.* + 6 evolutive harness_* + mem_sync_wiki + hermes_kanban_audit)");
+        assert!(tools_full.iter().any(|t| t["name"] == "mem_sync_wiki"));
+        assert!(tools_full.iter().any(|t| t["name"] == "hermes_kanban_audit"));
     }
 
     #[tokio::test]
@@ -2137,7 +2139,7 @@ model:
         let json_h: serde_json::Value = serde_json::from_slice(&bytes_h).unwrap();
         assert_eq!(json_h["status"], "healthy");
         assert_eq!(json_h["total_skills"], 18);
-        assert_eq!(json_h["total_tools"], 97);
+        assert_eq!(json_h["total_tools"], 99);
 
         // 2. GET /api/v1/switchboard/skills
         let req_skills = Request::builder()
@@ -7691,5 +7693,231 @@ telegram:
         assert_eq!(sc["privacy_safe"], true);
         assert_eq!(sc["requires_human_approval"], false);
         assert!(sc["dispatch_recipe"]["base_url"].as_str().unwrap().contains("127.0.0.1:9123"));
+    }
+
+    #[tokio::test]
+    async fn test_v0945_fase2_wiki_sync_catnap_kanban_audit_and_staging_inbox() {
+        let prev_vault_env = std::env::var("OBSIDIAN_VAULT_PATH").ok();
+        let tmp_vault = std::env::temp_dir().join(format!(
+            "souls_fase2_vault_{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(tmp_vault.join("wiki").join("entities")).unwrap();
+        std::fs::create_dir_all(tmp_vault.join("wiki").join("concepts")).unwrap();
+        std::fs::create_dir_all(tmp_vault.join("staging").join("inbox")).unwrap();
+        std::fs::write(
+            tmp_vault.join("wiki").join("entities").join("node_alpha.md"),
+            "---\ntype: entity\ntags: [fase2]\n---\n\n# Node Alpha\n\nImplementa [[concept_beta]].\n",
+        )
+        .unwrap();
+        std::fs::write(
+            tmp_vault.join("wiki").join("concepts").join("concept_beta.md"),
+            "---\ntype: concept\ntags: [fase2]\n---\n\n# Concept Beta\n\nRelacionado a [[node_alpha]].\n",
+        )
+        .unwrap();
+        std::env::set_var("OBSIDIAN_VAULT_PATH", tmp_vault.to_string_lossy().as_ref());
+
+        let state = create_test_state().await;
+        let app = build_router(state.clone());
+
+        // 1. REST POST /api/v1/memory/wiki/sync (first sync ingests 2 notes, second is idempotent)
+        let sync1: serde_json::Value = serde_json::from_slice(
+            &to_bytes(
+                app.clone()
+                    .oneshot(
+                        Request::builder()
+                            .uri("/api/v1/memory/wiki/sync")
+                            .method("POST")
+                            .header("content-type", "application/json")
+                            .body(Body::from(r#"{"force_full":false,"max_notes":50}"#))
+                            .unwrap(),
+                    )
+                    .await
+                    .unwrap()
+                    .into_body(),
+                usize::MAX,
+            )
+            .await
+            .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(sync1["status"], "ok");
+        assert_eq!(sync1["report"]["notes_ingested"], 2);
+        assert_eq!(sync1["report"]["edges_upserted"], 2);
+
+        // 2. Edit 1 note so Catnap obsidian_wiki_sync actually ingests incremental change
+        std::fs::write(
+            tmp_vault.join("wiki").join("concepts").join("concept_beta.md"),
+            "---\ntype: concept\ntags: [fase2, catnap]\n---\n\n# Concept Beta v2\n\nRelacionado a [[node_alpha]].\n",
+        )
+        .unwrap();
+
+        let catnap_sync: serde_json::Value = serde_json::from_slice(
+            &to_bytes(
+                app.clone()
+                    .oneshot(
+                        Request::builder()
+                            .uri("/mcp")
+                            .method("POST")
+                            .header("content-type", "application/json")
+                            .body(Body::from(
+                                serde_json::json!({
+                                    "jsonrpc": "2.0", "id": 1401, "method": "tools/call",
+                                    "params": {
+                                        "name": "harness_catnap_pulse",
+                                        "arguments": { "slice_kind": "obsidian_wiki_sync", "force_manual": true }
+                                    }
+                                })
+                                .to_string(),
+                            ))
+                            .unwrap(),
+                    )
+                    .await
+                    .unwrap()
+                    .into_body(),
+                usize::MAX,
+            )
+            .await
+            .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(catnap_sync["result"]["isError"], false, "catnap_sync={catnap_sync}");
+        assert_eq!(catnap_sync["result"]["structuredContent"]["status"], "completed");
+
+        // 3. MCP mem_sync_wiki must now be 100% idempotent
+        let mcp_sync: serde_json::Value = serde_json::from_slice(
+            &to_bytes(
+                app.clone()
+                    .oneshot(
+                        Request::builder()
+                            .uri("/mcp")
+                            .method("POST")
+                            .header("content-type", "application/json")
+                            .body(Body::from(
+                                serde_json::json!({
+                                    "jsonrpc": "2.0", "id": 1402, "method": "tools/call",
+                                    "params": { "name": "mem_sync_wiki", "arguments": {} }
+                                })
+                                .to_string(),
+                            ))
+                            .unwrap(),
+                    )
+                    .await
+                    .unwrap()
+                    .into_body(),
+                usize::MAX,
+            )
+            .await
+            .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(mcp_sync["result"]["isError"], false);
+        assert_eq!(mcp_sync["result"]["structuredContent"]["notes_ingested"], 0);
+        assert_eq!(mcp_sync["result"]["structuredContent"]["notes_unchanged"], 2);
+
+        // 4. POST /api/v1/google/quick-capture writes strictly to staging/inbox (never raw/inbox)
+        let qc_resp: serde_json::Value = serde_json::from_slice(
+            &to_bytes(
+                app.clone()
+                    .oneshot(
+                        Request::builder()
+                            .uri("/api/v1/google/quick-capture")
+                            .method("POST")
+                            .header("content-type", "application/json")
+                            .body(Body::from(
+                                r#"{"title":"Fase2 Test Capture","body":"Nota segura","tags":["test"]}"#,
+                            ))
+                            .unwrap(),
+                    )
+                    .await
+                    .unwrap()
+                    .into_body(),
+                usize::MAX,
+            )
+            .await
+            .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(qc_resp["status"], "success");
+        let qc_path = std::path::PathBuf::from(qc_resp["note_path"].as_str().unwrap());
+        assert!(qc_path.starts_with(tmp_vault.join("staging").join("inbox")));
+        assert!(!tmp_vault.join("raw").join("inbox").exists());
+
+        // 5. MCP hermes_kanban_audit with isolated hermes_root
+        let tmp_hermes = tmp_vault.join("hermes_ro");
+        std::fs::create_dir_all(&tmp_hermes).unwrap();
+        let k_opts = sqlx::sqlite::SqliteConnectOptions::new()
+            .filename(tmp_hermes.join("kanban.db"))
+            .create_if_missing(true);
+        let k_pool = sqlx::sqlite::SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect_with(k_opts)
+            .await
+            .unwrap();
+        sqlx::query("CREATE TABLE tasks (id TEXT PRIMARY KEY, status TEXT NOT NULL, block_kind TEXT)")
+            .execute(&k_pool)
+            .await
+            .unwrap();
+        sqlx::query("CREATE TABLE task_runs (id INTEGER PRIMARY KEY, task_id TEXT NOT NULL, status TEXT NOT NULL)")
+            .execute(&k_pool)
+            .await
+            .unwrap();
+        sqlx::query("CREATE TABLE task_events (id INTEGER PRIMARY KEY, task_id TEXT NOT NULL, kind TEXT NOT NULL)")
+            .execute(&k_pool)
+            .await
+            .unwrap();
+        sqlx::query("CREATE TABLE kanban_notify_subs (task_id TEXT NOT NULL, platform TEXT NOT NULL, chat_id TEXT NOT NULL)")
+            .execute(&k_pool)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO tasks (id, status, block_kind) VALUES ('a1', 'archived', 'capability')")
+            .execute(&k_pool)
+            .await
+            .unwrap();
+        k_pool.close().await;
+
+        let kb_mcp: serde_json::Value = serde_json::from_slice(
+            &to_bytes(
+                app.oneshot(
+                    Request::builder()
+                        .uri("/mcp")
+                        .method("POST")
+                        .header("content-type", "application/json")
+                        .body(Body::from(
+                            serde_json::json!({
+                                "jsonrpc": "2.0", "id": 1403, "method": "tools/call",
+                                "params": {
+                                    "name": "hermes_kanban_audit",
+                                    "arguments": { "hermes_root": tmp_hermes.to_string_lossy() }
+                                }
+                            })
+                            .to_string(),
+                        ))
+                        .unwrap(),
+                )
+                .await
+                .unwrap()
+                .into_body(),
+                usize::MAX,
+            )
+            .await
+            .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(kb_mcp["result"]["isError"], false);
+        assert_eq!(
+            kb_mcp["result"]["structuredContent"]["archived_with_residual_block_kind"],
+            1
+        );
+        assert_eq!(kb_mcp["result"]["structuredContent"]["stale_echo_risk"], true);
+
+        match prev_vault_env {
+            Some(v) => std::env::set_var("OBSIDIAN_VAULT_PATH", v),
+            None => std::env::remove_var("OBSIDIAN_VAULT_PATH"),
+        }
+        let _ = std::fs::remove_dir_all(&tmp_vault);
     }
 }

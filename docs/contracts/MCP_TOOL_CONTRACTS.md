@@ -1455,5 +1455,11 @@ Em `crates/souls_server/src/mcp/switchboard.rs` (`CANONICAL_SKILLS`), a 16ª ski
 - **`mem_create_entities` (FEEDBACK-005):** Exige `name` explícito (remove fallback `"entity"`), bloqueia `entity`, `Benchmark_*`, `Test*` e `test_node_*` em produção (salvo `allow_test_namespace: true` com prefixo `test.`), e quando `cleanup_residue: true` grava backup JSON (LF puro) em `.souls_data/backups/` antes de remover resíduos e retorna `backup_path`.
 - **`POST /v1/chat/completions`:** Suporta `tools`, `tool_choice`, `parallel_tool_calls`, `tool_calls`, `role: "tool"`, `content: string | null | [...]` e `model: "auto"` via `ManagedLlamaServer` (`--jinja`, idle auto-unload 5 min).
 
+### 10.6 Contratos da Release `0.9.4+5` (Fase 2 — Quitação Pré-`v0.9.5`)
+- **`mem_sync_wiki` (Namespace `memory`, `POST /api/v1/memory/wiki/sync`):** Sincronização incremental determinística (`0 MB VRAM`) exclusivamente de `<vault>/wiki/{entities,concepts,summaries,queries}/*.md` para `ladybug_nodes`, `ladybug_edges` e `epistemic_memories` + FTS5 (`EVOLVING`, preservando `STABLE`), com idempotência por SHA-256 e preempção `< 1 ms`. Aceita `{ "vault_path"?, "force_full"?, "max_notes"? }`.
+- **`harness_catnap_pulse` (`slice_kind: "obsidian_wiki_sync"`):** Novo micro-slice leve (`0 MB VRAM`, `CATNAP_LIGHT_SLICE_MAX_TEMP_C = 68.0°C`) integrado ao round-robin Catnap (`max_notes = 25` em modo `auto`, `500` em `force_manual`).
+- **`hermes_kanban_audit` (Namespace `ops`, `GET /api/v1/hermes/kanban/audit`, embutido em `GET /api/v1/hermes/customs`):** Inspeção estritamente somente-leitura (`read_only=true`, `create_if_missing=false`) de `<hermes_root>/kanban.db`, expondo contagens reais por `tasks.status`, `active_runs`, `archived_with_residual_block_kind`, `notify_subs_on_archived`, `stale_events_on_archived` e `stale_echo_risk`.
+- **`google_accounts(action="doctor", refresh?)` (`GET /api/v1/google/doctor`):** Inclui a sonda paralela `agy mcp list` (eliminando falso negativo de NotebookLM MCP no Antigravity), redige PII de e-mails nos avisos/notas e documenta `staging/inbox/` para Quick Capture (`BUG-002`).
+
 
 

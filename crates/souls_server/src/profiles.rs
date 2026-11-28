@@ -2952,4 +2952,201 @@ fallback_providers:
 
         let _ = fs::remove_dir_all(&dir);
     }
+
+    #[tokio::test]
+    async fn test_feedback017_read_only_kanban_db_audit() {
+        let dir = std::env::temp_dir().join(format!(
+            "souls_kanban_ro_test_{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        let db_path = dir.join("kanban.db");
+
+        let opts = sqlx::sqlite::SqliteConnectOptions::new()
+            .filename(&db_path)
+            .create_if_missing(true);
+        let pool = sqlx::sqlite::SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect_with(opts)
+            .await
+            .unwrap();
+
+        sqlx::query("CREATE TABLE tasks (id TEXT PRIMARY KEY, status TEXT NOT NULL, block_kind TEXT)")
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("CREATE TABLE task_runs (id INTEGER PRIMARY KEY, task_id TEXT NOT NULL, status TEXT NOT NULL)")
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("CREATE TABLE task_events (id INTEGER PRIMARY KEY, task_id TEXT NOT NULL, kind TEXT NOT NULL)")
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("CREATE TABLE kanban_notify_subs (task_id TEXT NOT NULL, platform TEXT NOT NULL, chat_id TEXT NOT NULL)")
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        sqlx::query("INSERT INTO tasks (id, status, block_kind) VALUES ('t1', 'archived', 'capability'), ('t2', 'archived', NULL), ('t3', 'blocked', 'needs_input'), ('t4', 'done', NULL)")
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO task_runs (task_id, status) VALUES ('t1', 'crashed'), ('t3', 'blocked')")
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO task_events (task_id, kind) VALUES ('t1', 'blocked'), ('t1', 'archived'), ('t4', 'done')")
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO kanban_notify_subs (task_id, platform, chat_id) VALUES ('t1', 'telegram', 'c1'), ('t3', 'telegram', 'c1')")
+            .execute(&pool)
+            .await
+            .unwrap();
+        pool.close().await;
+
+        fs::write(dir.join("dispatch_held.json"), "{}").unwrap();
+        let before_meta = fs::metadata(&db_path).unwrap().modified().unwrap();
+
+        let report = audit_hermes_kanban_db(&dir).await;
+        assert!(report.exists);
+        assert!(report.readable);
+        assert_eq!(report.counts_by_status.get("archived"), Some(&2));
+        assert_eq!(report.counts_by_status.get("blocked"), Some(&1));
+        assert_eq!(report.counts_by_status.get("done"), Some(&1));
+        assert_eq!(report.running_tasks, 0);
+        assert_eq!(report.active_runs, 0);
+        assert_eq!(report.archived_with_residual_block_kind, 1);
+        assert_eq!(report.notify_subs_total, 2);
+        assert_eq!(report.notify_subs_on_archived, 1);
+        assert_eq!(report.stale_events_on_archived, 2);
+        assert!(report.dispatch_held_present);
+        assert!(report.stale_echo_risk);
+
+        let after_meta = fs::metadata(&db_path).unwrap().modified().unwrap();
+        assert_eq!(before_meta, after_meta);
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+}
+
+/// Read-only audit summary of Hermes Desktop `kanban.db` (`FEEDBACK-017`).
+/// Uses `tasks.status` as the canonical source of truth to prevent stale notification echoes.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct KanbanAuditReport {
+    pub db_path: String,
+    pub exists: bool,
+    pub readable: bool,
+    pub counts_by_status: std::collections::BTreeMap<String, i64>,
+    pub running_tasks: i64,
+    pub active_runs: i64,
+    pub archived_with_residual_block_kind: i64,
+    pub notify_subs_total: i64,
+    pub notify_subs_on_archived: i64,
+    pub stale_events_on_archived: i64,
+    pub dispatch_held_present: bool,
+    pub stale_echo_risk: bool,
+    pub truth_guidance_pt: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+/// Strictly opens `<hermes_root>/kanban.db` in read-only mode (`create_if_missing(false)`,
+/// `read_only(true)`) and extracts factual counts without ever mutating Hermes Desktop state.
+pub async fn audit_hermes_kanban_db(hermes_root: &Path) -> KanbanAuditReport {
+    use sqlx::Row;
+
+    let db_path = hermes_root.join("kanban.db");
+    let mut report = KanbanAuditReport {
+        db_path: db_path.display().to_string(),
+        exists: db_path.is_file(),
+        readable: false,
+        dispatch_held_present: hermes_root.join("dispatch_held.json").exists(),
+        truth_guidance_pt: "Fonte única de verdade: `tasks.status` no `kanban.db`. Notificações de gateway sobre cards com status `archived` são ecos históricos."
+            .to_string(),
+        ..Default::default()
+    };
+
+    if !report.exists {
+        report.error = Some("Arquivo kanban.db não encontrado.".to_string());
+        return report;
+    }
+
+    let opts = sqlx::sqlite::SqliteConnectOptions::new()
+        .filename(&db_path)
+        .read_only(true)
+        .create_if_missing(false);
+    let pool = match sqlx::sqlite::SqlitePoolOptions::new()
+        .max_connections(1)
+        .connect_with(opts)
+        .await
+    {
+        Ok(p) => p,
+        Err(e) => {
+            report.error = Some(format!("Falha ao abrir kanban.db em modo somente-leitura: {e}"));
+            return report;
+        }
+    };
+
+    report.readable = true;
+
+    if let Ok(rows) = sqlx::query("SELECT status, COUNT(*) FROM tasks GROUP BY status ORDER BY status")
+        .fetch_all(&pool)
+        .await
+    {
+        for row in rows {
+            let st: String = row.get(0);
+            let cnt: i64 = row.get(1);
+            if st.eq_ignore_ascii_case("running") || st.eq_ignore_ascii_case("in_progress") {
+                report.running_tasks += cnt;
+            }
+            report.counts_by_status.insert(st, cnt);
+        }
+    }
+
+    report.active_runs = sqlx::query_scalar::<_, i64>(
+        "SELECT COUNT(*) FROM task_runs WHERE status = 'running'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap_or(0);
+
+    report.archived_with_residual_block_kind = sqlx::query_scalar::<_, i64>(
+        "SELECT COUNT(*) FROM tasks WHERE status = 'archived' AND block_kind IS NOT NULL AND block_kind != ''",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap_or(0);
+
+    report.notify_subs_total = sqlx::query_scalar::<_, i64>(
+        "SELECT COUNT(*) FROM kanban_notify_subs",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap_or(0);
+
+    report.notify_subs_on_archived = sqlx::query_scalar::<_, i64>(
+        "SELECT COUNT(*) FROM kanban_notify_subs s JOIN tasks t ON s.task_id = t.id WHERE t.status = 'archived'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap_or(0);
+
+    report.stale_events_on_archived = sqlx::query_scalar::<_, i64>(
+        "SELECT COUNT(*) FROM task_events e JOIN tasks t ON e.task_id = t.id WHERE t.status = 'archived'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap_or(0);
+
+    report.stale_echo_risk = report.archived_with_residual_block_kind > 0
+        || report.notify_subs_on_archived > 0
+        || report.stale_events_on_archived > 0;
+
+    pool.close().await;
+    report
 }
