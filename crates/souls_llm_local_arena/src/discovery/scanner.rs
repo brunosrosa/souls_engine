@@ -92,6 +92,7 @@ fn scan_dir_recursive(dir: &Path, acc: &mut Vec<ModelDescriptor>) {
                     continue;
                 }
                 let mut desc = ModelDescriptor::from_file(&path);
+                crate::discovery::metadata::enrich_with_gguf_metadata(&mut desc);
 
                 // If model_manifest.json exists in the same directory, read authoritative metadata
                 let parent = path.parent().unwrap_or(Path::new(""));
