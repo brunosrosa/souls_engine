@@ -1169,10 +1169,16 @@ mod tests {
             let path_str = path.to_string_lossy();
             assert!(path.exists(), "Resolved binary must exist on disk");
             // If running on host with hermes tools, ensure it resolved build 11370 or higher
-            if path_str.contains("llamacpp-cuda-") {
+            if let Some(after) = path_str.split("llamacpp-cuda-").nth(1) {
+                let build_num: u64 = after
+                    .split('-')
+                    .next()
+                    .and_then(|s| s.parse().ok())
+                    .unwrap_or(0);
                 assert!(
-                    path_str.contains("11370"),
-                    "Expected resolver to pick highest build 11370, but got: {}",
+                    build_num >= 11370,
+                    "Expected resolver to pick build >= 11370, but got {} ({})",
+                    build_num,
                     path_str
                 );
             }

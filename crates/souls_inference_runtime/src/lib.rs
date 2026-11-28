@@ -20,6 +20,7 @@ pub mod nvml;
 pub mod onnx;
 pub mod padder;
 pub mod vision_ephemeral;
+pub mod warm_server;
 
 // Re-export canonical types and functions
 pub use cohomology::{
@@ -67,6 +68,10 @@ pub use vision_ephemeral::{
     EphemeralVisionOutcome, EphemeralVisionRequest, EphemeralVisionRunner,
     EPHEMERAL_VLM_MAX_TEMP_C, EPHEMERAL_VLM_MAX_VRAM_USED_MB,
 };
+pub use warm_server::{
+    compute_warm_server_plan, probe_local_llama_server_health, ManagedLlamaServer,
+    WarmServerConfig, WarmServerLaunchPlan, WarmServerStatus,
+};
 pub use souls_protocol::{
     DynamicReasoningRecommendation, ProviderReasoningPayloads, ReasoningEffortLevel,
 };
@@ -81,17 +86,24 @@ pub struct InferenceRuntime {
     prober: LlamaLogitProber,
     tier1: Tier1GenerativeEngine,
     gguf_pool: Arc<BoundedGgufPool>,
+    warm_server: Arc<ManagedLlamaServer>,
 }
 
 impl InferenceRuntime {
     /// Creates a unified inference runtime with default configuration.
     pub fn new() -> Self {
+        let watchdog = Arc::new(Mutex::new(HardwareWatchdog::new()));
+        let warm_server = Arc::new(ManagedLlamaServer::new(
+            Arc::clone(&watchdog),
+            WarmServerConfig::default(),
+        ));
         Self {
-            watchdog: Arc::new(Mutex::new(HardwareWatchdog::new())),
+            watchdog,
             classifier: OrtClassifierEngine::global(),
             prober: LlamaLogitProber::new(),
             tier1: Tier1GenerativeEngine::new(),
             gguf_pool: Arc::new(BoundedGgufPool::new()),
+            warm_server,
         }
     }
 
@@ -103,6 +115,11 @@ impl InferenceRuntime {
     /// Obtains a clone of the bounded GGUF handle pool.
     pub fn gguf_pool(&self) -> Arc<BoundedGgufPool> {
         Arc::clone(&self.gguf_pool)
+    }
+
+    /// Obtains a handle to the managed warm `llama-server --jinja` lifecycle controller.
+    pub fn warm_server(&self) -> Arc<ManagedLlamaServer> {
+        Arc::clone(&self.warm_server)
     }
 
     /// Tier 0 Classification (CPU Host AVX2, 0 MB VRAM).

@@ -1,0 +1,580 @@
+//! Managed Warm `llama-server` lifecycle (`--jinja`, NVML/WDDM governance, idle auto-unload).
+//!
+//! Ensures at most ONE `llama-server` child process holds RTX 2060m VRAM at a time,
+//! automatically falls back to CPU AVX2 (`-ngl 0`) under thermal or VRAM pressure,
+//! prevents Windows 4 KB pipe deadlocks (`Stdio::null()` + bounded stderr drain thread),
+//! and reaps idle processes after `idle_timeout_secs` (default: 300s).
+
+#![forbid(unsafe_code)]
+
+use std::collections::VecDeque;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{SocketAddr, TcpStream};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use serde::{Deserialize, Serialize};
+use tracing::{info, warn};
+
+use crate::error::InferenceError;
+use crate::inference::resolve_llama_server_binary;
+use crate::nvml::{HardwareSnapshot, HardwareWatchdog, OperationalZone};
+
+const DEFAULT_WARM_PORT: u16 = 8080;
+const DEFAULT_IDLE_TIMEOUT_SECS: u64 = 300;
+const DEFAULT_PARALLEL_SLOTS: u32 = 2;
+const DEFAULT_STARTUP_TIMEOUT_SECS: u64 = 45;
+const MAX_LOCAL_GPU_CTX: u32 = 16_384;
+const MAX_CPU_FALLBACK_CTX: u32 = 8_192;
+const KV_AND_RUNTIME_OVERHEAD_MB: u32 = 450;
+const STDERR_RING_CAP: usize = 32;
+
+/// Configuration for `ManagedLlamaServer`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct WarmServerConfig {
+    pub host: String,
+    pub port: u16,
+    pub idle_timeout_secs: u64,
+    pub parallel_slots: u32,
+    pub startup_timeout_secs: u64,
+}
+
+impl Default for WarmServerConfig {
+    fn default() -> Self {
+        let port = std::env::var("SOULS_LLAMA_SERVER_PORT")
+            .or_else(|_| std::env::var("LLAMA_ARG_PORT"))
+            .ok()
+            .and_then(|v| v.trim().parse::<u16>().ok())
+            .filter(|&p| p > 0)
+            .unwrap_or(DEFAULT_WARM_PORT);
+
+        let idle_timeout_secs = std::env::var("SOULS_WARM_IDLE_TIMEOUT_SECS")
+            .ok()
+            .and_then(|v| v.trim().parse::<u64>().ok())
+            .filter(|&s| s >= 10)
+            .unwrap_or(DEFAULT_IDLE_TIMEOUT_SECS);
+
+        Self {
+            host: "127.0.0.1".to_string(),
+            port,
+            idle_timeout_secs,
+            parallel_slots: DEFAULT_PARALLEL_SLOTS,
+            startup_timeout_secs: DEFAULT_STARTUP_TIMEOUT_SECS,
+        }
+    }
+}
+
+impl WarmServerConfig {
+    /// Returns the base HTTP endpoint URL (`http://127.0.0.1:<port>`).
+    #[must_use]
+    pub fn endpoint(&self) -> String {
+        format!("http://{}:{}", self.host, self.port)
+    }
+}
+
+/// Live status snapshot of the managed warm `llama-server`.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct WarmServerStatus {
+    pub running: bool,
+    pub endpoint: String,
+    pub active_model_path: Option<String>,
+    pub active_model_slug: Option<String>,
+    pub gpu_layers: u32,
+    pub context_size: u32,
+    pub cpu_fallback_active: bool,
+    pub idle_secs: u64,
+}
+
+/// Pure launch plan computed from GGUF footprint and real-time NVML hardware snapshot.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct WarmServerLaunchPlan {
+    pub model_path: PathBuf,
+    pub host: String,
+    pub port: u16,
+    pub context_size: u32,
+    pub parallel_slots: u32,
+    pub gpu_layers: u32,
+    pub cpu_fallback_active: bool,
+    pub estimated_vram_mb: u32,
+    pub args: Vec<String>,
+}
+
+/// Computes a hardware-aware launch plan (`--jinja`, WDDM ceiling, thermal/VRAM CPU fallback).
+#[must_use]
+pub fn compute_warm_server_plan(
+    model_path: &Path,
+    snap: &HardwareSnapshot,
+    requested_ctx: Option<u32>,
+    port: u16,
+    parallel_slots: u32,
+) -> WarmServerLaunchPlan {
+    let gguf_mb = std::fs::metadata(model_path)
+        .map(|m| (m.len() / (1024 * 1024)) as u32)
+        .unwrap_or(0);
+    let estimated_vram_mb = gguf_mb.saturating_add(KV_AND_RUNTIME_OVERHEAD_MB);
+
+    let cpu_fallback_active = snap.operational_zone != OperationalZone::Nominal
+        || snap.gpu_temp_c >= 75.0
+        || snap.vram_free_mb < estimated_vram_mb;
+
+    let (gpu_layers, context_size) = if cpu_fallback_active {
+        (0, requested_ctx.unwrap_or(MAX_CPU_FALLBACK_CTX).clamp(512, MAX_CPU_FALLBACK_CTX))
+    } else {
+        (99, requested_ctx.unwrap_or(MAX_LOCAL_GPU_CTX).clamp(512, MAX_LOCAL_GPU_CTX))
+    };
+
+    let slots = parallel_slots.max(1);
+    let host = "127.0.0.1".to_string();
+    let args = vec![
+        "--model".to_string(),
+        model_path.to_string_lossy().to_string(),
+        "--host".to_string(),
+        host.clone(),
+        "--port".to_string(),
+        port.to_string(),
+        "--jinja".to_string(),
+        "--ctx-size".to_string(),
+        context_size.to_string(),
+        "--parallel".to_string(),
+        slots.to_string(),
+        "--n-gpu-layers".to_string(),
+        gpu_layers.to_string(),
+        "--flash-attn".to_string(),
+        "auto".to_string(),
+    ];
+
+    WarmServerLaunchPlan {
+        model_path: model_path.to_path_buf(),
+        host,
+        port,
+        context_size,
+        parallel_slots: slots,
+        gpu_layers,
+        cpu_fallback_active,
+        estimated_vram_mb,
+        args,
+    }
+}
+
+/// Performs a fast synchronous TCP/HTTP `/health` probe on `host:port`.
+#[must_use]
+pub fn probe_local_llama_server_health(host: &str, port: u16) -> bool {
+    let addr_str = format!("{host}:{port}");
+    let Ok(addr) = addr_str.parse::<SocketAddr>() else {
+        return false;
+    };
+    let Ok(mut stream) = TcpStream::connect_timeout(&addr, Duration::from_millis(250)) else {
+        return false;
+    };
+    let _ = stream.set_read_timeout(Some(Duration::from_millis(350)));
+    let _ = stream.set_write_timeout(Some(Duration::from_millis(250)));
+
+    let req = format!("GET /health HTTP/1.1\r\nHost: {host}:{port}\r\nConnection: close\r\n\r\n");
+    if stream.write_all(req.as_bytes()).is_err() {
+        return false;
+    }
+    let mut buf = [0u8; 256];
+    match stream.read(&mut buf) {
+        Ok(n) if n > 0 => {
+            let head = String::from_utf8_lossy(&buf[..n]);
+            head.starts_with("HTTP/1.1 200") || head.starts_with("HTTP/1.0 200")
+        }
+        _ => false,
+    }
+}
+
+struct WarmServerInner {
+    child: Option<Child>,
+    active_model_path: Option<PathBuf>,
+    active_model_slug: Option<String>,
+    gpu_layers: u32,
+    context_size: u32,
+    cpu_fallback_active: bool,
+    last_used: Instant,
+    stderr_tail: Arc<Mutex<VecDeque<String>>>,
+}
+
+impl WarmServerInner {
+    fn new() -> Self {
+        Self {
+            child: None,
+            active_model_path: None,
+            active_model_slug: None,
+            gpu_layers: 0,
+            context_size: 0,
+            cpu_fallback_active: false,
+            last_used: Instant::now(),
+            stderr_tail: Arc::new(Mutex::new(VecDeque::with_capacity(STDERR_RING_CAP))),
+        }
+    }
+
+    fn kill_and_reap(&mut self, reason: &str) -> bool {
+        let Some(mut child) = self.child.take() else {
+            self.active_model_path = None;
+            self.active_model_slug = None;
+            return false;
+        };
+        let pid = child.id();
+        let _ = child.kill();
+        let _ = child.wait();
+        self.active_model_path = None;
+        self.active_model_slug = None;
+        self.gpu_layers = 0;
+        self.context_size = 0;
+        self.cpu_fallback_active = false;
+        info!("Evicted managed llama-server (pid={pid}, reason={reason}).");
+        true
+    }
+
+    fn collect_stderr_tail(&self) -> String {
+        self.stderr_tail
+            .lock()
+            .map(|q| q.iter().cloned().collect::<Vec<_>>().join(" | "))
+            .unwrap_or_default()
+    }
+}
+
+impl Drop for WarmServerInner {
+    fn drop(&mut self) {
+        let _ = self.kill_and_reap("runtime_drop");
+    }
+}
+
+/// Thread-safe manager for a single on-demand warm `llama-server --jinja` process.
+pub struct ManagedLlamaServer {
+    inner: Arc<tokio::sync::Mutex<WarmServerInner>>,
+    watchdog: Arc<Mutex<HardwareWatchdog>>,
+    config: WarmServerConfig,
+}
+
+impl ManagedLlamaServer {
+    /// Creates a new `ManagedLlamaServer` sharing the runtime's NVML `HardwareWatchdog`.
+    #[must_use]
+    pub fn new(watchdog: Arc<Mutex<HardwareWatchdog>>, config: WarmServerConfig) -> Self {
+        Self {
+            inner: Arc::new(tokio::sync::Mutex::new(WarmServerInner::new())),
+            watchdog,
+            config,
+        }
+    }
+
+    /// Returns configured HTTP endpoint (`http://127.0.0.1:<port>`).
+    #[must_use]
+    pub fn endpoint(&self) -> String {
+        self.config.endpoint()
+    }
+
+    /// Ensures a warm `llama-server --jinja` serving `model_path` is ready on `self.endpoint()`.
+    ///
+    /// - Reuses an already-running healthy upstream `llama-server` when appropriate.
+    /// - Evicts any managed child running a different model before launching the new one.
+    /// - Automatically falls back to `-ngl 0` (CPU AVX2) under NVML thermal or VRAM pressure.
+    pub async fn ensure_model_ready(
+        &self,
+        model_path: &Path,
+        model_slug: &str,
+        requested_ctx: Option<u32>,
+    ) -> Result<WarmServerStatus, InferenceError> {
+        let canonical_target = std::fs::canonicalize(model_path).unwrap_or_else(|_| model_path.to_path_buf());
+        let host = self.config.host.clone();
+        let port = self.config.port;
+
+        let mut guard = self.inner.lock().await;
+
+        // 1. Check if our own managed child is alive and serving the exact same model
+        if let Some(child) = guard.child.as_mut() {
+            match child.try_wait() {
+                Ok(None) => {
+                    let same_model = guard
+                        .active_model_path
+                        .as_ref()
+                        .is_some_and(|p| p == &canonical_target);
+                    if same_model {
+                        let h = host.clone();
+                        let healthy = tokio::task::spawn_blocking(move || probe_local_llama_server_health(&h, port))
+                            .await
+                            .unwrap_or(false);
+                        if healthy {
+                            guard.last_used = Instant::now();
+                            return Ok(self.snapshot_from_guard(&guard, true));
+                        }
+                    }
+                    // Different model or unhealthy child -> evict strictly before starting new one
+                    guard.kill_and_reap("model_switch_or_unhealthy");
+                }
+                Ok(Some(_)) | Err(_) => {
+                    guard.kill_and_reap("child_exited");
+                }
+            }
+        } else {
+            // No managed child: check if user/external llama-server is already healthy on port
+            let h = host.clone();
+            let external_healthy = tokio::task::spawn_blocking(move || probe_local_llama_server_health(&h, port))
+                .await
+                .unwrap_or(false);
+            if external_healthy {
+                guard.last_used = Instant::now();
+                return Ok(WarmServerStatus {
+                    running: true,
+                    endpoint: self.config.endpoint(),
+                    active_model_path: Some(canonical_target.to_string_lossy().to_string()),
+                    active_model_slug: Some(model_slug.to_string()),
+                    gpu_layers: 99,
+                    context_size: requested_ctx.unwrap_or(MAX_LOCAL_GPU_CTX),
+                    cpu_fallback_active: false,
+                    idle_secs: 0,
+                });
+            }
+        }
+
+        // 2. Locate llama-server.exe
+        let server_bin = resolve_llama_server_binary().ok_or_else(|| {
+            InferenceError::LlamaCppError("llama-server binary not found on host".to_string())
+        })?;
+
+        // 3. Capture NVML snapshot and compute WDDM-safe plan
+        let snap = {
+            let wd = self.watchdog.lock().map_err(|_| {
+                InferenceError::OnnxError("Watchdog lock poisoned".to_string())
+            })?;
+            wd.snapshot()
+        };
+        let plan = compute_warm_server_plan(
+            &canonical_target,
+            &snap,
+            requested_ctx,
+            port,
+            self.config.parallel_slots,
+        );
+
+        if plan.cpu_fallback_active {
+            warn!(
+                "Warm llama-server switching '{}' to CPU AVX2 (-ngl 0) due to NVML/WDDM guard (zone={:?}, temp={:.1}°C, free_vram={}MB, needed={}MB).",
+                model_slug, snap.operational_zone, snap.gpu_temp_c, snap.vram_free_mb, plan.estimated_vram_mb
+            );
+        }
+
+        // 4. Spawn bounded child process (Stdio::null() stdin/stdout + drained stderr ring buffer)
+        let mut cmd = Command::new(&server_bin);
+        cmd.args(&plan.args)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped());
+
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+            cmd.creation_flags(CREATE_NO_WINDOW);
+        }
+
+        let mut child = cmd.spawn().map_err(|e| {
+            InferenceError::LlamaCppError(format!(
+                "Failed to spawn llama-server ({}): {e}",
+                server_bin.display()
+            ))
+        })?;
+
+        let stderr_tail = Arc::new(Mutex::new(VecDeque::with_capacity(STDERR_RING_CAP)));
+        if let Some(stderr) = child.stderr.take() {
+            let ring = Arc::clone(&stderr_tail);
+            std::thread::spawn(move || {
+                let reader = BufReader::new(stderr);
+                for line in reader.lines().map_while(Result::ok) {
+                    if let Ok(mut q) = ring.lock() {
+                        if q.len() >= STDERR_RING_CAP {
+                            q.pop_front();
+                        }
+                        q.push_back(line);
+                    }
+                }
+            });
+        }
+
+        guard.child = Some(child);
+        guard.active_model_path = Some(canonical_target);
+        guard.active_model_slug = Some(model_slug.to_string());
+        guard.gpu_layers = plan.gpu_layers;
+        guard.context_size = plan.context_size;
+        guard.cpu_fallback_active = plan.cpu_fallback_active;
+        guard.stderr_tail = stderr_tail;
+        guard.last_used = Instant::now();
+
+        // 5. Readiness loop checking child.try_wait() + HTTP /health
+        let deadline = Instant::now() + Duration::from_secs(self.config.startup_timeout_secs);
+        loop {
+            if let Some(child_ref) = guard.child.as_mut() {
+                match child_ref.try_wait() {
+                    Ok(Some(status)) => {
+                        let diag = guard.collect_stderr_tail();
+                        guard.kill_and_reap("early_exit");
+                        return Err(InferenceError::LlamaCppError(format!(
+                            "llama-server exited early ({status}): {diag}"
+                        )));
+                    }
+                    Err(e) => {
+                        guard.kill_and_reap("try_wait_error");
+                        return Err(InferenceError::LlamaCppError(format!(
+                            "llama-server wait error: {e}"
+                        )));
+                    }
+                    Ok(None) => {}
+                }
+            }
+
+            let h = host.clone();
+            let ready = tokio::task::spawn_blocking(move || probe_local_llama_server_health(&h, port))
+                .await
+                .unwrap_or(false);
+            if ready {
+                guard.last_used = Instant::now();
+                info!(
+                    "Warm llama-server ready on {} (model='{}', ngl={}, ctx={}).",
+                    self.config.endpoint(),
+                    model_slug,
+                    plan.gpu_layers,
+                    plan.context_size
+                );
+                return Ok(self.snapshot_from_guard(&guard, true));
+            }
+
+            if Instant::now() >= deadline {
+                let diag = guard.collect_stderr_tail();
+                guard.kill_and_reap("startup_timeout");
+                return Err(InferenceError::LlamaCppError(format!(
+                    "llama-server startup timed out after {}s: {diag}",
+                    self.config.startup_timeout_secs
+                )));
+            }
+
+            tokio::time::sleep(Duration::from_millis(250)).await;
+        }
+    }
+
+    /// Evicts any running managed `llama-server` process immediately.
+    pub async fn evict(&self, reason: &str) -> bool {
+        let mut guard = self.inner.lock().await;
+        guard.kill_and_reap(reason)
+    }
+
+    /// Evicts the managed `llama-server` if it has been idle longer than `idle_timeout_secs`.
+    pub async fn reap_if_idle(&self) -> bool {
+        let mut guard = self.inner.lock().await;
+        if guard.child.is_some()
+            && guard.last_used.elapsed() >= Duration::from_secs(self.config.idle_timeout_secs)
+        {
+            return guard.kill_and_reap("idle_timeout");
+        }
+        false
+    }
+
+    /// Returns the current status of the managed warm server.
+    pub async fn status(&self) -> WarmServerStatus {
+        let mut guard = self.inner.lock().await;
+        let running = match guard.child.as_mut() {
+            Some(c) => match c.try_wait() {
+                Ok(None) => true,
+                _ => {
+                    guard.kill_and_reap("reaped_on_status");
+                    false
+                }
+            },
+            None => false,
+        };
+        self.snapshot_from_guard(&guard, running)
+    }
+
+    fn snapshot_from_guard(&self, guard: &WarmServerInner, running: bool) -> WarmServerStatus {
+        WarmServerStatus {
+            running,
+            endpoint: self.config.endpoint(),
+            active_model_path: guard
+                .active_model_path
+                .as_ref()
+                .map(|p| p.to_string_lossy().to_string()),
+            active_model_slug: guard.active_model_slug.clone(),
+            gpu_layers: guard.gpu_layers,
+            context_size: guard.context_size,
+            cpu_fallback_active: guard.cpu_fallback_active,
+            idle_secs: if running {
+                guard.last_used.elapsed().as_secs()
+            } else {
+                0
+            },
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::nvml::simulated_rtx2060m_snapshot;
+
+    #[test]
+    fn test_compute_warm_server_plan_nominal_uses_gpu_and_jinja() {
+        let mut snap = simulated_rtx2060m_snapshot();
+        snap.gpu_temp_c = 48.0;
+        snap.vram_free_mb = 4_600;
+        snap.operational_zone = OperationalZone::Nominal;
+        let plan = compute_warm_server_plan(
+            Path::new("Z:/models/qwen3.5-4b.gguf"),
+            &snap,
+            None,
+            8080,
+            2,
+        );
+        assert!(!plan.cpu_fallback_active);
+        assert_eq!(plan.gpu_layers, 99);
+        assert_eq!(plan.context_size, MAX_LOCAL_GPU_CTX);
+        assert!(plan.args.contains(&"--jinja".to_string()));
+        assert!(plan.args.contains(&"--n-gpu-layers".to_string()));
+        assert!(plan.args.contains(&"99".to_string()));
+    }
+
+    #[test]
+    fn test_compute_warm_server_plan_pressure_falls_back_to_cpu_avx2() {
+        // Thermal Preventive / High temp
+        let mut hot_snap = simulated_rtx2060m_snapshot();
+        hot_snap.gpu_temp_c = 77.0;
+        hot_snap.vram_free_mb = 4_600;
+        hot_snap.operational_zone = OperationalZone::Preventive;
+        let plan_hot = compute_warm_server_plan(
+            Path::new("Z:/models/qwen3.5-4b.gguf"),
+            &hot_snap,
+            Some(16_384),
+            8080,
+            2,
+        );
+        assert!(plan_hot.cpu_fallback_active);
+        assert_eq!(plan_hot.gpu_layers, 0);
+        assert_eq!(plan_hot.context_size, MAX_CPU_FALLBACK_CTX);
+
+        // Critical low free VRAM
+        let mut low_vram_snap = simulated_rtx2060m_snapshot();
+        low_vram_snap.gpu_temp_c = 50.0;
+        low_vram_snap.vram_free_mb = 300;
+        low_vram_snap.operational_zone = OperationalZone::Critical;
+        let plan_vram = compute_warm_server_plan(
+            Path::new("Z:/models/qwen3.5-4b.gguf"),
+            &low_vram_snap,
+            None,
+            8080,
+            2,
+        );
+        assert!(plan_vram.cpu_fallback_active);
+        assert_eq!(plan_vram.gpu_layers, 0);
+    }
+
+    #[tokio::test]
+    async fn test_managed_llama_server_idle_and_evict_noop_when_stopped() {
+        let wd = Arc::new(Mutex::new(HardwareWatchdog::new()));
+        let srv = ManagedLlamaServer::new(wd, WarmServerConfig::default());
+        assert!(!srv.reap_if_idle().await);
+        assert!(!srv.evict("test").await);
+        let st = srv.status().await;
+        assert!(!st.running);
+        assert_eq!(st.idle_secs, 0);
+    }
+}
