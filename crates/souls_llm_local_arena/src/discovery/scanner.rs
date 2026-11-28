@@ -122,6 +122,12 @@ fn scan_dir_recursive(dir: &Path, acc: &mut Vec<ModelDescriptor>) {
                                     }
                                 }
                             }
+                            if let Some(drafter_for) = val.get("drafter_for").and_then(|v| v.as_str()) {
+                                desc.manifest_drafter_for = Some(drafter_for.to_string());
+                            }
+                            if let Some(spec_type) = val.get("spec_type").and_then(|v| v.as_str()) {
+                                desc.manifest_spec_type = Some(spec_type.to_string());
+                            }
                         }
                     }
                 } else {

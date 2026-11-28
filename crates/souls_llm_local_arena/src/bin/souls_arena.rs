@@ -10,9 +10,10 @@ use std::env;
 use std::process::ExitCode;
 use souls_llm_local_arena::{
     are_speculative_family_compatible, default_model_directories, export_markdown_dossier,
-    print_cognitive_eval_table, print_hardware_profile_table, print_model_list_table,
-    print_pressure_table, print_speculative_table, print_vision_table, resolve_vault_db_path,
-    scan_local_models, ArenaRunner, BenchmarkType, EngineType, ModelTier, VaultManager,
+    is_hidden_state_drafter_arch, print_cognitive_eval_table, print_hardware_profile_table,
+    print_model_list_table, print_pressure_table, print_speculative_table, print_vision_table,
+    resolve_dynamic_speculative_plan, resolve_vault_db_path, scan_local_models, ArenaRunner,
+    BenchmarkType, EngineType, ModelTier, VaultManager,
 };
 
 #[tokio::main]
@@ -276,17 +277,23 @@ async fn handle_run(args: &[String]) -> ExitCode {
         }
 
         if bench_type == BenchmarkType::Type4Speculative || bench_type == BenchmarkType::All {
-            let (target_model, drafter_cand) = if m.tier == ModelTier::Tier4Drafter {
+            let (target_model, drafter_cand) = if m.tier == ModelTier::Tier4Drafter
+                || is_hidden_state_drafter_arch(m.architecture.as_deref())
+                || m.manifest_drafter_for.is_some()
+            {
                 let target_cand = all_models.iter().find(|cand| {
                     cand.tier != ModelTier::Tier4Drafter && are_speculative_family_compatible(cand, m)
                 });
                 (target_cand.unwrap_or(m), target_cand.map(|_| m))
-            } else if m.model_id.to_lowercase().contains("mtp") || m.name.to_lowercase().contains("mtp") {
-                (m, None)
             } else {
-                let drafter_cand = all_models.iter().find(|cand| {
-                    cand.tier == ModelTier::Tier4Drafter && are_speculative_family_compatible(m, cand)
-                });
+                let plan = resolve_dynamic_speculative_plan(m, &all_models);
+                let drafter_cand = if plan.status == "PairedAvailable" {
+                    plan.companion_id
+                        .as_deref()
+                        .and_then(|cid| all_models.iter().find(|cand| cand.model_id == cid))
+                } else {
+                    None
+                };
                 (m, drafter_cand)
             };
             match runner.run_speculative_draft(target_model, engine_type, drafter_cand).await {

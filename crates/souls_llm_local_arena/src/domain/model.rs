@@ -100,6 +100,34 @@ pub struct ModelDescriptor {
     pub ctx_max: u32,
     pub has_mmproj: bool,
     pub mmproj_path: Option<PathBuf>,
+    #[serde(default)]
+    pub architecture: Option<String>,
+    #[serde(default)]
+    pub embedding_length: u64,
+    #[serde(default)]
+    pub block_count: u64,
+    #[serde(default)]
+    pub tokenizer_model: Option<String>,
+    #[serde(default)]
+    pub tokenizer_pre: Option<String>,
+    #[serde(default)]
+    pub bos_token_id: Option<u32>,
+    #[serde(default)]
+    pub eos_token_id: Option<u32>,
+    #[serde(default)]
+    pub vocab_size: u32,
+    #[serde(default)]
+    pub vocab_fingerprint: Option<String>,
+    #[serde(default)]
+    pub target_layers: Vec<u32>,
+    #[serde(default)]
+    pub has_mtp_heads: bool,
+    #[serde(default)]
+    pub has_markov_head: bool,
+    #[serde(default)]
+    pub manifest_drafter_for: Option<String>,
+    #[serde(default)]
+    pub manifest_spec_type: Option<String>,
 }
 
 impl ModelDescriptor {
@@ -130,6 +158,20 @@ impl ModelDescriptor {
             ctx_max: 8192,
             has_mmproj,
             mmproj_path: None,
+            architecture: None,
+            embedding_length: 0,
+            block_count: 0,
+            tokenizer_model: None,
+            tokenizer_pre: None,
+            bos_token_id: None,
+            eos_token_id: None,
+            vocab_size: 0,
+            vocab_fingerprint: None,
+            target_layers: Vec::new(),
+            has_mtp_heads: false,
+            has_markov_head: false,
+            manifest_drafter_for: None,
+            manifest_spec_type: None,
         }
     }
 }

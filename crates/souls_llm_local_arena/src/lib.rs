@@ -27,7 +27,10 @@ pub use inventory::{LocalModelInventory, LocalModelItem, RuntimeFlags, SAFE_WDDM
 pub use batteries::{
     run_cognitive_eval, run_context_pressure, run_hardware_profile,
     type1_hardware::run_hardware_profile_with_reps,
-    type4_speculative::are_speculative_family_compatible,
+    type4_speculative::{
+        are_speculative_family_compatible, has_gguf_spec_metadata, is_hidden_state_drafter_arch,
+        resolve_dynamic_speculative_plan, resolve_spec_type_for_pair, DynamicSpeculativePlan,
+    },
     run_multimodal_vision, run_speculative_draft, BenchmarkType,
 };
 pub use discovery::{

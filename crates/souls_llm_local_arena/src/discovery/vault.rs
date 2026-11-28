@@ -235,6 +235,20 @@ impl VaultManager {
                 ctx_max: ctx_max as u32,
                 has_mmproj: has_mmproj != 0,
                 mmproj_path: mmproj_str.map(PathBuf::from),
+                architecture: None,
+                embedding_length: 0,
+                block_count: 0,
+                tokenizer_model: None,
+                tokenizer_pre: None,
+                bos_token_id: None,
+                eos_token_id: None,
+                vocab_size: 0,
+                vocab_fingerprint: None,
+                target_layers: Vec::new(),
+                has_mtp_heads: false,
+                has_markov_head: false,
+                manifest_drafter_for: None,
+                manifest_spec_type: None,
             });
         }
 

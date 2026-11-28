@@ -5,8 +5,9 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
+use serde::{Deserialize, Serialize};
 use crate::domain::engine::{ArenaInferEngine, EngineType};
-use crate::domain::model::ModelDescriptor;
+use crate::domain::model::{ModelDescriptor, ModelTier};
 use crate::domain::result::SpeculativeResult;
 use crate::error::ArenaError;
 use crate::harness::nvml_guard::check_hardware_safeguards_for_model;
@@ -17,6 +18,33 @@ const NGRAM_BENCH_PROMPT: &str = "Refactor this Rust struct preserving every fie
 const SPEC_GEN_TOKENS: u32 = 48;
 const SPEC_TIMEOUT_SECS: u64 = 90;
 
+/// Unified result of dynamic O(1) speculative capability & companion discovery.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct DynamicSpeculativePlan {
+    pub status: String,
+    pub companion_id: Option<String>,
+    pub spec_type: Option<String>,
+    pub recommended_companion: Option<String>,
+    pub reason: String,
+}
+
+/// Returns true when the GGUF architecture represents a hidden-state drafter (`dflash` / `eagle`).
+pub fn is_hidden_state_drafter_arch(arch: Option<&str>) -> bool {
+    matches!(
+        arch.map(|a| a.to_ascii_lowercase()).as_deref(),
+        Some("dflash" | "eagle")
+    )
+}
+
+/// Returns true when `ModelDescriptor` carries real GGUF header speculative metadata.
+pub fn has_gguf_spec_metadata(m: &ModelDescriptor) -> bool {
+    m.vocab_fingerprint.is_some()
+        || m.architecture.is_some()
+        || m.has_mtp_heads
+        || m.has_markov_head
+        || !m.target_layers.is_empty()
+}
+
 fn is_qwen3_id(lower: &str) -> bool {
     lower.contains("qwen3") || lower.contains("qwen-3") || lower.contains("qwen_3")
 }
@@ -25,12 +53,57 @@ fn is_qwen2_id(lower: &str) -> bool {
     lower.contains("qwen2") || lower.contains("qwen-2") || lower.contains("qwen_2")
 }
 
-/// Checks if `target` and `drafter` belong to a generation-compatible model family for `-md` speculation.
-/// Qwen 3/3.5 never pairs with Qwen 2/2.5 (incompatible vocabulary / architecture).
-pub fn are_speculative_family_compatible(target: &ModelDescriptor, drafter: &ModelDescriptor) -> bool {
-    if target.model_id == drafter.model_id || target.file_path == drafter.file_path {
+fn is_sub1b_or_draft_tag(s_lower: &str) -> bool {
+    s_lower.contains("0.5b")
+        || s_lower.contains("0-5b")
+        || s_lower.contains("0_5b")
+        || s_lower.contains("135m")
+        || s_lower.contains("360m")
+        || s_lower.contains("draft")
+        || s_lower.contains("dflash")
+        || s_lower.contains("dspark")
+}
+
+fn matches_manifest_target(drafter_for: &str, target: &ModelDescriptor) -> bool {
+    let needle = drafter_for.trim().to_ascii_lowercase();
+    if needle.is_empty() {
         return false;
     }
+    let mid = target.model_id.to_ascii_lowercase();
+    let name = target.name.to_ascii_lowercase();
+    let file_name = target
+        .file_path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let file_stem = target
+        .file_path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    mid == needle || name == needle || file_name == needle || file_stem == needle
+}
+
+fn infer_spec_type_flag(drafter: &ModelDescriptor) -> &'static str {
+    let lower = drafter.model_id.to_lowercase();
+    if drafter.has_markov_head || lower.contains("dspark") {
+        "draft-dspark"
+    } else if matches!(drafter.architecture.as_deref().map(|a| a.to_ascii_lowercase()).as_deref(), Some("eagle"))
+        || lower.contains("eagle")
+    {
+        "draft-eagle3"
+    } else if matches!(drafter.architecture.as_deref().map(|a| a.to_ascii_lowercase()).as_deref(), Some("dflash"))
+        || lower.contains("dflash")
+    {
+        "draft-dflash"
+    } else {
+        "draft-simple"
+    }
+}
+
+fn are_string_families_compatible_fallback(target: &ModelDescriptor, drafter: &ModelDescriptor) -> bool {
     let t = target.model_id.to_lowercase();
     let d = drafter.model_id.to_lowercase();
 
@@ -55,16 +128,240 @@ pub fn are_speculative_family_compatible(target: &ModelDescriptor, drafter: &Mod
         || ((t.contains("nemotron") || t.contains("bolt")) && (d.contains("dflash") || d.contains("nemotron") || d.contains("bolt")))
 }
 
-fn infer_spec_type_flag(drafter: &ModelDescriptor) -> &'static str {
-    let lower = drafter.model_id.to_lowercase();
-    if lower.contains("dspark") {
-        "draft-dspark"
-    } else if lower.contains("dflash") {
-        "draft-dflash"
-    } else if lower.contains("eagle") {
-        "draft-eagle3"
+/// Resolves the speculative drafting type (`--spec-type`) when `target` and `drafter` are compatible.
+/// Uses `model_manifest.json` overrides first, then O(1) GGUF metadata (vocab fingerprint, embedding dimension,
+/// target layer bounds, Markov/EAGLE/DFlash architecture), falling back to string matching only when no GGUF exists on disk.
+pub fn resolve_spec_type_for_pair(target: &ModelDescriptor, drafter: &ModelDescriptor) -> Option<String> {
+    if target.model_id == drafter.model_id
+        || (!target.file_path.as_os_str().is_empty() && target.file_path == drafter.file_path)
+    {
+        return None;
+    }
+
+    // 1. Authoritative override via model_manifest.json (`drafter_for` / `spec_type`)
+    if let Some(ref target_ref) = drafter.manifest_drafter_for {
+        if matches_manifest_target(target_ref, target) {
+            return Some(
+                drafter
+                    .manifest_spec_type
+                    .clone()
+                    .unwrap_or_else(|| infer_spec_type_flag(drafter).to_string()),
+            );
+        }
+        return None;
+    }
+
+    // 2. O(1) GGUF dynamic metadata matching (family-agnostic)
+    if target.vocab_fingerprint.is_some() && drafter.vocab_fingerprint.is_some() {
+        if is_hidden_state_drafter_arch(target.architecture.as_deref()) {
+            return None;
+        }
+        if target.vocab_fingerprint != drafter.vocab_fingerprint
+            || target.tokenizer_model != drafter.tokenizer_model
+            || target.bos_token_id != drafter.bos_token_id
+            || target.eos_token_id != drafter.eos_token_id
+            || target.vocab_size == 0
+            || target.vocab_size != drafter.vocab_size
+        {
+            return None;
+        }
+
+        if is_hidden_state_drafter_arch(drafter.architecture.as_deref()) {
+            if drafter.embedding_length == 0 || drafter.embedding_length != target.embedding_length {
+                return None;
+            }
+            let layers_fit = if !drafter.target_layers.is_empty() {
+                target.block_count > 0
+                    && drafter
+                        .target_layers
+                        .iter()
+                        .copied()
+                        .max()
+                        .map(|max_layer| (max_layer as u64) < target.block_count)
+                        .unwrap_or(false)
+            } else {
+                target.block_count > 0 && drafter.block_count < target.block_count
+            };
+            if !layers_fit {
+                return None;
+            }
+            return Some(
+                drafter
+                    .manifest_spec_type
+                    .clone()
+                    .unwrap_or_else(|| infer_spec_type_flag(drafter).to_string()),
+            );
+        }
+
+        // Traditional speculative drafter (`draft-simple`): smaller model sharing identical tokenizer/vocab
+        let size_ok = target.size_mb > 0.0 && drafter.size_mb > 0.0 && drafter.size_mb < target.size_mb * 0.45;
+        let depth_or_tier_ok = drafter.tier == ModelTier::Tier4Drafter
+            || (target.block_count > 0 && drafter.block_count < target.block_count)
+            || (target.embedding_length > 0 && drafter.embedding_length < target.embedding_length);
+        if size_ok && depth_or_tier_ok {
+            return Some(
+                drafter
+                    .manifest_spec_type
+                    .clone()
+                    .unwrap_or_else(|| "draft-simple".to_string()),
+            );
+        }
+        return None;
+    }
+
+    // Never fall back to string guessing when both sides already carry GGUF metadata
+    if has_gguf_spec_metadata(target) && has_gguf_spec_metadata(drafter) {
+        return None;
+    }
+
+    // 3. String heuristic fallback solely for synthetic descriptors without GGUFs on disk
+    if are_string_families_compatible_fallback(target, drafter) {
+        Some(
+            drafter
+                .manifest_spec_type
+                .clone()
+                .unwrap_or_else(|| infer_spec_type_flag(drafter).to_string()),
+        )
     } else {
-        "draft-simple"
+        None
+    }
+}
+
+/// Checks if `target` and `drafter` belong to a compatible speculative pair for `-md` speculation.
+pub fn are_speculative_family_compatible(target: &ModelDescriptor, drafter: &ModelDescriptor) -> bool {
+    resolve_spec_type_for_pair(target, drafter).is_some()
+}
+
+/// Resolves speculative capability (VisionExempt / NativeMtp / Sub1bExempt / PairedAvailable / CompanionMissing)
+/// dynamically from O(1) GGUF headers and manifest overrides across all discovered models.
+pub fn resolve_dynamic_speculative_plan(
+    target: &ModelDescriptor,
+    all_models: &[ModelDescriptor],
+) -> DynamicSpeculativePlan {
+    let mid_lower = target.model_id.to_ascii_lowercase();
+    let name_lower = target.name.to_ascii_lowercase();
+
+    // 1. Multimodal Vision exemption
+    let is_multimodal = target.has_mmproj
+        || target.tier == ModelTier::Tier3Vision
+        || mid_lower.contains("vl")
+        || name_lower.contains("vl")
+        || mid_lower.contains("vision")
+        || name_lower.contains("vision");
+    if is_multimodal {
+        return DynamicSpeculativePlan {
+            status: "VisionExempt".to_string(),
+            companion_id: None,
+            spec_type: None,
+            recommended_companion: None,
+            reason: "Modelos multimodais de visão operam com encoder visual dedicado sem draft de texto.".to_string(),
+        };
+    }
+
+    // 2. Authoritative manifest override (`drafter_for`) wins over automatic heuristics
+    if let Some((drafter, spec_type)) = all_models.iter().find_map(|d| {
+        d.manifest_drafter_for.as_ref().and_then(|target_ref| {
+            if d.model_id != target.model_id && matches_manifest_target(target_ref, target) {
+                let st = d
+                    .manifest_spec_type
+                    .clone()
+                    .unwrap_or_else(|| infer_spec_type_flag(d).to_string());
+                Some((d, st))
+            } else {
+                None
+            }
+        })
+    }) {
+        return DynamicSpeculativePlan {
+            status: "PairedAvailable".to_string(),
+            companion_id: Some(drafter.model_id.clone()),
+            spec_type: Some(spec_type.clone()),
+            recommended_companion: Some(drafter.name.clone()),
+            reason: format!(
+                "Par rascunho configurado via manifest ({spec_type}): {}",
+                drafter.name
+            ),
+        };
+    }
+
+    // 3. Native Multi-Token Prediction (MTP) detected in GGUF header (`nextn_predict_layers` or `mtp.`/`nextn` tensors)
+    let has_native_mtp = target.has_mtp_heads
+        || target.manifest_spec_type.as_deref() == Some("draft-mtp")
+        || (!has_gguf_spec_metadata(target) && (mid_lower.contains("mtp") || name_lower.contains("mtp")));
+    if has_native_mtp {
+        return DynamicSpeculativePlan {
+            status: "NativeMtp".to_string(),
+            companion_id: Some("Embedded-MTP-Heads".to_string()),
+            spec_type: Some("draft-mtp".to_string()),
+            recommended_companion: None,
+            reason: "Modelo com cabeças de predição Multi-Token (MTP) detectadas no cabeçalho GGUF.".to_string(),
+        };
+    }
+
+    // 4. Drafter / sub-1B models themselves are exempt from requiring another drafter
+    let is_sub1b_or_drafter = target.tier == ModelTier::Tier4Drafter
+        || is_hidden_state_drafter_arch(target.architecture.as_deref())
+        || (target.size_mb > 0.0 && target.size_mb < 600.0)
+        || is_sub1b_or_draft_tag(&mid_lower)
+        || is_sub1b_or_draft_tag(&name_lower);
+    if is_sub1b_or_drafter {
+        return DynamicSpeculativePlan {
+            status: "Sub1bExempt".to_string(),
+            companion_id: None,
+            spec_type: None,
+            recommended_companion: None,
+            reason: "Modelos sub-1B ou drafters dedicados já operam no limite de velocidade do silício.".to_string(),
+        };
+    }
+
+    // 5. Dynamic hidden-state drafters (`dflash` / `dspark` / `eagle`)
+    if let Some((drafter, spec_type)) = all_models.iter().find_map(|d| {
+        if is_hidden_state_drafter_arch(d.architecture.as_deref()) {
+            resolve_spec_type_for_pair(target, d).map(|st| (d, st))
+        } else {
+            None
+        }
+    }) {
+        return DynamicSpeculativePlan {
+            status: "PairedAvailable".to_string(),
+            companion_id: Some(drafter.model_id.clone()),
+            spec_type: Some(spec_type.clone()),
+            recommended_companion: Some(drafter.name.clone()),
+            reason: format!(
+                "Par rascunho hidden-state ({spec_type}) compatível via cabeçalho GGUF: {}",
+                drafter.name
+            ),
+        };
+    }
+
+    // 6. Dynamic traditional drafters (`draft-simple`), picking the smallest compatible candidate
+    if let Some((drafter, spec_type)) = all_models
+        .iter()
+        .filter_map(|d| resolve_spec_type_for_pair(target, d).map(|st| (d, st)))
+        .min_by(|a, b| {
+            a.0.size_mb
+                .partial_cmp(&b.0.size_mb)
+                .unwrap_or(std::cmp::Ordering::Equal)
+        })
+    {
+        return DynamicSpeculativePlan {
+            status: "PairedAvailable".to_string(),
+            companion_id: Some(drafter.model_id.clone()),
+            spec_type: Some(spec_type.clone()),
+            recommended_companion: Some(drafter.name.clone()),
+            reason: format!(
+                "Par rascunho compatível ({spec_type}) com o mesmo vocabulário detectado: {}",
+                drafter.name
+            ),
+        };
+    }
+
+    DynamicSpeculativePlan {
+        status: "CompanionMissing".to_string(),
+        companion_id: None,
+        spec_type: None,
+        recommended_companion: None,
+        reason: "Nenhum modelo rascunho compatível com o mesmo vocabulário encontrado no inventário.".to_string(),
     }
 }
 
@@ -416,9 +713,13 @@ pub async fn run_speculative_draft(
     drafter_descriptor: Option<&ModelDescriptor>,
 ) -> Result<SpeculativeResult, ArenaError> {
     let model_lower = descriptor.model_id.to_lowercase();
-    let has_native_mtp = model_lower.contains("mtp") || descriptor.name.to_lowercase().contains("mtp");
+    let has_native_mtp = descriptor.has_mtp_heads
+        || descriptor.manifest_spec_type.as_deref() == Some("draft-mtp")
+        || (!has_gguf_spec_metadata(descriptor)
+            && (model_lower.contains("mtp") || descriptor.name.to_lowercase().contains("mtp")));
 
-    let compatible_drafter = drafter_descriptor.filter(|d| are_speculative_family_compatible(descriptor, d));
+    let compatible_drafter = drafter_descriptor
+        .and_then(|d| resolve_spec_type_for_pair(descriptor, d).map(|st| (d, st)));
 
     // Pre-gate VRAM before launching GPU speculative run (target + compatible drafter if paired)
     if engine.engine_type() == EngineType::LlamaCppCuda {
@@ -426,7 +727,7 @@ pub async fn run_speculative_draft(
         let extra_mb = if has_native_mtp && compatible_drafter.is_none() {
             0.0
         } else {
-            compatible_drafter.map(|d| d.size_mb).unwrap_or(0.0)
+            compatible_drafter.as_ref().map(|(d, _)| d.size_mb).unwrap_or(0.0)
         };
         if let Err(err) = check_hardware_safeguards_for_model(&mut wd, descriptor, extra_mb, Some(2048), EngineType::LlamaCppCuda) {
             return Err(ArenaError::ThermalThrottled(format!(
@@ -435,7 +736,7 @@ pub async fn run_speculative_draft(
         }
     }
 
-    // 1. Native MTP prioritized when model embeds MTP heads and no same-generation external drafter is overriding it
+    // 1. Native MTP prioritized when model embeds MTP heads and no external drafter is explicitly paired
     if has_native_mtp && compatible_drafter.is_none() {
         if engine.engine_type() != EngineType::Mock && descriptor.file_path.exists() {
             if let Some(bin) = souls_inference_runtime::resolve_llama_cli_binary() {
@@ -530,8 +831,8 @@ pub async fn run_speculative_draft(
         });
     }
 
-    // 2. Paired same-generation external drafter (-md + k-sweep)
-    if let Some(drafter) = compatible_drafter {
+    // 2. Paired same-generation / GGUF-compatible external drafter (-md + k-sweep)
+    if let Some((drafter, spec_type)) = compatible_drafter {
         if engine.engine_type() != EngineType::Mock {
             if let Some(bin) = souls_inference_runtime::resolve_llama_cli_binary() {
                 if descriptor.file_path.exists() && drafter.file_path.exists() {
@@ -545,7 +846,6 @@ pub async fn run_speculative_draft(
                     )?
                     .0;
                     let base_tps = base_stats.tps;
-                    let spec_type = infer_spec_type_flag(drafter);
                     let mut sweep_records: Vec<(u32, ParsedSpecRunStats)> = Vec::new();
                     let mut last_err: Option<ArenaError> = None;
 
@@ -555,7 +855,7 @@ pub async fn run_speculative_draft(
                             &descriptor.file_path,
                             SPEC_BENCH_PROMPT,
                             Some(&drafter.file_path),
-                            Some(spec_type),
+                            Some(spec_type.as_str()),
                             Some(k),
                         ) {
                             Ok((st, _)) => Ok(st),
@@ -786,5 +1086,222 @@ mod tests {
         assert!(!src.contains(".arg(\"-no-cnv\")"));
         assert!(src.contains(".arg(\"-st\")"));
         assert!(src.contains(".arg(\"-v\")"));
+    }
+
+    fn make_gguf_desc(
+        id: &str,
+        tier: ModelTier,
+        arch: &str,
+        emb: u64,
+        blk: u64,
+        vocab_fp: &str,
+        vocab_size: u32,
+        tok_model: &str,
+        bos: Option<u32>,
+        eos: Option<u32>,
+        size_mb: f64,
+    ) -> ModelDescriptor {
+        let mut d = ModelDescriptor::from_file(format!("{id}.gguf"));
+        d.model_id = id.to_string();
+        d.name = id.to_string();
+        d.tier = tier;
+        d.size_mb = size_mb;
+        d.architecture = Some(arch.to_string());
+        d.embedding_length = emb;
+        d.block_count = blk;
+        d.tokenizer_model = Some(tok_model.to_string());
+        d.bos_token_id = bos;
+        d.eos_token_id = eos;
+        d.vocab_size = vocab_size;
+        d.vocab_fingerprint = Some(vocab_fp.to_string());
+        d
+    }
+
+    #[test]
+    fn test_dynamic_gguf_matcher_handles_unseen_names_and_rejects_mismatches() {
+        // 1. spark2_5 <-> dflash + markov_w1 (using opaque names -> zero string reliance!)
+        let spark_target = make_gguf_desc(
+            "opaque-alpha-model",
+            ModelTier::Tier1Master,
+            "spark2_5",
+            2560,
+            36,
+            "gpt2:0:1:131072:deadbeef00000001",
+            131072,
+            "gpt2",
+            Some(0),
+            Some(1),
+            2890.0,
+        );
+        let mut dspark_drafter = make_gguf_desc(
+            "opaque-helper-one",
+            ModelTier::Tier4Drafter,
+            "dflash",
+            2560,
+            5,
+            "gpt2:0:1:131072:deadbeef00000001",
+            131072,
+            "gpt2",
+            Some(0),
+            Some(1),
+            280.0,
+        );
+        dspark_drafter.target_layers = vec![3, 11, 19, 26, 34];
+        dspark_drafter.has_markov_head = true;
+
+        // 2. gemma4 / unknown future family <-> dflash (without markov_w1)
+        let gemma_target = make_gguf_desc(
+            "opaque-beta-model",
+            ModelTier::Tier1Master,
+            "gemma4",
+            2560,
+            42,
+            "gemma4:2:1:262144:deadbeef00000002",
+            262144,
+            "gemma4",
+            Some(2),
+            Some(1),
+            4020.0,
+        );
+        let mut dflash_drafter = make_gguf_desc(
+            "opaque-helper-two",
+            ModelTier::Tier4Drafter,
+            "dflash",
+            2560,
+            5,
+            "gemma4:2:1:262144:deadbeef00000002",
+            262144,
+            "gemma4",
+            Some(2),
+            Some(1),
+            650.0,
+        );
+        dflash_drafter.target_layers = vec![6, 12, 18, 24, 36];
+
+        // 3. eagle drafter -> draft-eagle3
+        let mut eagle_drafter = dflash_drafter.clone();
+        eagle_drafter.model_id = "opaque-eagle".to_string();
+        eagle_drafter.architecture = Some("eagle".to_string());
+        eagle_drafter.target_layers = vec![10, 20];
+
+        // 4. Qwen3.5 with has_mtp_heads=true (no "mtp" in ID) vs Qwen2.5 0.5B
+        let mut q35_target = make_gguf_desc(
+            "qwen3-5-4b-no-tag",
+            ModelTier::Tier1Master,
+            "qwen35",
+            2560,
+            33,
+            "gpt2:none:248046:248320:deadbeef00000003",
+            248320,
+            "gpt2",
+            None,
+            Some(248046),
+            2600.0,
+        );
+        q35_target.has_mtp_heads = true;
+        let q25_drafter = make_gguf_desc(
+            "qwen2-5-0-5b",
+            ModelTier::Tier05Epistemic,
+            "qwen2",
+            896,
+            24,
+            "gpt2:151643:151645:151936:deadbeef00000004",
+            151936,
+            "gpt2",
+            Some(151643),
+            Some(151645),
+            400.0,
+        );
+
+        // 5. Traditional small drafter (`draft-simple`) sharing exact vocab_fingerprint
+        let small_same_vocab = make_gguf_desc(
+            "opaque-alpha-mini",
+            ModelTier::Tier05Epistemic,
+            "spark2_5",
+            1024,
+            12,
+            "gpt2:0:1:131072:deadbeef00000001",
+            131072,
+            "gpt2",
+            Some(0),
+            Some(1),
+            500.0,
+        );
+
+        // Assertions on pair resolution
+        assert_eq!(
+            resolve_spec_type_for_pair(&spark_target, &dspark_drafter).as_deref(),
+            Some("draft-dspark")
+        );
+        assert_eq!(
+            resolve_spec_type_for_pair(&gemma_target, &dflash_drafter).as_deref(),
+            Some("draft-dflash")
+        );
+        assert_eq!(
+            resolve_spec_type_for_pair(&gemma_target, &eagle_drafter).as_deref(),
+            Some("draft-eagle3")
+        );
+        assert_eq!(
+            resolve_spec_type_for_pair(&q35_target, &q25_drafter),
+            None,
+            "Different vocab_fingerprint must reject qwen35 <-> qwen2"
+        );
+        assert_eq!(
+            resolve_spec_type_for_pair(&spark_target, &dflash_drafter),
+            None,
+            "Different vocab_fingerprint must reject cross-family dflash"
+        );
+        assert_eq!(
+            resolve_spec_type_for_pair(&spark_target, &small_same_vocab).as_deref(),
+            Some("draft-simple")
+        );
+
+        // Target layers exceeding target.block_count or mismatched emb must reject
+        let mut bad_layers_drafter = dflash_drafter.clone();
+        bad_layers_drafter.target_layers = vec![6, 42];
+        assert_eq!(resolve_spec_type_for_pair(&gemma_target, &bad_layers_drafter), None);
+
+        let mut bad_emb_drafter = dflash_drafter.clone();
+        bad_emb_drafter.embedding_length = 4096;
+        assert_eq!(resolve_spec_type_for_pair(&gemma_target, &bad_emb_drafter), None);
+
+        // Full plan resolution across inventory
+        let inventory = vec![
+            spark_target.clone(),
+            dspark_drafter.clone(),
+            gemma_target.clone(),
+            dflash_drafter.clone(),
+            q35_target.clone(),
+            q25_drafter.clone(),
+            small_same_vocab.clone(),
+        ];
+
+        let plan_spark = resolve_dynamic_speculative_plan(&spark_target, &inventory);
+        assert_eq!(plan_spark.status, "PairedAvailable");
+        assert_eq!(plan_spark.companion_id.as_deref(), Some("opaque-helper-one"));
+        assert_eq!(plan_spark.spec_type.as_deref(), Some("draft-dspark"));
+
+        let plan_gemma = resolve_dynamic_speculative_plan(&gemma_target, &inventory);
+        assert_eq!(plan_gemma.status, "PairedAvailable");
+        assert_eq!(plan_gemma.companion_id.as_deref(), Some("opaque-helper-two"));
+        assert_eq!(plan_gemma.spec_type.as_deref(), Some("draft-dflash"));
+
+        let plan_q35 = resolve_dynamic_speculative_plan(&q35_target, &inventory);
+        assert_eq!(plan_q35.status, "NativeMtp");
+        assert_eq!(plan_q35.spec_type.as_deref(), Some("draft-mtp"));
+
+        // Manifest override wins over NativeMtp / heuristics
+        let mut manifest_override = q25_drafter.clone();
+        manifest_override.model_id = "manifest-custom-draft".to_string();
+        manifest_override.name = "Manifest Custom Draft".to_string();
+        manifest_override.manifest_drafter_for = Some("qwen3-5-4b-no-tag".to_string());
+        manifest_override.manifest_spec_type = Some("draft-dflash".to_string());
+        let mut inventory_override = inventory.clone();
+        inventory_override.push(manifest_override);
+
+        let plan_override = resolve_dynamic_speculative_plan(&q35_target, &inventory_override);
+        assert_eq!(plan_override.status, "PairedAvailable");
+        assert_eq!(plan_override.companion_id.as_deref(), Some("manifest-custom-draft"));
+        assert_eq!(plan_override.spec_type.as_deref(), Some("draft-dflash"));
     }
 }
