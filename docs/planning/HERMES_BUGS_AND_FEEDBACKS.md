@@ -801,6 +801,38 @@ Nenhum commit/push foi feito por mim — fica com Bruno.
   - `souls_server`: `100/100` PASS (`3a11d96`)
   - `cargo check --workspace --tests` (`v0.9.4+7`): 0 erros, 0 warnings; `souls_engine.exe`/`souls_server.exe` (`670f1338...`) e `souls_arena.exe` (`b61e6d4e...`) reimplantados em `%LOCALAPPDATA%\SoulsEngine\` e saudáveis em `http://127.0.0.1:9123/health`.
 
+---
+
+## Validação e Fechamento `v0.9.4+8` (Alfândega `A1–A10` + `A4 Dinâmico` O(1) GGUF) (2026-11-28)
+
+### 1. Correções da Alfândega Geral (`A1–A10` + `ngram-mod`)
+
+| ID | Camada | Correção aplicada & Commit | Evidência verificada (`v0.9.4+8`) |
+|---|---|---|---|
+| `A1` / `A2` | `souls_llm_local_arena` | `type4_speculative.rs` (`cc4c60e`): adicionado `-v`, parser real de `eval time`, `draft acceptance`, `#gen drafts`, `#mean acc len`, banner `Generation:`; separação estrita Qwen 3/3.5 vs Qwen 2/2.5 + caminho `NativeMtp` k-sweep e fallback zero-VRAM `--spec-type ngram-mod`. | ✅ `qwen3-5-4b-uncensored`: **54,3 → 75,9 tok/s (1,40×)** em `k=4` (`α=97,4%`, `len=4,70`, sem `α=est`). `lfm3-1-7b-q4-k-m` (`ngram-mod`): **92,4 → 101,9 tok/s (1,10×, 0 MB VRAM)**. |
+| `A3` | `souls_llm_local_arena` | `type5_pressure.rs` (`cc4c60e`): supressão `<think></think>\n` no prefixo da resposta e `max_tokens: 256` evitando truncamento em modelos raciocinadores. | ✅ `lfm3-1-7b-q4-k-m`: `50%(16k): PASS` e `100%(32k): PASS` (`Eff: 32k`, `Status: PASS_STABLE`). |
+| `A4` | `souls_server` | `routes/arena.rs` (`59a5a73` + `66975e0`): exposição de `base_tps`, `best_draft_k`, `ms_per_step_*`, `mean_accepted_tokens`, `k_sweep_summary` e eliminação das listas duplicadas entre CLI e Dashboard. | ✅ `/api/v1/arena/models` reflete exatamente o matcher dinâmico único. |
+| `A5` | `souls_llm_local_arena` | `reporters/markdown.rs` (`cc4c60e`): remoção de hardcode de CPU e inclusão das colunas `Reps` e `Teto (%)` na tabela exportada. | ✅ Unit tests + saída Markdown consistentes com CLI. |
+| `A6` | Skills (`inference-optimisation`) | `ceiling-rtx2060-souls.json` + `bench.py`: ajuste do teto tensor FP16 da RTX 2060 Mobile para `peak_tflops: 25.8` (em vez de FP32 6,5) e `newline="\n"` no `ledger.jsonl`. | ✅ `ceiling.py --achieved-c1 97.34` → prefill 4K `3.650 tok/s`, `achieved = 97,7%` de `99,7 tok/s`. |
+| `A7` | `souls_llm_local_arena` | `type1_hardware.rs` & `runtime_engine.rs` (`cc4c60e`): `hardware_profile_only: bool` evita rota `generate()` em `Type 1`, usando `llama-bench` direto sem carga dupla. | ✅ `lfm3-1-7b-q4-k-m`: `TPS(med)` subiu de `44,9` (`35,9%`) para **`108,5 tok/s` (`86,7%` do teto, mediana de 6)**. |
+| `A8` | `souls_inference_runtime` | `warm_server.rs` (`4a8a957`): cálculo correto de KV clamp (`headroom_mb * 48 / slots`) considerando `KV_AND_RUNTIME_OVERHEAD_MB = 450`. | ✅ `warm_server::tests::test_compute_warm_server_plan_clamps_requested_ctx_to_safe_vram_headroom` PASS. |
+| `A9` | `souls_llm_local_arena` | `type1_hardware.rs` (`cc4c60e`): leitura do pico por delta real `vram_allocated_mb` sem inflar com framebuffer WDDM/sistema. | ✅ Reporte limpo (`1.959 MB` GPU / `32,8 MB` CLI RAM em `lfm3-1-7b`). |
+| `A10` | `souls_inference_runtime` | `inference.rs` (`4a8a957`): `vram_used_mb` em tempo real via NVML + timeout dinâmico `resolve_llama_timeout_for_prompt` (`60s` / `180s` > 32 KB). | ✅ Teste unitário + live Type 5 `32k` concluído sem timeout. |
+
+### 2. A4 Dinâmico — Pareamento Especulativo O(1) via Header GGUF (Zero Hardcode de Famílias)
+
+- **`souls_inference_runtime` (`42b2644`):** `GgufMetadataInfo` e `parse_gguf_slice` extraem em O(1) diretamente do mmap (sem ler pesos nem alocar o vetor completo do vocabulário): `tokenizer_model`, `tokenizer_pre`, `bos_token_id`, `eos_token_id`, `vocab_size`, `vocab_fingerprint` (hash FNV-1a 64-bit dos 200 primeiros + 50 últimos tokens de `tokenizer.ggml.tokens`), `target_layers`, `has_mtp_heads` (`nextn_predict_layers > 0` ou tensores `mtp.`/`nextn`) e `has_markov_head` (tensor `markov_w1`).
+- **`souls_llm_local_arena` (`35e3d2b`):** `ModelDescriptor`, `enrich_with_gguf_metadata`, override por `model_manifest.json` (`drafter_for`, `spec_type`) e matcher unificado `resolve_spec_type_for_pair` / `resolve_dynamic_speculative_plan`:
+  - **MTP Nativo:** `has_mtp_heads` → `NativeMtp` (`draft-mtp`). Validado ao vivo em `qwen3-5-4b-uncensored` e `qwen3-5-4b-agentic-coder-v4` sem parear com `qwen2-5-coder-0-5b`.
+  - **Hidden-State Drafter (`dflash` / `eagle`):** exige `vocab_fingerprint` idêntico + `draft.embedding_length == target.embedding_length` + `max(draft.target_layers) < target.block_count`; escolhe automaticamente `draft-dspark` quando `has_markov_head == true`, `draft-eagle3` para `eagle`, ou `draft-dflash`. Validado ao vivo em `spark-x2-6-4b` → `dspark-32k` (`draft-dspark`) e `nemotron-3-5-bolt` → `dflash-q8-0` (`draft-dflash`).
+  - **Drafter Tradicional (`draft-simple`):** exige mesmo `vocab_fingerprint` + `draft.size_mb < target.size_mb * 0.45` + menor profundidade/dimensão.
+- **`souls_server` (`66975e0`):** `routes/arena.rs` e `routes/dashboard.rs` delegam integralmente para `souls_llm_local_arena::resolve_dynamic_speculative_plan`.
+
+### 3. Gates Finais `v0.9.4+8`
+
+- **Workspace unit tests (0 warnings):** `souls_inference_runtime` **`68/68` PASS**, `souls_llm_local_arena` **`28/28` PASS**, `souls_server` **`102/102` PASS** (`--test-threads=1`), `cargo check --workspace --tests` limpo.
+- **Build release única reimplantada (`%LOCALAPPDATA%\SoulsEngine\`):** `souls_server.exe` / `souls_engine.exe` (`sha256: 788BA47C...`), `souls_arena.exe` (`sha256: 09EC1AB5...`), `/health` respondendo `version: "0.9.4+8"` e 4/4 pins constitucionais `verified: true, drift_detected: false`.
+
 
 
 
