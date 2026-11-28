@@ -281,6 +281,8 @@ async fn handle_run(args: &[String]) -> ExitCode {
                     cand.tier != ModelTier::Tier4Drafter && are_speculative_family_compatible(cand, m)
                 });
                 (target_cand.unwrap_or(m), target_cand.map(|_| m))
+            } else if m.model_id.to_lowercase().contains("mtp") || m.name.to_lowercase().contains("mtp") {
+                (m, None)
             } else {
                 let drafter_cand = all_models.iter().find(|cand| {
                     cand.tier == ModelTier::Tier4Drafter && are_speculative_family_compatible(m, cand)

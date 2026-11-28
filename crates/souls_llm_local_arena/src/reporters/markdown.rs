@@ -18,19 +18,35 @@ pub fn export_markdown_dossier<P: AsRef<Path>>(
     let mut md = String::new();
     let now = chrono_free_now();
 
+    let host_cpu = souls_inference_runtime::nvml::query_host_cpu_name();
+
     md.push_str("# 🏟️ SOULS ARENA — Relatório Executivo de Benchmarks de Silício Local\n\n");
     md.push_str(&format!("> **Data de Geração:** {}  \n", now));
-    md.push_str("> **Hardware Host:** Intel Core i9-9880H (AVX2) | 32GB DDR4 | NVIDIA GeForce RTX 2060m (6GB GDDR6, WDDM 3.x)  \n");
-    md.push_str("> **Governança:** ADR-004 (VRAM Ceiling 5.2GB) & ADR-007 (Desacoplamento Ontológico dos Benchmark Types)\n\n");
+    md.push_str(&format!("> **Hardware Host:** {} (AVX2) | 32GB DDR4 | NVIDIA GeForce RTX 2060 (6GB GDDR6, WDDM 3.x)  \n", host_cpu));
+    md.push_str("> **Governança:** ADR-004 (VRAM Ceiling 5.294 MB) & ADR-007 (Desacoplamento Ontológico dos Benchmark Types)\n\n");
 
     if !hardware_results.is_empty() {
         md.push_str("## ⚡ Type 1: Hardware Profile (Desempenho Físico e Latência)\n\n");
-        md.push_str("| Model ID | Tier | Engine | TTFT (ms) | TPOT (ms) | Sustained TPS | Peak VRAM (MB) | Process RAM (MB) | E³ Score | Status |\n");
-        md.push_str("|---|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|\n");
+        md.push_str("| Model ID | Tier | Engine | TTFT (ms) | TPOT (ms) | TPS (Med) | Peak VRAM (MB) | CLI RAM (MB) | Reps | Teto (%) | Status |\n");
+        md.push_str("|---|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|\n");
         for r in hardware_results {
+            let ceil_pct = r
+                .ceiling_pct
+                .map(|p| format!("{:.1}%", p))
+                .unwrap_or_else(|| "-".to_string());
             md.push_str(&format!(
-                "| `{}` | {} | `{}` | {:.1} | {:.1} | **{:.1}** | {:.1} | {:.1} | {:.2} | `{}` |\n",
-                r.model_id, r.tier, r.engine, r.ttft_ms, r.tpot_ms, r.tps, r.peak_vram_mb, r.ram_mb, r.e3_score, r.status
+                "| `{}` | {} | `{}` | {:.1} | {:.1} | **{:.1}** | {:.1} | {:.1} | {} | {} | `{}` |\n",
+                r.model_id,
+                r.tier,
+                r.engine,
+                r.ttft_ms,
+                r.tpot_ms,
+                r.tps,
+                r.peak_vram_mb,
+                r.ram_mb,
+                r.samples_count.max(1),
+                ceil_pct,
+                r.status
             ));
         }
         md.push_str("\n");

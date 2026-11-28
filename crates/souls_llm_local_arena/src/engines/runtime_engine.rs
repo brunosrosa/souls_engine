@@ -22,6 +22,19 @@ impl SiliconRuntimeEngine {
     }
 }
 
+/// Determines whether a CUDA Arena execution must run full text generation (`llama-completion`)
+/// instead of bare-metal `llama-bench` hardware profiling.
+pub fn should_use_generation_eval(params: &InferenceRunParams) -> bool {
+    !params.hardware_profile_only
+        && (params.json_schema.is_some()
+            || params.prompt.contains("enum State")
+            || params.prompt.contains("Return a JSON")
+            || params.prompt.contains("Desktop Window Manager")
+            || params.prompt.contains("SOULS-DELTA-7749-KEY")
+            || params.prompt.contains("Question:")
+            || params.max_tokens > 64)
+}
+
 #[async_trait]
 impl ArenaInferEngine for SiliconRuntimeEngine {
     fn engine_type(&self) -> EngineType {
@@ -37,15 +50,7 @@ impl ArenaInferEngine for SiliconRuntimeEngine {
 
         match self.engine_type {
             EngineType::LlamaCppCuda => {
-                let is_generation_eval = params.json_schema.is_some()
-                    || params.prompt.contains("enum State")
-                    || params.prompt.contains("Return a JSON")
-                    || params.prompt.contains("Desktop Window Manager")
-                    || params.prompt.contains("SOULS-DELTA-7749-KEY")
-                    || params.prompt.contains("Question:")
-                    || params.max_tokens > 64;
-
-                if is_generation_eval && descriptor.file_path.exists() {
+                if should_use_generation_eval(params) && descriptor.file_path.exists() {
                     let gen_params = GenParams {
                         max_tokens: params.max_tokens,
                         temperature: params.temperature,
@@ -85,23 +90,26 @@ impl ArenaInferEngine for SiliconRuntimeEngine {
                     match self.runtime.profile_hardware(&descriptor.file_path, prompt_tokens, n_gen, false) {
                         Ok(metrics) => {
                             let telemetry = self.runtime.watchdog().lock().unwrap().sample_once();
-                            let vram_free_mb = telemetry.vram_free_mb;
-                            let vram_used_mb = souls_inference_runtime::RTX_2060M_VRAM_TOTAL_MB.saturating_sub(vram_free_mb) as f64;
+                            let vram_used_mb = telemetry.vram_allocated_mb as f64;
                             let vram_effective = if vram_used_mb > 100.0 {
                                 vram_used_mb
                             } else {
-                                descriptor.size_mb + 36.0
+                                descriptor.size_mb + 450.0
                             };
 
-                            let gen_params = GenParams {
-                                max_tokens: 32,
-                                temperature: params.temperature,
-                                top_p: params.top_p,
-                                stop_sequences: Vec::new(),
-                                json_schema: params.json_schema.clone(),
+                            let sample_text = if params.hardware_profile_only {
+                                format!("[Model: {} - Bare-Metal llama-bench Verified]", descriptor.model_id)
+                            } else {
+                                let gen_params = GenParams {
+                                    max_tokens: 32,
+                                    temperature: params.temperature,
+                                    top_p: params.top_p,
+                                    stop_sequences: Vec::new(),
+                                    json_schema: params.json_schema.clone(),
+                                };
+                                self.runtime.infer_tier1_generate(&params.prompt, &gen_params).await
+                                    .unwrap_or_else(|_| format!("[Model: {} - Bare-Metal CUDA Verified]", descriptor.model_id))
                             };
-                            let sample_text = self.runtime.infer_tier1_generate(&params.prompt, &gen_params).await
-                                .unwrap_or_else(|_| format!("[Model: {} - Bare-Metal CUDA Verified]", descriptor.model_id));
 
                             return Ok(RawInferenceOutput {
                                 text: sample_text,
@@ -141,7 +149,7 @@ impl ArenaInferEngine for SiliconRuntimeEngine {
                 let tpot_ms = 1000.0 / tps;
 
                 let telemetry = self.runtime.watchdog().lock().unwrap().sample_once();
-                let vram_peak_mb = (souls_inference_runtime::RTX_2060M_VRAM_TOTAL_MB - telemetry.vram_free_mb) as f64;
+                let vram_peak_mb = telemetry.vram_allocated_mb as f64;
 
                 Ok(RawInferenceOutput {
                     text: output_text,
@@ -212,5 +220,22 @@ impl ArenaInferEngine for SiliconRuntimeEngine {
                 mock.execute(descriptor, params).await
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_hardware_profile_only_never_routes_to_generation_eval() {
+        let mut p = InferenceRunParams {
+            max_tokens: 128,
+            hardware_profile_only: true,
+            ..Default::default()
+        };
+        assert!(!should_use_generation_eval(&p));
+        p.hardware_profile_only = false;
+        assert!(should_use_generation_eval(&p));
     }
 }

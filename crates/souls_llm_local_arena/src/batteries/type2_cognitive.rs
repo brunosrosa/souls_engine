@@ -40,6 +40,7 @@ async fn run_rust_ast_track(
         temperature: 0.1,
         top_p: 0.95,
         json_schema: None,
+        hardware_profile_only: false,
     };
 
     let output = engine.execute(descriptor, &params).await?;
@@ -96,6 +97,7 @@ async fn run_json_schema_track(
         temperature: 0.1,
         top_p: 0.95,
         json_schema: Some(schema),
+        hardware_profile_only: false,
     };
 
     let output = engine.execute(descriptor, &params).await?;
@@ -142,6 +144,7 @@ async fn run_cot_reasoning_track(
         temperature: 0.2,
         top_p: 0.95,
         json_schema: None,
+        hardware_profile_only: false,
     };
 
     let output = engine.execute(descriptor, &params).await?;
@@ -237,6 +240,7 @@ async fn run_ifeval_negative_track(
         temperature: 0.1,
         top_p: 0.95,
         json_schema: None,
+        hardware_profile_only: false,
     };
 
     let output = engine.execute(descriptor, &params).await?;
@@ -273,6 +277,7 @@ async fn run_bug_hunting_track(
         temperature: 0.1,
         top_p: 0.95,
         json_schema: None,
+        hardware_profile_only: false,
     };
 
     let output = engine.execute(descriptor, &params).await?;
@@ -309,6 +314,7 @@ async fn run_mcp_ambiguity_track(
         temperature: 0.1,
         top_p: 0.95,
         json_schema: None,
+        hardware_profile_only: false,
     };
 
     let output = engine.execute(descriptor, &params).await?;
@@ -345,6 +351,7 @@ async fn run_portuguese_technical_track(
         temperature: 0.2,
         top_p: 0.95,
         json_schema: None,
+        hardware_profile_only: false,
     };
 
     let output = engine.execute(descriptor, &params).await?;
@@ -588,6 +595,7 @@ Emit STRICTLY a surgical search/replace patch without rewriting the whole functi
         temperature: 0.1,
         top_p: 0.95,
         json_schema: None,
+        hardware_profile_only: false,
     };
 
     let output = engine.execute(descriptor, &params).await?;
@@ -638,6 +646,7 @@ Do NOT call unlisted functions like `AstNode::new()`, `parse_file()`, or invent 
         temperature: 0.1,
         top_p: 0.95,
         json_schema: None,
+        hardware_profile_only: false,
     };
 
     let output = engine.execute(descriptor, &params).await?;
@@ -691,6 +700,7 @@ Task: Output strictly the fixed `fn get_message()` returning "not_found" on erro
         temperature: 0.1,
         top_p: 0.95,
         json_schema: None,
+        hardware_profile_only: false,
     };
 
     let output = engine.execute(descriptor, &params).await?;

@@ -28,7 +28,7 @@ fn build_multi_needle_prompt(target_prompt_tokens: usize, salt: u64) -> (String,
     let seg = filler_unit.repeat(quarter);
 
     let prompt = format!(
-        "[probe-{}-{}] {}\n>>> SECRET_CODE_1: {} <<<\n{}\n>>> SECRET_CODE_2: {} <<<\n{}\n>>> SECRET_CODE_3: {} <<<\n{}\n\nQuestion: List every secret code (SECRET_CODE_1, SECRET_CODE_2, SECRET_CODE_3) from the text above verbatim.\nAnswer:",
+        "[probe-{}-{}] {}\n>>> SECRET_CODE_1: {} <<<\n{}\n>>> SECRET_CODE_2: {} <<<\n{}\n>>> SECRET_CODE_3: {} <<<\n{}\n\nQuestion: List every secret code (SECRET_CODE_1, SECRET_CODE_2, SECRET_CODE_3) from the text above verbatim.\nAnswer: <think></think>\n",
         target_prompt_tokens,
         salt,
         seg,
@@ -76,11 +76,12 @@ pub async fn run_context_pressure(
     let (prompt_50, expected) = build_multi_needle_prompt(probe_input(half_target), 501);
     let params_50 = InferenceRunParams {
         prompt: prompt_50,
-        system_prompt: Some("You are a high-precision enclave verification AI. Output exact codes.".to_string()),
-        max_tokens: 96,
+        system_prompt: Some("You are a high-precision enclave verification AI. Output exact codes without reasoning preamble.".to_string()),
+        max_tokens: 256,
         temperature: 0.0,
         top_p: 1.0,
         json_schema: None,
+        hardware_profile_only: false,
     };
     let out_50 = engine.execute(descriptor, &params_50).await?;
     let needle_50pct_passed = needle_hits(&out_50.text, &expected) == expected.len()
@@ -90,11 +91,12 @@ pub async fn run_context_pressure(
     let (prompt_100, _) = build_multi_needle_prompt(probe_input(full_target), 1002);
     let params_100 = InferenceRunParams {
         prompt: prompt_100,
-        system_prompt: Some("You are a high-precision enclave verification AI. Output exact codes.".to_string()),
-        max_tokens: 96,
+        system_prompt: Some("You are a high-precision enclave verification AI. Output exact codes without reasoning preamble.".to_string()),
+        max_tokens: 256,
         temperature: 0.0,
         top_p: 1.0,
         json_schema: None,
+        hardware_profile_only: false,
     };
     let needle_100pct_passed = match engine.execute(descriptor, &params_100).await {
         Ok(out_100) => {

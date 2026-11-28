@@ -92,7 +92,7 @@ pub async fn run_hardware_profile_with_reps(
     check_hardware_safeguards_for_model(watchdog, descriptor, 0.0, None, engine.engine_type())?;
 
     let initial_telemetry = watchdog.sample_once();
-    let initial_vram_mb = (souls_inference_runtime::RTX_2060M_VRAM_TOTAL_MB - initial_telemetry.vram_free_mb) as f64;
+    let initial_vram_mb = initial_telemetry.vram_allocated_mb as f64;
     let initial_ram_mb = get_current_process_ram_mb();
 
     // 2. Measure Cold Load timing (graceful fallback if path is synthetic or during test)
@@ -116,6 +116,7 @@ pub async fn run_hardware_profile_with_reps(
             temperature: 0.1,
             top_p: 0.9,
             json_schema: None,
+            hardware_profile_only: true,
         };
         let _ = engine.execute(descriptor, &warmup_params).await;
     }
@@ -137,6 +138,7 @@ pub async fn run_hardware_profile_with_reps(
             temperature: 0.1,
             top_p: 0.9,
             json_schema: None,
+            hardware_profile_only: true,
         };
 
         let output = engine.execute(descriptor, &test_params).await?;
@@ -152,9 +154,9 @@ pub async fn run_hardware_profile_with_reps(
     let median_ttft_ms = median_f64(&ttft_samples);
     let median_tpot_ms = median_f64(&tpot_samples);
 
-    // 4. Sample peak hardware after execution
+    // 4. Sample peak hardware after execution (read actual allocated VRAM to avoid false 6144 MB on CPU-only hosts)
     let final_telemetry = watchdog.sample_once();
-    let final_vram_mb = (souls_inference_runtime::RTX_2060M_VRAM_TOTAL_MB - final_telemetry.vram_free_mb) as f64;
+    let final_vram_mb = final_telemetry.vram_allocated_mb as f64;
     let final_ram_mb = get_current_process_ram_mb();
 
     let peak_vram_mb = peak_vram_seen.max(final_vram_mb);

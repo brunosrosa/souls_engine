@@ -48,6 +48,8 @@ pub struct InferenceRunParams {
     pub temperature: f32,
     pub top_p: f32,
     pub json_schema: Option<serde_json::Value>,
+    #[serde(default)]
+    pub hardware_profile_only: bool,
 }
 
 impl Default for InferenceRunParams {
@@ -59,6 +61,7 @@ impl Default for InferenceRunParams {
             temperature: 0.1,
             top_p: 0.95,
             json_schema: None,
+            hardware_profile_only: false,
         }
     }
 }
