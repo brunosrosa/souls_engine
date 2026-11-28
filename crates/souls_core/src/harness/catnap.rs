@@ -73,6 +73,7 @@ pub const CATNAP_LIGHT_SLICE_MAX_TEMP_C: f32 = 68.0;
 const ROUND_ROBIN_SLICES: &[&str] = &[
     "shadow_probe_ppc",
     "ladybug_reconcile",
+    "obsidian_wiki_sync",
     "langevin_micro_batch",
     "diary_distillation",
     "ralph_crystallize",
@@ -83,7 +84,10 @@ const ROUND_ROBIN_SLICES: &[&str] = &[
 pub fn is_lightweight_zero_vram_slice(slice_kind: &str) -> bool {
     matches!(
         slice_kind.trim().to_ascii_lowercase().as_str(),
-        "ladybug_reconcile" | "langevin_micro_batch" | "diary_distillation"
+        "ladybug_reconcile"
+            | "obsidian_wiki_sync"
+            | "langevin_micro_batch"
+            | "diary_distillation"
     )
 }
 
@@ -165,6 +169,12 @@ impl CatnapMonitor {
     #[must_use]
     pub fn is_slice_running(&self) -> bool {
         self.slice_running.load(Ordering::Acquire)
+    }
+
+    /// Returns the shared cooperative preemption handle (`< 1 ms` abort check for long slices).
+    #[must_use]
+    pub fn preempt_flag(&self) -> Arc<AtomicBool> {
+        Arc::clone(&self.preempt_flag)
     }
 
     /// Clears active slice execution flag when a slice exits without completing (skipped/preempted/error).

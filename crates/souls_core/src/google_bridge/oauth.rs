@@ -586,8 +586,91 @@ pub fn import_gws_credentials_from_dir(
     Ok(Some(config))
 }
 
-/// Runs diagnostic probes across companion Google CLIs (`gws`, `nlm`, `gemini`, `clasp`),
-/// vault accounts, OAuth Testing/Production status, Keep Enterprise limits, and Routes v2 readiness.
+/// Masks an e-mail address so diagnostic logs and reports never leak raw PII (`FEEDBACK-007`).
+pub fn redact_email_for_doctor(email: &str) -> String {
+    let trimmed = email.trim();
+    let Some((local, domain)) = trimmed.split_once('@') else {
+        return "[REDACTED_EMAIL]".to_string();
+    };
+    if local.is_empty() || domain.is_empty() || !domain.contains('.') {
+        return "[REDACTED_EMAIL]".to_string();
+    }
+    let first_char = local.chars().next().unwrap_or('*');
+    format!("{first_char}***@{domain}")
+}
+
+/// Redacts any embedded e-mail tokens inside arbitrary diagnostic text (`FEEDBACK-007`).
+pub fn redact_emails_in_text(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for (idx, line) in text.split('\n').enumerate() {
+        if idx > 0 {
+            out.push('\n');
+        }
+        let mut first_word = true;
+        for token in line.split(' ') {
+            if !first_word {
+                out.push(' ');
+            }
+            first_word = false;
+            if let Some(at_pos) = token.find('@') {
+                let candidate = token.trim_matches(|c: char| {
+                    matches!(c, '(' | ')' | '[' | ']' | '<' | '>' | ',' | ';' | ':' | '"' | '\'')
+                });
+                let after = &token[at_pos + 1..];
+                if !candidate.is_empty() && after.contains('.') && !after.starts_with('.') {
+                    let prefix_len = token.find(candidate).unwrap_or(0);
+                    let suffix_start = prefix_len + candidate.len();
+                    out.push_str(&token[..prefix_len]);
+                    out.push_str(&redact_email_for_doctor(candidate));
+                    out.push_str(&token[suffix_start..]);
+                    continue;
+                }
+            }
+            out.push_str(token);
+        }
+    }
+    out
+}
+
+/// Parsed MCP server status summary extracted from `agy mcp list` (`FEEDBACK-008`).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct AgyMcpStatusSummary {
+    pub gemini_notebook_enabled: bool,
+    pub souls_engine_enabled: bool,
+    pub servers_detected: Vec<String>,
+}
+
+/// Parses the tabular output of `agy mcp list` into active server status flags.
+pub fn parse_agy_mcp_list(stdout: &str) -> AgyMcpStatusSummary {
+    let mut summary = AgyMcpStatusSummary::default();
+    for line in stdout.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with("NAME") || trimmed.starts_with("---") {
+            continue;
+        }
+        let cols: Vec<&str> = trimmed.split_whitespace().collect();
+        if cols.len() < 3 {
+            continue;
+        }
+        let name = cols[0].trim();
+        let status = cols[2].trim().to_ascii_lowercase();
+        let is_enabled = status == "enabled" || status == "active";
+        summary.servers_detected.push(format!("{name}={status}"));
+        if name.eq_ignore_ascii_case("gemini_notebook_mcp")
+            || name.eq_ignore_ascii_case("gemini-notebook-mcp")
+        {
+            summary.gemini_notebook_enabled = is_enabled;
+        } else if name.eq_ignore_ascii_case("souls_engine")
+            || name.eq_ignore_ascii_case("souls-engine")
+        {
+            summary.souls_engine_enabled = is_enabled;
+        }
+    }
+    summary
+}
+
+/// Runs diagnostic probes across companion Google CLIs (`gws`, `nlm`, `gemini`, `clasp`, `agy`),
+/// vault accounts (redacted), OAuth Testing/Production status, Keep Enterprise limits, and Routes v2 readiness.
 pub fn run_google_doctor(
     data_dir: &Path,
     vault: &GoogleMultiAccountVault,
@@ -601,7 +684,7 @@ pub fn run_google_doctor(
         .iter()
         .any(|a| a.has_nlm_bridge || a.psid.is_some() || a.sapisid.is_some());
 
-    let clis = std::thread::scope(|s| {
+    let (mut clis, agy_summary) = std::thread::scope(|s| {
         let h_gws = s.spawn(|| probe_cli("gws", has_oauth_account || gws_credentials_exist()));
         let h_nlm = s.spawn(|| probe_cli("nlm", has_nlm_account || nlm_auth_profile_exists()));
         let h_gemini = s.spawn(|| {
@@ -611,13 +694,34 @@ pub fn run_google_doctor(
             )
         });
         let h_clasp = s.spawn(|| probe_cli("clasp", clasp_auth_exists()));
-        vec![
-            h_gws.join().unwrap_or_else(|_| probe_cli_fallback("gws")),
-            h_nlm.join().unwrap_or_else(|_| probe_cli_fallback("nlm")),
-            h_gemini.join().unwrap_or_else(|_| probe_cli_fallback("gemini")),
-            h_clasp.join().unwrap_or_else(|_| probe_cli_fallback("clasp")),
-        ]
+        let h_agy = s.spawn(probe_agy_mcp_cli);
+        let agy_res = h_agy
+            .join()
+            .unwrap_or_else(|_| (probe_cli_fallback("agy"), AgyMcpStatusSummary::default()));
+        (
+            vec![
+                h_gws.join().unwrap_or_else(|_| probe_cli_fallback("gws")),
+                h_nlm.join().unwrap_or_else(|_| probe_cli_fallback("nlm")),
+                h_gemini.join().unwrap_or_else(|_| probe_cli_fallback("gemini")),
+                h_clasp.join().unwrap_or_else(|_| probe_cli_fallback("clasp")),
+                agy_res.0,
+            ],
+            agy_res.1,
+        )
     });
+
+    if agy_summary.gemini_notebook_enabled {
+        if let Some(nlm_probe) = clis.iter_mut().find(|c| c.name == "nlm") {
+            let suffix = " Antigravity MCP active: gemini_notebook_mcp=enabled (verified via `agy mcp list`).";
+            if !nlm_probe.notes.contains("agy mcp list") {
+                nlm_probe.notes.push_str(suffix);
+            }
+        }
+    }
+
+    for cli in &mut clis {
+        cli.notes = redact_emails_in_text(&cli.notes);
+    }
 
     let accounts_count = vault.accounts().len();
     let mut warnings = Vec::new();
@@ -633,7 +737,8 @@ pub fn run_google_doctor(
         if account.oauth_testing_mode_warning {
             warnings.push(format!(
                 "Account '{}' ({}) has oauth_testing_mode_warning=true: OAuth refresh tokens in Testing mode expire after 7 days.",
-                account.account_id, account.email
+                account.account_id,
+                redact_email_for_doctor(&account.email)
             ));
         }
     }
@@ -661,7 +766,7 @@ pub fn run_google_doctor(
         accounts_count,
         oauth_production_guidance: "Google Cloud Console -> APIs & Services -> OAuth consent screen: if Publishing status is 'Testing', refresh tokens expire every 7 days. Click 'Publish App' to switch to 'In Production' (for personal use with <= 100 personal/test accounts, you can operate without completing public Google verification by proceeding through the personal unverified-app consent prompt once)."
             .to_string(),
-        keep_enterprise_note: "Google Keep API is restricted exclusively to Google Workspace Enterprise domains with Domain-Wide Delegation. For personal @gmail.com accounts, Souls Engine automatically uses Google Tasks API + Obsidian Quick Capture (raw/inbox) instead of Keep."
+        keep_enterprise_note: "Google Keep API is restricted exclusively to Google Workspace Enterprise domains with Domain-Wide Delegation. For personal @gmail.com accounts, Souls Engine automatically uses Google Tasks API + Obsidian Quick Capture (staging/inbox) instead of Keep."
             .to_string(),
         routes_v2_ready,
         warnings,
@@ -740,7 +845,77 @@ fn probe_cli(name: &str, authenticated_hint: bool) -> GoogleCliProbeDto {
     }
 }
 
+fn probe_agy_mcp_cli() -> (GoogleCliProbeDto, AgyMcpStatusSummary) {
+    let Some(bin_path) = find_binary_on_path("agy") else {
+        return (
+            GoogleCliProbeDto {
+                name: "agy".to_string(),
+                installed: false,
+                path: None,
+                version: None,
+                authenticated: false,
+                notes: "Antigravity CLI ('agy') not found in PATH or standard Antigravity install directories."
+                    .to_string(),
+            },
+            AgyMcpStatusSummary::default(),
+        );
+    };
+
+    let version = run_version_probe(&bin_path, Duration::from_millis(5000));
+    let mcp_out = run_command_capture(&bin_path, &["mcp", "list"], Duration::from_millis(7000));
+    let summary = mcp_out
+        .as_deref()
+        .map(parse_agy_mcp_list)
+        .unwrap_or_default();
+
+    let nlm_state = if summary.gemini_notebook_enabled {
+        "enabled"
+    } else {
+        "absent_or_disabled"
+    };
+    let souls_state = if summary.souls_engine_enabled {
+        "enabled"
+    } else {
+        "absent_or_disabled"
+    };
+
+    let notes = if mcp_out.is_some() {
+        format!(
+            "Antigravity MCP: gemini_notebook_mcp={nlm_state}, souls_engine={souls_state}."
+        )
+    } else {
+        "Antigravity CLI present on disk; `agy mcp list` probe timed out or returned non-zero."
+            .to_string()
+    };
+
+    (
+        GoogleCliProbeDto {
+            name: "agy".to_string(),
+            installed: true,
+            path: Some(bin_path.display().to_string()),
+            version,
+            authenticated: summary.gemini_notebook_enabled || summary.souls_engine_enabled,
+            notes,
+        },
+        summary,
+    )
+}
+
 fn run_version_probe(bin_path: &Path, timeout: Duration) -> Option<String> {
+    let stdout = run_command_capture(bin_path, &["--version"], timeout)?;
+    let first_line = stdout.lines().next().unwrap_or("").trim().to_string();
+    if first_line.is_empty() {
+        None
+    } else {
+        Some(first_line)
+    }
+}
+
+/// Runs a subprocess safely on Windows with `stdin(Stdio::null())`, dedicated stdout/stderr
+/// drain threads (preventing 4 KB pipe deadlocks), and explicit timeout kill+wait.
+fn run_command_capture(bin_path: &Path, args: &[&str], timeout: Duration) -> Option<String> {
+    use std::io::Read;
+
     #[cfg(windows)]
     let mut cmd = {
         let is_batch = bin_path
@@ -749,59 +924,79 @@ fn run_version_probe(bin_path: &Path, timeout: Duration) -> Option<String> {
             .is_some_and(|e| e.eq_ignore_ascii_case("cmd") || e.eq_ignore_ascii_case("bat"));
         if is_batch {
             let mut c = Command::new("cmd");
-            c.args(["/C", &bin_path.to_string_lossy(), "--version"]);
+            c.arg("/C").arg(bin_path).args(args);
             c
         } else {
             let mut c = Command::new(bin_path);
-            c.arg("--version");
+            c.args(args);
             c
         }
     };
     #[cfg(not(windows))]
     let mut cmd = {
         let mut c = Command::new(bin_path);
-        c.arg("--version");
+        c.args(args);
         c
     };
 
     let mut child = cmd
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .env("GCM_INTERACTIVE", "never")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
         .ok()?;
 
+    let stdout_pipe = child.stdout.take();
+    let stderr_pipe = child.stderr.take();
+
+    let out_handle = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        if let Some(mut r) = stdout_pipe {
+            let _ = r.read_to_end(&mut buf);
+        }
+        String::from_utf8_lossy(&buf).to_string()
+    });
+    let err_handle = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        if let Some(mut r) = stderr_pipe {
+            let _ = r.read_to_end(&mut buf);
+        }
+        String::from_utf8_lossy(&buf).to_string()
+    });
+
     let start = Instant::now();
-    loop {
+    let succeeded = loop {
         match child.try_wait() {
-            Ok(Some(_status)) => {
-                let output = child.wait_with_output().ok()?;
-                let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
-                let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
-                let first_line = if !stdout.is_empty() {
-                    stdout.lines().next().unwrap_or("").trim().to_string()
-                } else {
-                    stderr.lines().next().unwrap_or("").trim().to_string()
-                };
-                return if first_line.is_empty() {
-                    None
-                } else {
-                    Some(first_line)
-                };
-            }
+            Ok(Some(status)) => break status.success(),
             Ok(None) => {
                 if start.elapsed() >= timeout {
                     let _ = child.kill();
                     let _ = child.wait();
-                    return None;
+                    break false;
                 }
                 std::thread::sleep(Duration::from_millis(25));
             }
             Err(_) => {
                 let _ = child.kill();
-                return None;
+                let _ = child.wait();
+                break false;
             }
         }
+    };
+
+    let stdout = out_handle.join().unwrap_or_default().trim().to_string();
+    let stderr = err_handle.join().unwrap_or_default().trim().to_string();
+    if !succeeded && stdout.is_empty() {
+        return None;
+    }
+    if !stdout.is_empty() {
+        Some(stdout)
+    } else if !stderr.is_empty() {
+        Some(stderr)
+    } else {
+        None
     }
 }
 
@@ -825,7 +1020,8 @@ pub fn find_binary_in_dirs(name: &str, search_dirs: &[PathBuf]) -> Option<PathBu
     None
 }
 
-/// Finds an executable binary on `PATH` and standard user tool directories (`~/.local/bin`, `~/.cargo/bin`, `%APPDATA%\npm`).
+/// Finds an executable binary on `PATH` and standard user tool directories
+/// (`~/.local/bin`, `~/.cargo/bin`, `%LOCALAPPDATA%\Programs\Antigravity\bin`, `%APPDATA%\npm`).
 pub fn find_binary_on_path(name: &str) -> Option<PathBuf> {
     let mut search_dirs: Vec<PathBuf> = Vec::new();
     if let Ok(path_env) = std::env::var("PATH") {
@@ -834,6 +1030,16 @@ pub fn find_binary_on_path(name: &str) -> Option<PathBuf> {
     if let Some(home) = home_dir_path() {
         search_dirs.push(home.join(".local").join("bin"));
         search_dirs.push(home.join(".cargo").join("bin"));
+    }
+    if let Ok(local_appdata) = std::env::var("LOCALAPPDATA") {
+        if !local_appdata.trim().is_empty() {
+            search_dirs.push(
+                PathBuf::from(local_appdata)
+                    .join("Programs")
+                    .join("Antigravity")
+                    .join("bin"),
+            );
+        }
     }
     if let Ok(appdata) = std::env::var("APPDATA") {
         if !appdata.trim().is_empty() {

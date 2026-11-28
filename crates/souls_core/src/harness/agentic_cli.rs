@@ -202,6 +202,20 @@ pub fn resolve_cli_executable(binary_name: &str) -> Option<PathBuf> {
     None
 }
 
+/// Headless git/credential environment overrides preventing GUI/TTY hangs in background CLIs (`BUG-003`).
+pub const HEADLESS_GIT_ENV_VARS: [(&str, &str); 2] = [
+    ("GIT_TERMINAL_PROMPT", "0"),
+    ("GCM_INTERACTIVE", "never"),
+];
+
+/// Applies non-interactive git/credential environment variables to a Tokio command.
+#[inline]
+pub fn apply_headless_git_env(cmd: &mut Command) {
+    for (key, val) in HEADLESS_GIT_ENV_VARS {
+        cmd.env(key, val);
+    }
+}
+
 /// Probes an agentic CLI on the host, capturing version if available.
 pub async fn probe_agentic_cli(kind: AgenticCliKind) -> AgenticCliInfo {
     let binary = kind.binary_name().to_string();
@@ -214,12 +228,14 @@ pub async fn probe_agentic_cli(kind: AgenticCliKind) -> AgenticCliInfo {
 
     if let Some(ref path) = resolved {
         // Attempt quick non-blocking version check
-        let version_cmd = Command::new(path)
-            .arg("--version")
+        let mut cmd = Command::new(path);
+        cmd.arg("--version")
+            .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
-            .kill_on_drop(true)
-            .output();
+            .kill_on_drop(true);
+        apply_headless_git_env(&mut cmd);
+        let version_cmd = cmd.output();
 
         if let Ok(Ok(out)) = tokio::time::timeout(Duration::from_secs(3), version_cmd).await {
             if out.status.success() {
@@ -348,6 +364,7 @@ impl AgenticHarnessDispatcher {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .kill_on_drop(true);
+        apply_headless_git_env(&mut process);
 
         let mut child = process.spawn().map_err(|e| {
             CoreError::SubprocessError(format!(
@@ -496,13 +513,15 @@ impl AgenticHarnessDispatcher {
 
     /// Transactionally rolls back any unstaged/staged dirty git files caused by a failed execution.
     pub async fn git_restore_dirty_files(working_dir: &Path) -> Vec<String> {
-        let status_output = match Command::new("git")
+        let mut status_cmd = Command::new("git");
+        status_cmd
             .arg("status")
             .arg("--porcelain")
             .current_dir(working_dir)
-            .output()
-            .await
-        {
+            .stdin(Stdio::null())
+            .kill_on_drop(true);
+        apply_headless_git_env(&mut status_cmd);
+        let status_output = match status_cmd.output().await {
             Ok(out) if out.status.success() => String::from_utf8_lossy(&out.stdout).to_string(),
             _ => return Vec::new(),
         };
@@ -522,15 +541,39 @@ impl AgenticHarnessDispatcher {
             return Vec::new();
         }
 
-        let _ = Command::new("git")
+        let mut restore_cmd = Command::new("git");
+        restore_cmd
             .arg("restore")
             .arg("--staged")
             .arg("--worktree")
             .arg(".")
             .current_dir(working_dir)
-            .output()
-            .await;
+            .stdin(Stdio::null())
+            .kill_on_drop(true);
+        apply_headless_git_env(&mut restore_cmd);
+        let _ = restore_cmd.output().await;
 
         dirty_files
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_bug003_headless_git_env_constants() {
+        assert!(HEADLESS_GIT_ENV_VARS.contains(&("GIT_TERMINAL_PROMPT", "0")));
+        assert!(HEADLESS_GIT_ENV_VARS.contains(&("GCM_INTERACTIVE", "never")));
+
+        let mut cmd = Command::new("git");
+        apply_headless_git_env(&mut cmd);
+        let envs: std::collections::HashMap<_, _> = cmd
+            .as_std()
+            .get_envs()
+            .filter_map(|(k, v)| Some((k.to_str()?.to_string(), v?.to_str()?.to_string())))
+            .collect();
+        assert_eq!(envs.get("GIT_TERMINAL_PROMPT").map(String::as_str), Some("0"));
+        assert_eq!(envs.get("GCM_INTERACTIVE").map(String::as_str), Some("never"));
     }
 }

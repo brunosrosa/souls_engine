@@ -57,9 +57,10 @@ pub use minions_google::{
 pub use oauth::{
     base64url_decode, base64url_encode, build_google_auth_url, exchange_code_for_tokens,
     find_binary_in_dirs, find_binary_on_path, import_gws_credentials,
-    import_gws_credentials_from_dir, missing_v0921_scopes, parse_google_client_secret_json,
-    recommended_scopes_for_kind, refresh_access_token, run_google_doctor, ImportedGwsConfig,
-    OAuth2Config, OAuthTokenResponse, ParsedOAuthClientJson, PkceChallenge,
+    import_gws_credentials_from_dir, missing_v0921_scopes, parse_agy_mcp_list,
+    parse_google_client_secret_json, recommended_scopes_for_kind, redact_email_for_doctor,
+    redact_emails_in_text, refresh_access_token, run_google_doctor, AgyMcpStatusSummary,
+    ImportedGwsConfig, OAuth2Config, OAuthTokenResponse, ParsedOAuthClientJson, PkceChallenge,
 };
 pub use pulse::{
     dispatch_external_pulse_alert, is_within_quiet_hours, should_dispatch_external,

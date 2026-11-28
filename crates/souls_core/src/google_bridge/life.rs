@@ -162,13 +162,26 @@ impl GoogleTasksClient {
 }
 
 /// Writes a PII-redacted, pure-LF Markdown quick-capture note with YAML frontmatter
-/// into `raw_inbox_dir` (Obsidian vault `raw/inbox/` fallback for Google Keep).
+/// into `staging_inbox_dir` (Obsidian vault `staging/inbox/` fallback for Google Keep).
+/// Rejects any target path inside immutable `raw/` per vault governance (`BUG-002`).
 pub fn quick_capture_to_obsidian(
-    raw_inbox_dir: &Path,
+    staging_inbox_dir: &Path,
     title: &str,
     body: &str,
     tags: &[String],
 ) -> Result<PathBuf, CoreError> {
+    if staging_inbox_dir.components().any(|comp| {
+        matches!(
+            comp,
+            std::path::Component::Normal(seg) if seg.to_string_lossy().eq_ignore_ascii_case("raw")
+        )
+    }) {
+        return Err(CoreError::SubprocessError(format!(
+            "Refusing quick capture into immutable raw/ directory '{}'; use staging/inbox/ instead.",
+            staging_inbox_dir.display()
+        )));
+    }
+
     let clean_title = sanitize_for_external_llm(title).replace("\r\n", "\n");
     let clean_body = sanitize_for_external_llm(body).replace("\r\n", "\n");
 
@@ -178,14 +191,14 @@ pub fn quick_capture_to_obsidian(
     let suffix = format!("{:02x}{:02x}{:02x}", suffix_bytes[0], suffix_bytes[1], suffix_bytes[2]);
     let filename = format!("{}_{}_{}.md", now.format("%Y%m%d_%H%M%S"), slug, suffix);
 
-    fs::create_dir_all(raw_inbox_dir).map_err(|e| {
+    fs::create_dir_all(staging_inbox_dir).map_err(|e| {
         CoreError::SubprocessError(format!(
             "Failed to create Obsidian quick capture directory '{}': {e}",
-            raw_inbox_dir.display()
+            staging_inbox_dir.display()
         ))
     })?;
 
-    let target_path = raw_inbox_dir.join(&filename);
+    let target_path = staging_inbox_dir.join(&filename);
     let mut clean_tags: Vec<String> = tags
         .iter()
         .map(|t| t.trim().trim_start_matches('#').to_string())

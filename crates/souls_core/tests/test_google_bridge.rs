@@ -6,8 +6,9 @@ use souls_core::google_bridge::{
     compute_sapisidhash, dispatch_external_pulse_alert, dispatch_gem_official_api,
     evaluate_action_policy, exchange_code_for_tokens, extract_video_id,
     import_gws_credentials_from_dir, is_within_quiet_hours, missing_v0921_scopes,
-    parse_captions_xml, prepare_google_corpus_tier0, quick_capture_to_obsidian,
-    recommended_scopes_for_kind, redact_google_secrets, refresh_access_token, run_google_doctor,
+    parse_agy_mcp_list, parse_captions_xml, prepare_google_corpus_tier0,
+    quick_capture_to_obsidian, recommended_scopes_for_kind, redact_email_for_doctor,
+    redact_emails_in_text, redact_google_secrets, refresh_access_token, run_google_doctor,
     sanitize_for_external_llm, scan_apps_script_security, should_dispatch_external,
     upcoming_birthdays, wrap_untrusted_content, AgentInboxStore, ClaspCliBridge,
     DocsScratchpadStore, GemsCatalogStore, GoogleAccountRecord, GoogleAppsScriptClient,
@@ -485,15 +486,35 @@ async fn test_pkce_rfc7636_oauth_mock_gws_import_and_doctor() {
 
     let report = run_google_doctor(&doc_dir, &vault);
     assert_eq!(report.accounts_count, 1);
-    assert_eq!(report.clis.len(), 4);
+    assert_eq!(report.clis.len(), 5);
+    assert!(report.clis.iter().any(|c| c.name == "agy"));
     assert!(report.oauth_production_guidance.contains("Testing"));
     assert!(report.oauth_production_guidance.contains("In Production"));
     assert!(report.keep_enterprise_note.contains("Tasks"));
     assert!(report.keep_enterprise_note.contains("Enterprise"));
+    assert!(report.keep_enterprise_note.contains("staging/inbox"));
+    assert!(!report.keep_enterprise_note.contains("raw/inbox"));
     assert!(report
         .warnings
         .iter()
-        .any(|w| w.contains("oauth_testing_mode_warning")));
+        .any(|w| w.contains("oauth_testing_mode_warning") && w.contains("p***@gmail.com")));
+    assert!(
+        report.warnings.iter().all(|w| !w.contains("p1@gmail.com")),
+        "Doctor warnings must redact account email PII: {:?}",
+        report.warnings
+    );
+
+    assert_eq!(redact_email_for_doctor("user@example.com"), "u***@example.com");
+    assert_eq!(
+        redact_emails_in_text("Account: user@example.com active"),
+        "Account: u***@example.com active"
+    );
+    let agy_sample = "NAME                 TYPE   STATUS   COMMAND/URL\n\
+gemini_notebook_mcp  stdio  enabled  notebooklm-mcp.exe\n\
+souls_engine         http   enabled  http://127.0.0.1:9123/mcp\n";
+    let parsed_agy = parse_agy_mcp_list(agy_sample);
+    assert!(parsed_agy.gemini_notebook_enabled);
+    assert!(parsed_agy.souls_engine_enabled);
 }
 
 // ============================================================================
@@ -1208,10 +1229,16 @@ async fn test_life_hub_tasks_contacts_routes_v2_and_youtube() {
     assert!(keep_err.contains("Enterprise"));
     assert!(keep_err.contains("Tasks"));
 
-    // Quick Capture to Obsidian (LF + YAML frontmatter + PII redaction)
+    // Quick Capture to Obsidian (LF + YAML frontmatter + PII redaction + staging/inbox guard)
     let tmp = tempdir().unwrap();
+    let staging_inbox = tmp.path().join("staging").join("inbox");
+    let raw_inbox = tmp.path().join("raw").join("inbox");
+    assert!(
+        quick_capture_to_obsidian(&raw_inbox, "Forbidden", "Body", &[]).is_err(),
+        "BUG-002 guard must reject writes under raw/"
+    );
     let capture_path = quick_capture_to_obsidian(
-        tmp.path(),
+        &staging_inbox,
         "Meeting Notes",
         "Use key ya29.secret_note_token in C:\\Users\\alice\\cfg.txt",
         &["meeting".to_string()],

@@ -1,9 +1,10 @@
 use std::collections::BTreeMap;
 
 use souls_core::{
-    compute_runmark_fingerprint, fold_aci_observation, is_non_idempotent_tool,
-    is_within_quiet_hours, normalize_posix_rel_path, scrub_candidate_environment, CatnapMonitor,
-    ConstitutionalPinVerifier, CordisMicrokernel, EffectUndoOp,
+    compute_runmark_fingerprint, fold_aci_observation, is_lightweight_zero_vram_slice,
+    is_non_idempotent_tool, is_within_quiet_hours, normalize_posix_rel_path,
+    scrub_candidate_environment, CatnapMonitor, ConstitutionalPinVerifier, CordisMicrokernel,
+    EffectUndoOp,
 };
 use souls_protocol::{CatnapConfigDto, HarnessComponentSlot};
 
@@ -245,15 +246,18 @@ fn test_v094_catnap_preemption_gates_backoff_and_runmark() {
     assert!(!blocked_hot);
     let (allowed_light, _) = monitor.evaluate_gate_for_slice(0, 65.0, 6.0, 14, Some("ladybug_reconcile"));
     assert!(allowed_light);
+    assert!(is_lightweight_zero_vram_slice("obsidian_wiki_sync"));
+    let (allowed_wiki, _) = monitor.evaluate_gate_for_slice(0, 65.0, 6.0, 14, Some("obsidian_wiki_sync"));
+    assert!(allowed_wiki);
 
     // Thermal hysteresis +5C (62 + 5 = 67C) does not abort at 65C once started, aborts above 67C
     assert!(!monitor.check_thermal_abort_in_flight(65.0));
     assert!(monitor.check_thermal_abort_in_flight(68.5));
 
-    // Round-robin cycling across all 5 canonical slice kinds
-    let rr1 = monitor.next_round_robin_slice_kind();
-    let rr2 = monitor.next_round_robin_slice_kind();
-    assert_ne!(rr1, rr2);
+    // Round-robin cycling across all 6 canonical slice kinds (including obsidian_wiki_sync)
+    let rr: Vec<&str> = (0..6).map(|_| monitor.next_round_robin_slice_kind()).collect();
+    assert!(rr.contains(&"obsidian_wiki_sync"));
+    assert_ne!(rr[0], rr[1]);
 
     let (blocked_active, _) = monitor.evaluate_gate(1, 54.0, 6.0, 14);
     assert!(!blocked_active);
