@@ -22,7 +22,7 @@ pub const MAX_MAPPED_HANDLES: usize = 16;
 pub const GGUF_MAGIC: [u8; 4] = *b"GGUF";
 
 /// Structured metadata information extracted in O(1) from GGUF header.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct GgufMetadataInfo {
     /// Model architecture family (e.g. "qwen2", "llama", "gemma2", "phi3").
     pub architecture: String,
@@ -40,6 +40,33 @@ pub struct GgufMetadataInfo {
     pub file_size_bytes: u64,
     /// Total number of key-value metadata pairs stored in header.
     pub kv_pairs_count: u64,
+    /// Tokenizer model name (`tokenizer.ggml.model`).
+    #[serde(default)]
+    pub tokenizer_model: Option<String>,
+    /// Tokenizer pre-tokenizer identifier (`tokenizer.ggml.pre`).
+    #[serde(default)]
+    pub tokenizer_pre: Option<String>,
+    /// Beginning-of-sequence token ID (`tokenizer.ggml.bos_token_id`).
+    #[serde(default)]
+    pub bos_token_id: Option<u32>,
+    /// End-of-sequence token ID (`tokenizer.ggml.eos_token_id`).
+    #[serde(default)]
+    pub eos_token_id: Option<u32>,
+    /// Vocabulary size (`tokenizer.ggml.tokens` len or `<arch>.vocab_size`).
+    #[serde(default)]
+    pub vocab_size: u32,
+    /// Fast structural tokenizer fingerprint computed in O(1) without allocating full vocab.
+    #[serde(default)]
+    pub vocab_fingerprint: Option<String>,
+    /// Hidden-state target layer indices for speculative drafters (`dflash.target_layers` / `eagle.target_layers`).
+    #[serde(default)]
+    pub target_layers: Vec<u32>,
+    /// Whether model embeds native Multi-Token Prediction heads (`nextn_predict_layers > 0` or `mtp.`/`nextn` tensors).
+    #[serde(default)]
+    pub has_mtp_heads: bool,
+    /// Whether model contains Markov transition head (`markov_w1`, distinguishes `draft-dspark` from `draft-dflash`).
+    #[serde(default)]
+    pub has_markov_head: bool,
 }
 
 /// Encapsulates a mapped GGUF file and its parsed metadata with explicit handle lifetime management.
@@ -355,6 +382,71 @@ pub fn inspect_gguf_metadata_o1(path: &Path) -> Result<GgufMetadataInfo, Inferen
     Ok(metadata)
 }
 
+fn fnv1a_update(hash: &mut u64, bytes: &[u8]) {
+    const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
+    for &b in bytes {
+        *hash ^= b as u64;
+        *hash = hash.wrapping_mul(FNV_PRIME);
+    }
+}
+
+fn try_read_gguf_string_val(slice: &[u8], cursor: usize) -> Option<(String, usize)> {
+    if cursor + 8 > slice.len() {
+        return None;
+    }
+    let s_len = u64::from_le_bytes(slice[cursor..cursor + 8].try_into().ok()?) as usize;
+    let start = cursor.checked_add(8)?;
+    let end = start.checked_add(s_len)?;
+    if end > slice.len() {
+        return None;
+    }
+    let s = std::str::from_utf8(&slice[start..end]).ok()?.to_string();
+    Some((s, end))
+}
+
+fn try_read_gguf_int_scalar(
+    slice: &[u8],
+    cursor: usize,
+    val_type: u32,
+) -> Result<Option<(Option<u64>, usize)>, InferenceError> {
+    let need = match val_type {
+        0 | 1 => 1,
+        2 | 3 => 2,
+        4 | 5 => 4,
+        10 | 11 => 8,
+        _ => return Ok(None),
+    };
+    if cursor + need > slice.len() {
+        return Err(InferenceError::GgufParseError(
+            "Unexpected EOF in integer scalar".into(),
+        ));
+    }
+    let val = match val_type {
+        0 => Some(slice[cursor] as u64),
+        1 => {
+            let v = slice[cursor] as i8;
+            if v >= 0 { Some(v as u64) } else { None }
+        }
+        2 => Some(u16::from_le_bytes(slice[cursor..cursor + 2].try_into().unwrap()) as u64),
+        3 => {
+            let v = i16::from_le_bytes(slice[cursor..cursor + 2].try_into().unwrap());
+            if v >= 0 { Some(v as u64) } else { None }
+        }
+        4 => Some(u32::from_le_bytes(slice[cursor..cursor + 4].try_into().unwrap()) as u64),
+        5 => {
+            let v = i32::from_le_bytes(slice[cursor..cursor + 4].try_into().unwrap());
+            if v >= 0 { Some(v as u64) } else { None }
+        }
+        10 => Some(u64::from_le_bytes(slice[cursor..cursor + 8].try_into().unwrap())),
+        11 => {
+            let v = i64::from_le_bytes(slice[cursor..cursor + 8].try_into().unwrap());
+            if v >= 0 { Some(v as u64) } else { None }
+        }
+        _ => unreachable!(),
+    };
+    Ok(Some((val, cursor + need)))
+}
+
 /// Parses the GGUF header from an in-memory byte slice.
 pub fn parse_gguf_slice(slice: &[u8], file_size_bytes: u64) -> Result<GgufMetadataInfo, InferenceError> {
     if slice.len() < 24 {
@@ -405,10 +497,22 @@ pub fn parse_gguf_slice(slice: &[u8], file_size_bytes: u64) -> Result<GgufMetada
     let mut context_length = 4096u64;
     let mut embedding_length = 2048u64;
     let mut block_count = 28u64;
+    let mut tokenizer_model: Option<String> = None;
+    let mut tokenizer_pre: Option<String> = None;
+    let mut bos_token_id: Option<u32> = None;
+    let mut eos_token_id: Option<u32> = None;
+    let mut kv_vocab_size: Option<u32> = None;
+    let mut tokens_arr_len: Option<u32> = None;
+    let mut token_sample_hash: Option<String> = None;
+    let mut target_layers: Vec<u32> = Vec::new();
+    let mut has_mtp_heads = false;
+    let mut has_markov_head = false;
+    let mut kv_completed = true;
 
     // 5. Parse KV entries up to the header boundary
     for _ in 0..kv_pairs_count {
         if cursor + 8 > slice.len() {
+            kv_completed = false;
             break;
         }
 
@@ -421,6 +525,7 @@ pub fn parse_gguf_slice(slice: &[u8], file_size_bytes: u64) -> Result<GgufMetada
         cursor += 8;
 
         if cursor + key_len + 4 > slice.len() {
+            kv_completed = false;
             break;
         }
 
@@ -438,46 +543,136 @@ pub fn parse_gguf_slice(slice: &[u8], file_size_bytes: u64) -> Result<GgufMetada
 
         // Extract key attributes
         if key_str == "general.architecture" && val_type == 8 {
-            // String type
-            if cursor + 8 <= slice.len() {
-                let s_len = u64::from_le_bytes(slice[cursor..cursor + 8].try_into().unwrap_or([0; 8])) as usize;
-                cursor += 8;
-                if cursor + s_len <= slice.len() {
-                    if let Ok(s) = std::str::from_utf8(&slice[cursor..cursor + s_len]) {
-                        architecture = s.to_string();
-                    }
-                    cursor += s_len;
-                    continue;
-                }
+            if let Some((s, next)) = try_read_gguf_string_val(slice, cursor) {
+                architecture = s;
+                cursor = next;
+                continue;
+            }
+        } else if key_str == "tokenizer.ggml.model" && val_type == 8 {
+            if let Some((s, next)) = try_read_gguf_string_val(slice, cursor) {
+                tokenizer_model = Some(s);
+                cursor = next;
+                continue;
+            }
+        } else if key_str == "tokenizer.ggml.pre" && val_type == 8 {
+            if let Some((s, next)) = try_read_gguf_string_val(slice, cursor) {
+                tokenizer_pre = Some(s);
+                cursor = next;
+                continue;
+            }
+        } else if key_str == "tokenizer.ggml.bos_token_id" {
+            if let Some((opt_v, next)) = try_read_gguf_int_scalar(slice, cursor, val_type)? {
+                bos_token_id = opt_v.and_then(|v| u32::try_from(v).ok());
+                cursor = next;
+                continue;
+            }
+        } else if key_str == "tokenizer.ggml.eos_token_id" {
+            if let Some((opt_v, next)) = try_read_gguf_int_scalar(slice, cursor, val_type)? {
+                eos_token_id = opt_v.and_then(|v| u32::try_from(v).ok());
+                cursor = next;
+                continue;
             }
         } else if key_str.ends_with(".context_length") {
-            if val_type == 4 && cursor + 4 <= slice.len() {
-                context_length = u32::from_le_bytes(slice[cursor..cursor + 4].try_into().unwrap_or([0; 4])) as u64;
-                cursor += 4;
-                continue;
-            } else if (val_type == 10 || val_type == 11) && cursor + 8 <= slice.len() {
-                context_length = u64::from_le_bytes(slice[cursor..cursor + 8].try_into().unwrap_or([0; 8]));
-                cursor += 8;
+            if let Some((opt_v, next)) = try_read_gguf_int_scalar(slice, cursor, val_type)? {
+                if let Some(v) = opt_v {
+                    context_length = v;
+                }
+                cursor = next;
                 continue;
             }
         } else if key_str.ends_with(".embedding_length") {
-            if val_type == 4 && cursor + 4 <= slice.len() {
-                embedding_length = u32::from_le_bytes(slice[cursor..cursor + 4].try_into().unwrap_or([0; 4])) as u64;
-                cursor += 4;
-                continue;
-            } else if (val_type == 10 || val_type == 11) && cursor + 8 <= slice.len() {
-                embedding_length = u64::from_le_bytes(slice[cursor..cursor + 8].try_into().unwrap_or([0; 8]));
-                cursor += 8;
+            if let Some((opt_v, next)) = try_read_gguf_int_scalar(slice, cursor, val_type)? {
+                if let Some(v) = opt_v {
+                    embedding_length = v;
+                }
+                cursor = next;
                 continue;
             }
         } else if key_str.ends_with(".block_count") {
-            if val_type == 4 && cursor + 4 <= slice.len() {
-                block_count = u32::from_le_bytes(slice[cursor..cursor + 4].try_into().unwrap_or([0; 4])) as u64;
-                cursor += 4;
+            if let Some((opt_v, next)) = try_read_gguf_int_scalar(slice, cursor, val_type)? {
+                if let Some(v) = opt_v {
+                    block_count = v;
+                }
+                cursor = next;
                 continue;
-            } else if (val_type == 10 || val_type == 11) && cursor + 8 <= slice.len() {
-                block_count = u64::from_le_bytes(slice[cursor..cursor + 8].try_into().unwrap_or([0; 8]));
-                cursor += 8;
+            }
+        } else if key_str.ends_with(".vocab_size") {
+            if let Some((opt_v, next)) = try_read_gguf_int_scalar(slice, cursor, val_type)? {
+                kv_vocab_size = opt_v.and_then(|v| u32::try_from(v).ok());
+                cursor = next;
+                continue;
+            }
+        } else if key_str.ends_with(".nextn_predict_layers") {
+            if let Some((opt_v, next)) = try_read_gguf_int_scalar(slice, cursor, val_type)? {
+                if opt_v.unwrap_or(0) > 0 {
+                    has_mtp_heads = true;
+                }
+                cursor = next;
+                continue;
+            }
+        } else if (key_str == "dflash.target_layers"
+            || key_str == "eagle.target_layers"
+            || key_str.ends_with(".target_layers"))
+            && val_type == 9
+            && cursor + 12 <= slice.len()
+        {
+            let item_type = u32::from_le_bytes(slice[cursor..cursor + 4].try_into().unwrap_or([0; 4]));
+            let arr_len = u64::from_le_bytes(slice[cursor + 4..cursor + 12].try_into().unwrap_or([0; 8])) as usize;
+            let mut next = cursor + 12;
+            let mut layers = Vec::with_capacity(arr_len.min(64));
+            let mut ok = true;
+            for _ in 0..arr_len {
+                match try_read_gguf_int_scalar(slice, next, item_type)? {
+                    Some((Some(v), c)) => {
+                        if let Ok(u) = u32::try_from(v) {
+                            layers.push(u);
+                        }
+                        next = c;
+                    }
+                    Some((None, c)) => {
+                        next = c;
+                    }
+                    None => {
+                        ok = false;
+                        break;
+                    }
+                }
+            }
+            if ok {
+                target_layers = layers;
+                cursor = next;
+                continue;
+            }
+        } else if key_str == "tokenizer.ggml.tokens" && val_type == 9 && cursor + 12 <= slice.len() {
+            let item_type = u32::from_le_bytes(slice[cursor..cursor + 4].try_into().unwrap_or([0; 4]));
+            let arr_len = u64::from_le_bytes(slice[cursor + 4..cursor + 12].try_into().unwrap_or([0; 8])) as usize;
+            if item_type == 8 {
+                tokens_arr_len = Some(u32::try_from(arr_len).unwrap_or(u32::MAX));
+                cursor += 12;
+                let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+                let tail_start = arr_len.saturating_sub(50);
+                for i in 0..arr_len {
+                    if cursor + 8 > slice.len() {
+                        return Err(InferenceError::GgufParseError("Unexpected EOF in tokens array".into()));
+                    }
+                    let s_len = u64::from_le_bytes(slice[cursor..cursor + 8].try_into().unwrap_or([0; 8])) as usize;
+                    cursor += 8;
+                    let end = cursor.checked_add(s_len).ok_or_else(|| {
+                        InferenceError::GgufParseError("Token length overflow in tokens array".into())
+                    })?;
+                    if end > slice.len() {
+                        return Err(InferenceError::GgufParseError("Token bytes exceeded slice bounds".into()));
+                    }
+                    if i < 200 || i >= tail_start {
+                        fnv1a_update(&mut hash, &(i as u64).to_le_bytes());
+                        fnv1a_update(&mut hash, &(s_len as u64).to_le_bytes());
+                        fnv1a_update(&mut hash, &slice[cursor..end]);
+                    }
+                    cursor = end;
+                }
+                if arr_len > 0 {
+                    token_sample_hash = Some(format!("{hash:016x}"));
+                }
                 continue;
             }
         }
@@ -485,6 +680,68 @@ pub fn parse_gguf_slice(slice: &[u8], file_size_bytes: u64) -> Result<GgufMetada
         // Skip unknown value types cleanly
         cursor = skip_gguf_value(slice, cursor, val_type)?;
     }
+
+    // 6. Inspect tensor table headers (pure metadata, zero weight reads).
+    // Synthetic tests often write dummy zero-padding instead of tensor entries, so break cleanly on invalid entries.
+    if kv_completed && tensor_count > 0 {
+        for _ in 0..tensor_count {
+            if cursor + 8 > slice.len() {
+                break;
+            }
+            let name_len = u64::from_le_bytes(slice[cursor..cursor + 8].try_into().unwrap_or([0; 8])) as usize;
+            if name_len == 0 || name_len > 512 {
+                break;
+            }
+            let Some(name_end) = cursor.checked_add(8).and_then(|c| c.checked_add(name_len)) else {
+                break;
+            };
+            if name_end + 4 > slice.len() {
+                break;
+            }
+            let Ok(tensor_name) = std::str::from_utf8(&slice[cursor + 8..name_end]) else {
+                break;
+            };
+            let lower_name = tensor_name.to_ascii_lowercase();
+            if lower_name.contains("mtp.") || lower_name.contains("nextn") {
+                has_mtp_heads = true;
+            }
+            if lower_name.contains("markov_w1") {
+                has_markov_head = true;
+            }
+
+            let n_dims = u32::from_le_bytes(slice[name_end..name_end + 4].try_into().unwrap_or([0; 4])) as usize;
+            if n_dims > 16 {
+                break;
+            }
+            let Some(next_cursor) = name_end
+                .checked_add(4)
+                .and_then(|c| n_dims.checked_mul(8).and_then(|d| c.checked_add(d)))
+                .and_then(|c| c.checked_add(12))
+            else {
+                break;
+            };
+            if next_cursor > slice.len() {
+                break;
+            }
+            cursor = next_cursor;
+        }
+    }
+
+    let vocab_size = tokens_arr_len.or(kv_vocab_size).unwrap_or(0);
+    let vocab_fingerprint = token_sample_hash.map(|sample_hex| {
+        format!(
+            "{}:{}:{}:{}:{}",
+            tokenizer_model.as_deref().unwrap_or("none"),
+            bos_token_id
+                .map(|v| v.to_string())
+                .unwrap_or_else(|| "none".to_string()),
+            eos_token_id
+                .map(|v| v.to_string())
+                .unwrap_or_else(|| "none".to_string()),
+            vocab_size,
+            sample_hex
+        )
+    });
 
     Ok(GgufMetadataInfo {
         architecture,
@@ -495,6 +752,15 @@ pub fn parse_gguf_slice(slice: &[u8], file_size_bytes: u64) -> Result<GgufMetada
         version,
         file_size_bytes,
         kv_pairs_count,
+        tokenizer_model,
+        tokenizer_pre,
+        bos_token_id,
+        eos_token_id,
+        vocab_size,
+        vocab_fingerprint,
+        target_layers,
+        has_mtp_heads,
+        has_markov_head,
     })
 }
 
@@ -511,7 +777,10 @@ fn skip_gguf_value(slice: &[u8], mut cursor: usize, val_type: u32) -> Result<usi
                 return Err(InferenceError::GgufParseError("Unexpected EOF in string value".into()));
             }
             let s_len = u64::from_le_bytes(slice[cursor..cursor + 8].try_into().unwrap_or([0; 8])) as usize;
-            cursor += 8 + s_len;
+            cursor = cursor
+                .checked_add(8)
+                .and_then(|c| c.checked_add(s_len))
+                .ok_or_else(|| InferenceError::GgufParseError("GGUF string length overflow".into()))?;
         }
         9 => {
             // array: item_type (u32) + len (u64) + items
@@ -522,8 +791,24 @@ fn skip_gguf_value(slice: &[u8], mut cursor: usize, val_type: u32) -> Result<usi
             let arr_len = u64::from_le_bytes(slice[cursor + 4..cursor + 12].try_into().unwrap_or([0; 8])) as usize;
             cursor += 12;
 
-            for _ in 0..arr_len {
-                cursor = skip_gguf_value(slice, cursor, item_type)?;
+            let fixed_elem_size = match item_type {
+                0 | 1 | 7 => Some(1usize),
+                2 | 3 => Some(2usize),
+                4..=6 => Some(4usize),
+                10..=12 => Some(8usize),
+                _ => None,
+            };
+            if let Some(elem_size) = fixed_elem_size {
+                let total_bytes = arr_len.checked_mul(elem_size).ok_or_else(|| {
+                    InferenceError::GgufParseError("GGUF array byte size overflow".into())
+                })?;
+                cursor = cursor.checked_add(total_bytes).ok_or_else(|| {
+                    InferenceError::GgufParseError("GGUF array cursor overflow".into())
+                })?;
+            } else {
+                for _ in 0..arr_len {
+                    cursor = skip_gguf_value(slice, cursor, item_type)?;
+                }
             }
         }
         _ => {
@@ -727,5 +1012,109 @@ mod tests {
         // Final strict boundary assertions
         assert_eq!(pool.len(), MAX_MAPPED_HANDLES);
         assert_eq!(pool.active_handles(), MAX_MAPPED_HANDLES);
+    }
+
+    fn push_gguf_str(buf: &mut Vec<u8>, s: &str) {
+        buf.extend_from_slice(&(s.len() as u64).to_le_bytes());
+        buf.extend_from_slice(s.as_bytes());
+    }
+
+    fn push_gguf_kv_str(buf: &mut Vec<u8>, key: &str, val: &str) {
+        push_gguf_str(buf, key);
+        buf.extend_from_slice(&8u32.to_le_bytes());
+        push_gguf_str(buf, val);
+    }
+
+    fn push_gguf_kv_u32(buf: &mut Vec<u8>, key: &str, val: u32) {
+        push_gguf_str(buf, key);
+        buf.extend_from_slice(&4u32.to_le_bytes());
+        buf.extend_from_slice(&val.to_le_bytes());
+    }
+
+    fn push_gguf_tensor(buf: &mut Vec<u8>, name: &str, dims: &[u64]) {
+        push_gguf_str(buf, name);
+        buf.extend_from_slice(&(dims.len() as u32).to_le_bytes());
+        for d in dims {
+            buf.extend_from_slice(&d.to_le_bytes());
+        }
+        buf.extend_from_slice(&0u32.to_le_bytes()); // F32
+        buf.extend_from_slice(&0u64.to_le_bytes()); // offset
+    }
+
+    #[test]
+    fn test_gguf_o1_extracts_tokenizer_fingerprint_layers_mtp_and_markov() {
+        let build_buf = |mutated_last_token: Option<&str>| {
+            let mut buf = Vec::new();
+            buf.extend_from_slice(&GGUF_MAGIC);
+            buf.extend_from_slice(&3u32.to_le_bytes());
+            buf.extend_from_slice(&3u64.to_le_bytes()); // 3 tensors
+            buf.extend_from_slice(&10u64.to_le_bytes()); // 10 KV pairs
+
+            push_gguf_kv_str(&mut buf, "general.architecture", "dflash");
+            push_gguf_kv_u32(&mut buf, "dflash.embedding_length", 2560);
+            push_gguf_kv_u32(&mut buf, "dflash.block_count", 5);
+            push_gguf_kv_u32(&mut buf, "dflash.vocab_size", 300);
+            push_gguf_kv_u32(&mut buf, "dflash.nextn_predict_layers", 1);
+            push_gguf_kv_str(&mut buf, "tokenizer.ggml.model", "gpt2");
+            push_gguf_kv_str(&mut buf, "tokenizer.ggml.pre", "spark2_5");
+            push_gguf_kv_u32(&mut buf, "tokenizer.ggml.bos_token_id", 0);
+            push_gguf_kv_u32(&mut buf, "tokenizer.ggml.eos_token_id", 1);
+
+            // dflash.target_layers = [3, 11, 19, 26, 34]
+            push_gguf_str(&mut buf, "dflash.target_layers");
+            buf.extend_from_slice(&9u32.to_le_bytes()); // array
+            buf.extend_from_slice(&4u32.to_le_bytes()); // uint32 items
+            buf.extend_from_slice(&5u64.to_le_bytes()); // len = 5
+            for layer in [3u32, 11, 19, 26, 34] {
+                buf.extend_from_slice(&layer.to_le_bytes());
+            }
+
+            // Note: bump KV count to 11 so tokens is included too
+            let kv_pos = 16;
+            buf[kv_pos..kv_pos + 8].copy_from_slice(&11u64.to_le_bytes());
+
+            // tokenizer.ggml.tokens (300 items)
+            push_gguf_str(&mut buf, "tokenizer.ggml.tokens");
+            buf.extend_from_slice(&9u32.to_le_bytes()); // array
+            buf.extend_from_slice(&8u32.to_le_bytes()); // string items
+            buf.extend_from_slice(&300u64.to_le_bytes());
+            for i in 0..300usize {
+                if i == 299 {
+                    if let Some(tok) = mutated_last_token {
+                        push_gguf_str(&mut buf, tok);
+                        continue;
+                    }
+                }
+                push_gguf_str(&mut buf, &format!("tok_{i}"));
+            }
+
+            // Tensor table entries (no weight bytes needed for metadata test)
+            push_gguf_tensor(&mut buf, "blk.0.attn_gate.weight", &[2560, 2560]);
+            push_gguf_tensor(&mut buf, "markov_w1.weight", &[2560, 128]);
+            push_gguf_tensor(&mut buf, "mtp.0.weight", &[2560, 2560]);
+            buf
+        };
+
+        let buf_a = build_buf(None);
+        let info_a = parse_gguf_slice(&buf_a, buf_a.len() as u64).expect("parse buf_a");
+        assert_eq!(info_a.architecture, "dflash");
+        assert_eq!(info_a.embedding_length, 2560);
+        assert_eq!(info_a.block_count, 5);
+        assert_eq!(info_a.vocab_size, 300);
+        assert_eq!(info_a.tokenizer_model.as_deref(), Some("gpt2"));
+        assert_eq!(info_a.tokenizer_pre.as_deref(), Some("spark2_5"));
+        assert_eq!(info_a.bos_token_id, Some(0));
+        assert_eq!(info_a.eos_token_id, Some(1));
+        assert_eq!(info_a.target_layers, vec![3, 11, 19, 26, 34]);
+        assert!(info_a.has_mtp_heads);
+        assert!(info_a.has_markov_head);
+        assert!(info_a.vocab_fingerprint.is_some());
+
+        let buf_b = build_buf(Some("mutated_tail_tok"));
+        let info_b = parse_gguf_slice(&buf_b, buf_b.len() as u64).expect("parse buf_b");
+        assert_ne!(
+            info_a.vocab_fingerprint, info_b.vocab_fingerprint,
+            "Changing a sampled token in tail-50 must alter vocab_fingerprint"
+        );
     }
 }
