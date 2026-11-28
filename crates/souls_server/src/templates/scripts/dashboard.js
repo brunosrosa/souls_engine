@@ -5607,8 +5607,9 @@
       const kb = report.kanban_db_audit;
       if (kanbanBadge) {
         if (kb && kb.readable) {
-          const archivedCount = Number(kb.archived_tasks || 0);
-          const blockedCount = Number(kb.blocked_tasks || 0);
+          const byStatus = kb.counts_by_status || {};
+          const archivedCount = Number(byStatus.archived ?? kb.archived_tasks ?? 0);
+          const blockedCount = Number(byStatus.blocked ?? kb.blocked_tasks ?? 0);
           const residualCount = Number(kb.archived_with_residual_block_kind || 0);
           const hasRisk = Boolean(kb.stale_echo_risk);
           kanbanBadge.classList.remove('is-hidden', 'customs-pill-ok', 'customs-pill-warn', 'customs-pill-crit');
