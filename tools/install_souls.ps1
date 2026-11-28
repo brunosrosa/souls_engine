@@ -7,7 +7,8 @@ param(
     [string]$SourceDir  = "Z:\souls_engine",
     [string]$VhdxPath   = "C:\dev_projects\Souls_FORGE.vhdx",
     [string]$ModelsDir  = "$env:USERPROFILE\llm_local_models",
-    [switch]$SkipBuild
+    [switch]$SkipBuild,
+    [switch]$CleanDebugCache
 )
 
 $ErrorActionPreference = "Stop"
@@ -64,28 +65,37 @@ $candidates = @(
     "Z:\souls_engine\target\x86_64-pc-windows-msvc\release\souls_server.exe",
     "Z:\souls_engine\target\release\souls_server.exe"
 )
+$arenaCandidates = @(
+    "Z:\souls_engine\target\x86_64-pc-windows-msvc\release\souls_arena.exe",
+    "Z:\souls_engine\target\release\souls_arena.exe"
+)
 $serverExeSource = $candidates | Where-Object { Test-Path $_ } | Sort-Object { (Get-Item $_).LastWriteTime } -Descending | Select-Object -First 1
+$arenaExeSource = $arenaCandidates | Where-Object { Test-Path $_ } | Sort-Object { (Get-Item $_).LastWriteTime } -Descending | Select-Object -First 1
 
-if (-not $serverExeSource -and -not $SkipBuild) {
-    Write-Host "  -> Compilando binário nativo release com MSVC (cargo build --release -p souls_server)..." -ForegroundColor Yellow
+if ((-not $serverExeSource -or -not $arenaExeSource) -and -not $SkipBuild) {
+    Write-Host "  -> Compilando binários nativos release com MSVC (cargo build --release -p souls_server -p souls_llm_local_arena)..." -ForegroundColor Yellow
     Push-Location "Z:\souls_engine"
     try {
-        cargo build --release -p souls_server
+        cargo build --release -p souls_server -p souls_llm_local_arena
         if ($LASTEXITCODE -ne 0) {
-            Write-Error "Falha na compilação release do souls_server."
+            Write-Error "Falha na compilação release de souls_server / souls_llm_local_arena."
             exit 1
         }
     } finally {
         Pop-Location
     }
     $serverExeSource = $candidates | Where-Object { Test-Path $_ } | Sort-Object { (Get-Item $_).LastWriteTime } -Descending | Select-Object -First 1
+    $arenaExeSource = $arenaCandidates | Where-Object { Test-Path $_ } | Sort-Object { (Get-Item $_).LastWriteTime } -Descending | Select-Object -First 1
 }
 
 if (-not (Test-Path $serverExeSource)) {
-    Write-Error "Binário release souls_server.exe não encontrado em $releaseTargetDir."
+    Write-Error "Binário release souls_server.exe não encontrado."
     exit 1
 }
 Write-Host "  ✓ Binário fonte validado: $serverExeSource" -ForegroundColor Green
+if ($arenaExeSource -and (Test-Path $arenaExeSource)) {
+    Write-Host "  ✓ Binário Arena validado: $arenaExeSource" -ForegroundColor Green
+}
 
 # ============================================================================
 # ETAPA 3: INSTALAÇÃO EM %LOCALAPPDATA%\SoulsEngine
@@ -104,13 +114,19 @@ if ($running) {
     Start-Sleep -Milliseconds 1200
 }
 
-# 1. Copia binários com identidade dupla
+# 1. Copia binários com identidade dupla + CLI souls_arena.exe
 $installedServerExe = Join-Path $InstallDir "souls_server.exe"
 $installedEngineExe = Join-Path $InstallDir "souls_engine.exe"
+$installedArenaExe  = Join-Path $InstallDir "souls_arena.exe"
 
 Copy-Item -Path $serverExeSource -Destination $installedServerExe -Force
 Copy-Item -Path $serverExeSource -Destination $installedEngineExe -Force
-Write-Host "  ✓ Copiados binários nativos: souls_server.exe e souls_engine.exe." -ForegroundColor Green
+if ($arenaExeSource -and (Test-Path $arenaExeSource)) {
+    Copy-Item -Path $arenaExeSource -Destination $installedArenaExe -Force
+    Write-Host "  ✓ Copiados binários nativos: souls_server.exe, souls_engine.exe e souls_arena.exe." -ForegroundColor Green
+} else {
+    Write-Host "  ✓ Copiados binários nativos: souls_server.exe e souls_engine.exe." -ForegroundColor Green
+}
 
 # 2. Copia pasta de branding e ícones
 $assetsBrandingDir = Join-Path $InstallDir "assets\branding"
@@ -327,6 +343,14 @@ if (-not (Test-Path $whisperModelBin)) {
         } catch {
             Write-Warning "Aviso ao baixar Whisper Base: $_ (pode ativar depois via Cockpit)."
         }
+    }
+}
+
+if ($CleanDebugCache) {
+    $cleanScript = Join-Path $SourceDir "tools\clean_build_cache.ps1"
+    if (Test-Path $cleanScript) {
+        Write-Host "`n[Faxina] Limpando cache de build debug em $SourceDir..." -ForegroundColor Cyan
+        & $cleanScript -SourceDir $SourceDir
     }
 }
 

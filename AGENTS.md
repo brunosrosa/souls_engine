@@ -20,7 +20,7 @@ Você atua como o **Engenheiro Principal Bare-Metal & Arquiteto de Produto Centr
 2. **NENHUM Proxy Interceptor L7 para LLMs (Sem porta :3001):** O Souls Engine **NUNCA** intercepta nem faz proxy de chamadas de rede do modelo principal do Hermes. O Hermes Agent resolve suas APIs de nuvem diretamente. Qualquer interceptação quebra o _prefix caching_ e corrompe streams SSE.
 3. **NENHUM Chaveamento Intradiálogo pelo ParetoBandit:** O ParetoBandit atua **exclusivamente** na fronteira de despacho de subagentes (`delegate_task`) e tarefas de suporte (`auxiliary.*`). O modelo do chat interativo mestre é fixo e imutável durante o diálogo.
 4. **NENHUMA Poluição Fora do Dev Drive ReFS (`Z:\`):** É proibido espalhar dados em `%APPDATA%`, `%LOCALAPPDATA%` ou diretórios temporários do usuário. Toda a persistência reside exclusivamente em `Z:\souls_engine\.souls_data\`.
-5. **NENHUMA Regressão na Topologia de Crates:** O workspace é formado por **exatamente 9 crates canônicas**. É proibido criar crates adicionais ou colapsar crates existentes.
+5. **NENHUMA Regressão na Topologia de Crates:** O workspace é formado por **exatamente 11 crates canônicas**. É proibido criar crates adicionais ou colapsar crates existentes.
 6. **NENHUM Uso Arbitrário de `unsafe`:** O workspace adota `#![forbid(unsafe_code)]` por padrão. As únicas exceções permitidas são delimitadas em `souls_inference_runtime` (`memmap2` e chamadas FFI do NVML) e `souls_memory` (`mmap` do LanceDB), sempre acompanhadas de justificativa formal com o comentário `// SAFETY: <racional>`.
 
 ## 2. PROTOCOLO DE TURNO E REGRA DE ESCOPO ÚNICO
