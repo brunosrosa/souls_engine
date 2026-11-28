@@ -772,6 +772,36 @@ só é usado **depois** da execução em `batteries/type1_hardware.rs:60-66`, pa
 conteúdo**, mas um checkout/pull ou diff contra `origin/main` o faria desaparecer.
 Nenhum commit/push foi feito por mim — fica com Bruno.
 
+---
+
+## Validação e Fechamento `v0.9.4+7` + `inference-optimisation` (2026-11-28)
+
+### 1. Resolução dos 5 patches da FILA ANTIGRAVITY
+
+| # | Arquivo | Patch aplicado | Status & Evidência medida |
+|---|---|---|---|
+| 1 | `crates/souls_llm_local_arena/src/batteries/type4_speculative.rs` | `.arg("-no-cnv")` → `.arg("-st")` + migração para `llama-cli.exe` (`--perf`, `-md`, `--spec-type`, `--spec-draft-n-max`) com subprocesso acotado (`Stdio::null()` + timeout) e sweep `k=1,2,4` separando `ms/step` e aceitação | ✅ Resolvido (`4dee139`). Zero `error: invalid argument`. Em `spark-x2-6-4b-dspark-32k`, `llama-cli` b12144 revelou erro real do arquivo GGUF (`check_tensor_dims: tensor 'blk.0.attn_q_norm.weight' not found`) sem cair em fallback falso de 38 tps. Em `qwen3-5-4b-uncensored` + `qwen2-5-coder-0-5b`, o sweep `k=1,2,4` rodou de ponta a ponta. |
+| 2 | `crates/souls_llm_local_arena/src/harness/nvml_guard.rs` & `lib.rs` | Piso `VRAM < 800 MB` em `check_hardware_safeguards` + novo gate model-aware `check_hardware_safeguards_for_model` (`modelo + extra_mb + margem KV <= vram_free_mb`) invocado antes da execução nas baterias e em `ArenaRunner` | ✅ Resolvido (`4dee139`). Ao rodar `nemotron-3-5-bolt-dflash-q8-0` na RTX 2060 com `4.666 MB` livres, abortou com `4666 MB livres < 4854 MB necessários` antes de provocar spillover PCIe. |
+| 3 | `crates/souls_llm_local_arena/src/bin/souls_arena.rs` | Filtro sem match aborta com `ExitCode::FAILURE` sem injetar nem persistir `Qwen3.5-4B-Coder-Synthetic.gguf` | ✅ Resolvido (`4dee139`). Validado em Gate 2 (`--model __inexistente_xyz__` → exit `1`). |
+| 4 | `crates/souls_llm_local_arena/src/bin/souls_arena.rs` | `--help` corrigido para `default: llama-cpu p/ Tier 0/0.5, llama-cuda p/ demais` (+ flag `--reps <N>`) | ✅ Resolvido (`4dee139`). Validado no `--help` do binário release. |
+| 5 | `crates/souls_inference_runtime/src/nvml.rs` & `crates/souls_llm_local_arena/src/harness/nvml_guard.rs` | `current_process_ram_mb()` real via Win32 `K32GetProcessMemoryInfo` (mantendo `#![forbid(unsafe_code)]` fora de `souls_inference_runtime`) | ✅ Resolvido (`c3b06a5` + `4dee139`). Gate 5 reportou `RAM(MB) = 32.8` no Windows 11. |
+
+### 2. Melhorias verificáveis integradas (`v0.9.4+7`) + `inference-optimisation`
+
+- **Contagem por `usage` & prefix caching explícito (`3a11d96` / `c3b06a5`):** `ManagedLlamaServer` agora lança `llama-server` com `--cache-prompt` e `--cache-reuse 256`; `routes/chat.rs` encaminha `chat_template_kwargs`/`cache_prompt`/`seed`, injeta `stream_options.include_usage=true` em streaming, e normaliza `timings.cache_n` → `usage.prompt_tokens_details.cached_tokens`. Confirmado ao vivo no Gate 7 (`turn2_cached_tokens = 264`, `hit: true`).
+- **Skill `inference-optimisation` instalada e adaptada:** Copiada com preservação de `SKILL.md`, `PROMPT.md`, `LICENSE`, `references/*` e `scripts/*` (MIT, upstream `fda968e`) para `.agents/skills/inference-optimisation/` e sincronizada para `%LOCALAPPDATA%\hermes\skills\souls-engine\` via `sync_skills.ps1`. Scripts adaptados para Windows 11 + git-bash + RTX 2060 6 GB (`mem.sh` via `nvidia-smi` + `/health`; `queue.sh` com lock `%TEMP%` e fallback `msvcrt.locking`; `bench.py` com `base_url=http://127.0.0.1:9123`, `GetSystemPowerStatus`, normalização MSYS `/z/...` e `--check-prefix-cache`; `ceiling.py --measure-host-bw`). Integrada como **Passo 8** em `souls-local-arena` em **modo proposta (`PROPOSE_ONLY`)**.
+- **Medições reais de referência (RTX 2060 Mobile 6 GB, b12144, WDDM):**
+  - `ceiling.py --measure-host-bw` (`LFM3-1.7B-Q4_K_M`, `1,091 GB`): **`128,19 GB/s`** efetivos (`117,46 tok/s` decode, `3.750,7 tok/s` prefill 512).
+  - `queue.sh baseline-rtx2060` (`bench.py --reps 6` via `:9123` / `usage`): **`c1_decode = 97,34 tok/s`** (`92,6%` do teto prático `105,2 tok/s`), `prefill_4096 = 3.236,2 tok/s`, `ttft_short = 109,0 ms`, `turn2_cached_tokens = 264`, `mem_peak = 3,08 GiB`, `flags = []`.
+  - `souls_arena run --type 1 --model lfm3-1-7b-q4-k-m --engine llama-cuda`: `TPS(med) = 44,9` (`Reps=6`, `Teto=35,9%`, `VRAM=1.484 MB`, `RAM=32,8 MB`, `NOMINAL`).
+  - `souls_arena run --type 5 --model lfm3-1-7b-q4-k-m --engine llama-cuda`: `50%(16k): FAIL`, `100%(32k): FAIL` (`Decl: 256k`, `Eff: 0k`, `RETRIEVAL_FAILED`) — sem extrapolação falsa de 8k para 16k/32k; nenhum config deve ser promovido como `"best"` sem passar no gate de contexto cheio (`gotchas.md` e regra 6 de `SKILL.md`).
+- **Compilação e testes verdes no workspace:**
+  - `souls_inference_runtime`: `65/65` PASS (`c3b06a5`)
+  - `souls_llm_local_arena`: `26/26` PASS (`4dee139`)
+  - `souls_server`: `100/100` PASS (`3a11d96`)
+  - `cargo check --workspace --tests` (`v0.9.4+7`): 0 erros, 0 warnings; `souls_engine.exe`/`souls_server.exe` (`670f1338...`) e `souls_arena.exe` (`b61e6d4e...`) reimplantados em `%LOCALAPPDATA%\SoulsEngine\` e saudáveis em `http://127.0.0.1:9123/health`.
+
+
 
 
 
