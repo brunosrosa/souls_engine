@@ -411,6 +411,20 @@ impl Tier1GenerativeEngine {
 
         let latency_ms = start.elapsed().as_millis() as u64;
 
+        let live_vram_mb = if self.gpu_layers > 0 {
+            if snapshot.vram_allocated_mb > 0 {
+                snapshot.vram_allocated_mb
+            } else {
+                self.model_path
+                    .as_deref()
+                    .and_then(|p| std::fs::metadata(p).ok())
+                    .map(|m| (m.len() / (1024 * 1024)) as u32)
+                    .unwrap_or(0)
+            }
+        } else {
+            0
+        };
+
         Ok(GenOutput {
             text: raw_text,
             json_value: json_val,
@@ -418,7 +432,7 @@ impl Tier1GenerativeEngine {
             padded_prompt_tokens,
             completion_tokens,
             total_latency_ms: latency_ms,
-            vram_used_mb: if self.gpu_layers > 0 { 2_100 + 900 } else { 0 },
+            vram_used_mb: live_vram_mb,
             kv_cache_mode: format!(
                 "Asymmetric(K={}, V={}, FlashAttn={}, PadToken={}, 64Aligned={})",
                 self.kv_config.type_k.as_str(),
@@ -554,7 +568,7 @@ impl Tier1GenerativeEngine {
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::null());
 
-        let timeout = resolve_llama_timeout();
+        let timeout = resolve_llama_timeout_for_prompt(prompt.len());
         let run_result = spawn_command_with_timeout(&mut cmd, timeout);
 
         if let Some(ref pf) = temp_prompt_file {
@@ -656,6 +670,18 @@ impl Tier1GenerativeEngine {
 
         let latency_ms = start.elapsed().as_millis() as u64;
 
+        let live_vram_mb = if self.gpu_layers > 0 {
+            if snapshot.vram_allocated_mb > 0 {
+                snapshot.vram_allocated_mb
+            } else {
+                std::fs::metadata(model_path)
+                    .map(|m| (m.len() / (1024 * 1024)) as u32)
+                    .unwrap_or(0)
+            }
+        } else {
+            0
+        };
+
         Ok(GenOutput {
             text: raw_text,
             json_value: json_val,
@@ -663,7 +689,7 @@ impl Tier1GenerativeEngine {
             padded_prompt_tokens,
             completion_tokens,
             total_latency_ms: latency_ms,
-            vram_used_mb: if self.gpu_layers > 0 { 2_100 + 900 } else { 0 },
+            vram_used_mb: live_vram_mb,
             kv_cache_mode: format!(
                 "Asymmetric(K={}, V={}, FlashAttn={}, PadToken={}, 64Aligned={})",
                 self.kv_config.type_k.as_str(),
@@ -996,12 +1022,18 @@ impl Default for Tier1GenerativeEngine {
 
 /// Resolves bounded execution timeout for `llama-completion` subprocesses.
 fn resolve_llama_timeout() -> std::time::Duration {
-    let secs = std::env::var("SOULS_LLAMA_TIMEOUT_SECS")
-        .ok()
-        .and_then(|v| v.trim().parse::<u64>().ok())
-        .unwrap_or(60)
-        .clamp(1, 300);
-    std::time::Duration::from_secs(secs)
+    resolve_llama_timeout_for_prompt(0)
+}
+
+/// Resolves timeout bounded for `llama-completion` / `llama-bench`, expanding to 180s for long prompts (>32 KB).
+pub fn resolve_llama_timeout_for_prompt(prompt_bytes: usize) -> std::time::Duration {
+    if let Ok(raw) = std::env::var("SOULS_LLAMA_TIMEOUT_SECS") {
+        if let Ok(secs) = raw.trim().parse::<u64>() {
+            return std::time::Duration::from_secs(secs.clamp(1, 600));
+        }
+    }
+    let default_secs = if prompt_bytes > 32_000 { 180 } else { 60 };
+    std::time::Duration::from_secs(default_secs)
 }
 
 /// Spawns `cmd`, drains `stdout` on a dedicated reader thread to prevent pipe deadlocks,
@@ -1203,5 +1235,11 @@ mod tests {
         if let Some(ref path) = comp_bin {
             assert!(path.exists());
         }
+    }
+
+    #[test]
+    fn test_resolve_llama_timeout_for_prompt_scales_long_prompts() {
+        assert_eq!(resolve_llama_timeout_for_prompt(1024), std::time::Duration::from_secs(60));
+        assert_eq!(resolve_llama_timeout_for_prompt(40_000), std::time::Duration::from_secs(180));
     }
 }

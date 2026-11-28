@@ -140,19 +140,24 @@ pub fn compute_warm_server_plan_with_alias(
         || snap.gpu_temp_c >= 75.0
         || snap.vram_free_mb < estimated_vram_mb;
 
+    let slots = parallel_slots.max(1);
     let (gpu_layers, context_size) = if cpu_fallback_active {
         (0, requested_ctx.unwrap_or(MAX_CPU_FALLBACK_CTX).clamp(512, MAX_CPU_FALLBACK_CTX))
     } else {
-        // Compute safe WDDM context cap from remaining free VRAM after weights (~0.15 MB/token budget)
-        let headroom_mb = snap.vram_free_mb.saturating_sub(gguf_mb.saturating_add(160));
+        // Compute safe WDDM context cap from remaining free VRAM after weights + runtime overhead (~20 KB/token => ~48 tok/MB divided across parallel slots)
+        let headroom_mb = snap
+            .vram_free_mb
+            .saturating_sub(gguf_mb.saturating_add(KV_AND_RUNTIME_OVERHEAD_MB));
         let vram_derived_max = if headroom_mb > 0 {
-            headroom_mb.saturating_mul(6_000).max(MAX_LOCAL_GPU_CTX)
+            headroom_mb.saturating_mul(48) / slots
         } else {
-            MAX_LOCAL_GPU_CTX
+            MAX_LOCAL_GPU_CTX.min(8_192)
         };
+        let cap = vram_derived_max.clamp(512, 131_072);
+        let default_target = MAX_LOCAL_GPU_CTX.min(cap);
         let target = requested_ctx
-            .unwrap_or(MAX_LOCAL_GPU_CTX)
-            .clamp(512, vram_derived_max.min(131_072));
+            .unwrap_or(default_target)
+            .clamp(512, cap);
         (99, target)
     };
 
@@ -161,7 +166,6 @@ pub fn compute_warm_server_plan_with_alias(
         .and_then(|v| v.trim().parse().ok())
         .unwrap_or(256);
 
-    let slots = parallel_slots.max(1);
     let host = "127.0.0.1".to_string();
     let mut args = vec![
         "--model".to_string(),
@@ -637,5 +641,22 @@ mod tests {
         let st = srv.status().await;
         assert!(!st.running);
         assert_eq!(st.idle_secs, 0);
+    }
+
+    #[test]
+    fn test_compute_warm_server_plan_clamps_requested_ctx_to_safe_vram_headroom() {
+        let mut snap = simulated_rtx2060m_snapshot();
+        snap.gpu_temp_c = 45.0;
+        // 650 MB free: > 450 MB overhead so GPU active, ~200 MB headroom for KV + runtime
+        snap.vram_free_mb = 650;
+        snap.operational_zone = OperationalZone::Nominal;
+        let plan = compute_warm_server_plan(
+            Path::new("Z:/models/missing_placeholder.gguf"),
+            &snap,
+            Some(131_072),
+            8080,
+            2,
+        );
+        assert!(plan.context_size <= 16_384, "expected tight VRAM headroom clamp <= 16384, got {}", plan.context_size);
     }
 }
