@@ -518,13 +518,20 @@ impl ParetoBanditRouter {
                 continue;
             }
 
-            // 4. Thompson Sampling from Beta(\alpha, \beta)
+            // 4. Thompson Sampling from Beta(\alpha, \beta) anchored by Empirical-Bayes CapQ prior in cold-start
             let prior = fetch_prior(&self.pool, &model.model_id, &task.category).await?;
             let prior_mean = (prior.alpha / (prior.alpha + prior.beta)).clamp(0.0, 1.0);
-            let sampled_quality = match Beta::new(prior.alpha, prior.beta) {
+            let capability_quality =
+                estimate_arm_capability_quality(&model, task, prior_mean, rung);
+            let observed_trials = (prior.alpha + prior.beta - 2.0).max(0.0);
+            let cold_anchor_strength = (10.0 - observed_trials).clamp(0.0, 10.0);
+            let eff_alpha = (prior.alpha + cold_anchor_strength * capability_quality).max(0.5);
+            let eff_beta =
+                (prior.beta + cold_anchor_strength * (1.0 - capability_quality)).max(0.5);
+            let sampled_quality = match Beta::new(eff_alpha, eff_beta) {
                 Ok(dist) => dist.sample(&mut rng),
                 Err(e) => {
-                    warn!("Invalid Beta parameters ({}, {}): {}", prior.alpha, prior.beta, e);
+                    warn!("Invalid Beta parameters ({}, {}): {}", eff_alpha, eff_beta, e);
                     prior_mean
                 }
             };
@@ -560,13 +567,10 @@ impl ParetoBanditRouter {
             let (in_cooldown, _remaining_cd) = self.cooldown_manager.is_quarantined(&model.model_id);
             let cooldown_penalty = if in_cooldown { 10_000.0 } else { 0.0 };
 
-            let capability_quality =
-                estimate_arm_capability_quality(&model, task, prior_mean, rung);
-
             // 7. Scalarized utility calculation U(k | x_i) with bounded latency term
             let bounded_latency_ms = projected_latency_ms.min(800.0);
             let utility = (self.weights.w_quality * sampled_quality)
-                + (0.15 * capability_quality)
+                + (0.30 * capability_quality)
                 - (self.weights.w_cost * projected_cost_usd)
                 - (self.weights.w_latency * bounded_latency_ms)
                 - (barrier_phi as f64)
@@ -900,5 +904,71 @@ impl ParetoBanditRouter {
     /// Helper for computing the $E^3$ metric.
     pub fn calculate_e3_metric(structural_score: f64, direct_cost: f64, latency_sec: f64) -> f64 {
         calculate_e3_metric(structural_score, direct_cost, latency_sec)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::priors::{upsert_model, ModelRecord};
+    use souls_memory::sqlite::create_in_memory_sqlite_pool;
+
+    #[tokio::test]
+    async fn test_cold_start_empirical_bayes_favors_coding_tools_specialist() {
+        let pool = create_in_memory_sqlite_pool().await.unwrap();
+        let router = ParetoBanditRouter::new_for_testing(pool.clone(), 55.0, 2_000)
+            .await
+            .unwrap();
+
+        let specialist = ModelRecord {
+            model_id: "qwen3-5-4b-agentic-coder-v4-i1-q4-k-s".to_string(),
+            provider_type: "LOCAL".to_string(),
+            vram_base_mb: 2_800,
+            kv_cache_cost_per_k: 40,
+            max_context_window: 32_768,
+            specialty_tags: "code,mcp_tools,agentic,json_schema".to_string(),
+            score_lmarena: 1250,
+            cost_input_per_m: 0.0,
+            cost_output_per_m: 0.0,
+            is_active: true,
+            ema_latency_ms: 420,
+            success_rate_ema: 0.90,
+        };
+
+        let generalist = ModelRecord {
+            model_id: "nvidia-nemotron-3-nano-4b-q4-k-m".to_string(),
+            provider_type: "LOCAL".to_string(),
+            vram_base_mb: 2_800,
+            kv_cache_cost_per_k: 40,
+            max_context_window: 32_768,
+            specialty_tags: "general".to_string(),
+            score_lmarena: 1200,
+            cost_input_per_m: 0.0,
+            cost_output_per_m: 0.0,
+            is_active: true,
+            ema_latency_ms: 420,
+            success_rate_ema: 0.90,
+        };
+
+        upsert_model(&pool, &specialist).await.unwrap();
+        upsert_model(&pool, &generalist).await.unwrap();
+
+        let mut task = TaskContext::new("cold_start_coding", "sess_test", "coding", 1_500, 500);
+        task.privacy_tier = Some("strict_local".to_string());
+        task.requires_code_generation = true;
+        task.requires_tools = true;
+
+        let mut specialist_wins = 0usize;
+        for _ in 0..30 {
+            let d = router.route_task(&task).await.unwrap();
+            if d.model_id == specialist.model_id {
+                specialist_wins += 1;
+            }
+        }
+
+        assert!(
+            specialist_wins >= 24,
+            "Expected specialist coding+tools arm to win >= 24/30 cold-start runs, got {specialist_wins}/30"
+        );
     }
 }
