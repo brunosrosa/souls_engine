@@ -112,6 +112,7 @@ pub fn detect_cpu_brand_string(
                     "/v",
                     "ProcessorNameString",
                 ]);
+                cmd.stdin(std::process::Stdio::null());
                 cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
                 if let Ok(output) = cmd.output() {
                     if output.status.success() {
