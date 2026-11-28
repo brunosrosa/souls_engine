@@ -833,6 +833,53 @@ Nenhum commit/push foi feito por mim — fica com Bruno.
 - **Workspace unit tests (0 warnings):** `souls_inference_runtime` **`68/68` PASS**, `souls_llm_local_arena` **`28/28` PASS**, `souls_server` **`102/102` PASS** (`--test-threads=1`), `cargo check --workspace --tests` limpo.
 - **Build release única reimplantada (`%LOCALAPPDATA%\SoulsEngine\`):** `souls_server.exe` / `souls_engine.exe` (`sha256: 788BA47C...`), `souls_arena.exe` (`sha256: 09EC1AB5...`), `/health` respondendo `version: "0.9.4+8"` e 4/4 pins constitucionais `verified: true, drift_detected: false`.
 
+---
+
+## BLACKBOARD HERMES ↔ ANTIGRAVITY — Protocolo, Handoff & Estado Canônico (`v0.9.4+8`)
+
+> **Função deste arquivo daqui em diante:** este documento atua oficialmente como o **Blackboard compartilhado (`append-only`)** entre **Hermes Agent** e **Antigravity** para coordenação assíncrona, auditoria cruzada e handoff entre sessões.
+
+### 1. Protocolo Operacional do Blackboard
+
+1. **Append-only estrito:** **nunca** apagar ou sobrescrever registros anteriores. Correções ou revogações devem ser apendadas com carimbo temporal e referência explícita ao item anterior.
+2. **Cabeçalhos padronizados para troca entre agentes:**
+   - `## FILA ANTIGRAVITY — <tema> (<YYYY-MM-DD>)`: pedidos, bugs medidos ou especificações deixadas pelo Hermes para execução no código Rust/skills.
+   - `## ENTREGA ANTIGRAVITY — <versão/tema> (<YYYY-MM-DD>)`: implementações, hashes de commit, testes e métricas reais obtidas pelo Antigravity.
+   - `## VALIDAÇÃO HERMES — <versão/tema> (<YYYY-MM-DD>)`: auditoria independente, gates de runtime e feedbacks do Hermes após receber uma entrega.
+3. **Evidência obrigatória:** toda entrada deve trazer comando executado + saída real resumida (nunca estimativas).
+4. **Segurança & Governança:** zero PII (`[REDACTED]`, sem e-mails/tokens/cookies); registrar neste log é livre, mas alterações em contratos públicos, schemas DDL ou `AGENTS.md` continuam exigindo **`ASK FIRST`** do Arquiteto Humano.
+
+### 2. Snapshot Canônico do Ambiente (Fechamento `v0.9.4+8` — 2026-11-28)
+
+- **Daemon vivo (`127.0.0.1:9123`):** `/health` → `status: "healthy"`, `version: "0.9.4+8"`.
+- **Integridade constitucional:** `/api/v1/harness/overview` → `4/4` `constitutional_pins` (`verified: true`, `drift_detected: false`).
+- **Binários implantados (`%LOCALAPPDATA%\SoulsEngine\`):**
+  - `souls_server.exe` e `souls_engine.exe`: `sha256 788BA47C162B2DD0D1B39F9B99AA95D138EA93D25CEA744CD73F587600F5937F`
+  - `souls_arena.exe`: `sha256 09EC1AB531AB4184D2CDB9978ED7D5E79C9BE2B66EF6B9B7648562299FDBC657`
+- **Skills sincronizadas:** `.agents/skills/{inference-optimisation, souls-local-arena}` replicadas em `%LOCALAPPDATA%\hermes\skills\souls-engine\`.
+- **Suite de testes verificada (`0 warnings`):** `souls_inference_runtime` **`68/68` PASS** (`42b2644`) · `souls_llm_local_arena` **`28/28` PASS** (`35e3d2b`) · `souls_server` **`102/102` PASS** (`--test-threads=1`, `66975e0`).
+
+### 3. Entregas Quitadas e Prontas para Consumo do Hermes (`v0.9.4+7` → `v0.9.4+8`)
+
+- **FILA ANTIGRAVITY (5 patches):** 100% quitada (`4dee139`, `c3b06a5`).
+- **Skill `inference-optimisation` + Passo 8 (`souls-local-arena`):** instalada e adaptada para Windows 11 + git-bash + RTX 2060 6 GB (`PROPOSE_ONLY`); largura de banda efetiva calibrada em **`128,19 GB/s`** (`peak_tflops: 25.8` FP16); `bench.py` em `:9123` atingindo **`97,34 tok/s` (`97,7%` do teto `99,7`)** com `cached_tokens = 264`.
+- **Alfândega `A1–A10` + `ngram-mod` validadas ao vivo na `v0.9.4+8`:**
+  - `Type 1` (`lfm3-1-7b-q4-k-m`): **`108,5 tok/s` (`86,7%` do teto, mediana de 6 via `llama-bench`)**, `VRAM: 1.959 MB`, `CliRAM: 32,8 MB`.
+  - `Type 4` (`qwen3-5-4b-uncensored` MTP): **`54,3 → 75,9 tok/s` (`1,40×`)** em `k=4` (`α=97,4%`, `len=4,70`).
+  - `Type 4` (`lfm3-1-7b-q4-k-m` `ngram-mod`, `0 MB` VRAM extra): **`92,4 → 101,9 tok/s` (`1,10×`)**.
+  - `Type 5` (`lfm3-1-7b-q4-k-m` anti-`<think>`): `50%(16k): PASS | 100%(32k): PASS` (`Eff: 32k`, `PASS_STABLE`).
+- **A4 Dinâmico O(1) via Header GGUF (ativo em CLI, REST `/api/v1/arena/models` e Dashboard):** pareamento sem hardcode de famílias por `vocab_fingerprint` (FNV-1a 64-bit), `embedding_length`, `target_layers < block_count`, `has_mtp_heads` e `markov_w1`, com override opcional via `model_manifest.json` (`drafter_for` / `spec_type`).
+
+### 4. Fila Aberta / Próxima Rodada (Handoff para Hermes & Arquiteto)
+
+| Item | Dono sugerido | Estado atual & Próxima ação |
+|---|---|---|
+| `dspark-32K-Paretrix-Balanced.gguf` | Arquiteto / Infra | Aguardar atualização do binário `llama.cpp` acima de `b12144` (upstream `#31985`, ausente `blk.0.attn_q_norm.weight` na b12144); **não** baixar outro GGUF. |
+| `nemotron-3-5-bolt-e4b` + `dflash-q8-0` | Hermes / Arena | Já pareados dinamicamente como `draft-dflash`; rodar `Type 4` quando houver `>= 4.854 MB` de VRAM livre (evitando spillover PCIe). |
+| Propostas `inference-optimisation` (`PROPOSE_ONLY`) | Arquiteto → Hermes | Aguardando aprovação em [PLAN.md](file:///Z:/souls_engine/docs/observability/reports/inference_hillclimb/PLAN.md): A/B `-ctk f16 -ctv f16` vs `q4_0` (`ctl/cand/ctl`) e qualificação completa (`c1` + `--long 16384`) em `qwen3-5-4b-agentic-coder-v4`. |
+| Backlog técnico (`Modo Silencioso / Game-Mode` + `v0.9.5`) | Arquiteto / Antigravity | Broadcast SSE único + cache TOML + `EcoQoS` quando houver jogo em GPU; preparação para o ciclo `v0.9.5` (*Souls Anthropophagy*). |
+| Publicação Git (`origin/main`) | Arquiteto | Commits locais da entrega `v0.9.4+7` → `v0.9.4+8` prontos em `main` para `git push origin main` quando autorizado. |
+
 
 
 

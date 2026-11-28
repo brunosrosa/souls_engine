@@ -4,7 +4,7 @@
 > *Exoesqueleto Cognitivo Bare-Metal e Prótese de Função Executiva de Baixo Nível.*
 
 [![Rust](https://img.shields.io/badge/Rust-2021_Edition-orange?logo=rust)](https://www.rust-lang.org/)
-[![Version](https://img.shields.io/badge/Version-0.9.4+6--Canônica-blueviolet)](#-sumário-executivo)
+[![Version](https://img.shields.io/badge/Version-0.9.4+8--Canônica-blueviolet)](#-sumário-executivo)
 [![Platform](https://img.shields.io/badge/Platform-Windows_11_NT_Bare--Metal-blue?logo=windows)](https://microsoft.com)
 [![Storage](https://img.shields.io/badge/FS-Dev_Drive_ReFS_CoW-darkgreen)](https://learn.microsoft.com/windows/dev-drive/)
 [![Hardware](https://img.shields.io/badge/Hardware-Intel_i9_+_RTX_2060m-76b900?logo=nvidia)](https://nvidia.com)
@@ -290,7 +290,7 @@ O Souls Engine oferece observabilidade visual e governança em tempo real atrav�
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────────┐
-│                   SOULS ENGINE DASHBOARD 0.9.4+6 (HEADLESS)                  │
+│                   SOULS ENGINE DASHBOARD 0.9.4+8 (HEADLESS)                  │
 ├───────────────┬─────────────────────────────────────────────────────────────┤
 │ 🎯 Cockpit    │ Overview, Voz & Visão Híbrida (1-clique), Agent Inbox, Pulse│
 │ 🌍 Life Hub   │ Google Personal Hub, Gemini Notebooks, Auto-Sync & Pulso    │
