@@ -496,13 +496,13 @@ async fn handle_sync_completion(
     padded_tokens: u32,
     task_category: &'static str,
 ) -> Response {
-    let start = Instant::now();
     let client = reqwest::Client::new();
 
     // 1. Primary agentic path: forward full OpenAI payload (with tools/tool_calls) to warm llama-server
     if let Some(upstream_endpoint) =
         ensure_upstream_warm_server_endpoint(&state, &client, &model_name).await
     {
+        let infer_start = Instant::now();
         let req_body = build_upstream_openai_body(&payload, &model_name, false);
         match client
             .post(format!("{upstream_endpoint}/v1/chat/completions"))
@@ -526,7 +526,7 @@ async fn handle_sync_completion(
                         model_name,
                         task_category,
                         true,
-                        start.elapsed().as_millis() as f64,
+                        infer_start.elapsed().as_millis() as f64,
                         prompt_tokens,
                         completion_tokens,
                     );
@@ -543,6 +543,7 @@ async fn handle_sync_completion(
     }
 
     // 2. Fallback path via llama-completion
+    let start = Instant::now();
     let gen_res = if let Some(model_path) =
         souls_llm_local_arena::LocalModelInventory::scan().resolve_model_path(&model_name)
     {
@@ -652,13 +653,13 @@ async fn handle_streaming_completion(
     let router = Arc::clone(&state.router);
 
     tokio::spawn(async move {
-        let start = Instant::now();
         let client = reqwest::Client::new();
 
         // 1. Primary path: live SSE streaming passthrough from warm llama-server --jinja
         if let Some(upstream_endpoint) =
             ensure_upstream_warm_server_endpoint(&state, &client, &stream_model).await
         {
+            let infer_start = Instant::now();
             let req_body = build_upstream_openai_body(&payload, &stream_model, true);
             if let Ok(mut resp) = client
                 .post(format!("{upstream_endpoint}/v1/chat/completions"))
@@ -687,12 +688,22 @@ async fn handle_streaming_completion(
                                 if trimmed.is_empty() {
                                     continue;
                                 }
-                                if trimmed == "[DONE]" {
+                                let out_data = if trimmed == "[DONE]" {
                                     saw_done = true;
+                                    "[DONE]".to_string()
                                 } else {
                                     emitted += 1;
-                                }
-                                if tx.send(Ok(Event::default().data(trimmed.to_string()))).await.is_err() {
+                                    if let Ok(mut parsed) = serde_json::from_str::<Value>(trimmed) {
+                                        if let Some(obj) = parsed.as_object_mut() {
+                                            obj.insert("model".to_string(), json!(stream_model));
+                                        }
+                                        serde_json::to_string(&parsed)
+                                            .unwrap_or_else(|_| trimmed.to_string())
+                                    } else {
+                                        trimmed.to_string()
+                                    }
+                                };
+                                if tx.send(Ok(Event::default().data(out_data))).await.is_err() {
                                     client_aborted = true;
                                     break 'stream;
                                 }
@@ -710,7 +721,7 @@ async fn handle_streaming_completion(
                         stream_model,
                         task_category,
                         !client_aborted,
-                        start.elapsed().as_millis() as f64,
+                        infer_start.elapsed().as_millis() as f64,
                         prompt_tokens,
                         emitted.max(1),
                     );
@@ -720,6 +731,7 @@ async fn handle_streaming_completion(
         }
 
         // 2. Fallback SSE path via llama-completion
+        let start = Instant::now();
         let initial_chunk = ChatCompletionChunk {
             id: stream_cid.clone(),
             object: "chat.completion.chunk",

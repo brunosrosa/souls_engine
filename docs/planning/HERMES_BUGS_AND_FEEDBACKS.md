@@ -574,4 +574,39 @@ Ourocard, `R$` e `privacy_tier: strict_local` continuam `SENSITIVO`;
   - **FEEDBACK-012 / 016 Hermes Customs Multi-Perfil (CORRIGIDO E VERIFICADO):** Auditoria + prévia Myers Diff (`dry_run: true`) + blindagem 1-clique com `.yaml.bak` aplicados aos sub-perfis `financas`, `hiperfocos` e `saude` (junto ao `default`), fixando `delegation` local (`http://127.0.0.1:9123/v1`) e `kanban.auto_decompose: false` / `dispatch_in_gateway: false`. Validado por `yaml.safe_load` nos 4 arquivos e `hermes config get delegation` (`rc=0`).
 - **Pendências mantidas para a Fase 2 (`v0.9.4+5`):** pipeline determinístico `wiki/ → L3` + slice `obsidian_wiki_sync` no Catnap (`FEEDBACK-006/011`), redirecionamento `raw/inbox/` → `staging/inbox/` (`BUG-002` aprovado para `v0.9.4+5`), redação/`agy mcp list` no Google Doctor (`FEEDBACK-007/008`), leitura RO de `kanban.db` (`FEEDBACK-017`) e `GIT_TERMINAL_PROMPT=0` nos subprocessos CLIs (`BUG-003`).
 
+### Patch de Alfândega A1–A5 Verificado ao Vivo (2026-11-28)
+
+Após a inspeção aprofundada pré-Fase 2, os 5 achados (**A1–A5**) foram corrigidos em commits Single-Crate (`souls_inference_runtime` `5bc9e55`, `souls_model_router` `2ed645b` e `souls_server`), recompensados no binário release `0.9.4+4` e validados ao vivo em `http://127.0.0.1:9123`:
+
+- **A1 (`strict_local` + `fallback_chain`):** `route_subtask` com `privacy_tier: "strict_local"` passou a restringir também a `fallback_chain` exclusivamente a GGUFs locais reais no Degrau 1 (`primary`: `qwen3-5-4b-agentic-coder-v4-i1-q4-k-s`, `fallbacks`: `temper-1-1-5b-q4-k-m`, `nvidia-nemotron-3-nano-4b-q4-k-m`, `nemotron-3-5-bolt-dflash-q8-0`), sem braços sintéticos `tier0*`/`tier05*`, `cli/*` ou nuvem.
+- **A2 (Pontuação Coding+Tools & Latência Warm):** Sinergia `code + tools`, teto de `CapQ <= 0.64` para braços não-coding quando `requires_code_generation == true`, e cronômetro pós-warm-up estabilizaram `qwen3-5-4b-agentic-coder-v4-i1-q4-k-s` (`CapQ = 0.843`, `ema_latency_ms = 482.0 ms`, selecionado como ótimo para `coding + tools 2k`, `U = 0.647`).
+- **A3 (Normalização SSE `model`):** Passagem de `--alias <model_slug>` + normalização de chunks SSE garantiu `"model": "qwen3-5-4b-agentic-coder-v4-i1-q4-k-s"` em todos os `44` chunks de streaming (`saw_tool_delta: true`, `saw_done: true`), sem vazar caminhos `\\?\`.
+- **A4 (Isolamento de Backups de Teste):** `SOULS_TEST_MODE=1` redireciona backups temporários para `%TEMP%\souls_test_backups`; `Z:\souls_engine\.souls_data\backups\` preserva apenas os arquivos legítimos (`AGENTS.md.*.bak` e `ladybug_residue_backup_1795850070.json`).
+- **A5 (Nous `:free` Degrau 3 & Guardião `deepseek-chat`):** `model_registry` sincronizou `28` braços ativos, incluindo `nous/tencent/hy4-flash:free`, `nous/stepfun/step-3.7-flash:free`, `nous/upstage/solar-mini4:free` e `nous/deepseek/deepseek-chat` (`is_active: 1`), mantendo `deepseek-chat` inativo (`is_active: 0`) sem `DEEPSEEK_API_KEY`.
+- **Regressão das crates pós-patch:** `souls_inference_runtime` (**64/64 PASS**), `souls_model_router` (**30/30 PASS**) e `souls_server` (**97/97 PASS** com `--test-threads=1`).
+
+---
+
+## FEEDBACK-019 — `souls_arena.exe` release STALE + parser de parâmetros ingênuo (2026-11-28)
+
+**Contexto**: download dos 4 alvos aprovados por Bruno para a `souls_llm_local_arena` (LFM3-1.7B, Nemotron 3.5 Bolt E4B/Unsloth, Spark-X2.6-4B Paretrix+DSpark, SmolVLM2-256M-Video) + `souls_arena sync`. Sem PII.
+
+- **Classificação**: **BUG** (build stale do CLI) + **FEEDBACK** (inferência de metadados). Prioridade média: nao afeta os GGUFs, afeta a confiabilidade de qualquer placa emitida pelo CLI.
+
+- **Evidência 1 — binário stale (FATO)**: `stat` → `target/x86_64-pc-windows-msvc/release/souls_arena.exe` datado de **2026-10-10 20:33:35**, contra `crates/souls_llm_local_arena/src/bin/souls_arena.rs` de **2026-11-25 03:38:47** (~46 dias). O source em `handle_sync()` (linhas 102-108) imprime `[*] Sincronizando HardLinks com a pasta do Hermes Agent...` e `[✓] Hermes Links sincronizados: N criados...`; a saida real de `souls_arena sync` imprime **apenas** `[*] Iniciando varredura...` e `[✓] Sucesso: 20 modelos sincronizados no banco SQLite.`. Logo o executável em uso **nao contém o código atual do source**. Recomenda-se `cargo build -p souls_llm_local_arena --bin souls_arena --release` antes de confiar em qualquer dossiê do CLI.
+
+- **Evidência 2 — parser ingênuo (FATO)**: o primeiro `souls_arena list` classificou `LFM3-1.7B-Q4_K_M.gguf` como **`Params: 7B` / Tier 0.5** (modelo real: 1.73B). `model-Paretrix-Quality-36pc.gguf`, `dspark-32K-Paretrix-Balanced.gguf` e `SmolVLM2-256M-Video-Instruct-Q8_0.gguf` vieram como **`Params: Unknown`** e `Quant: GGUF`. Causa provável (HIPÓTESE): `ModelDescriptor::from_file` infere parâmetros por regex sobre o nome do arquivo e captura o `7` de `1.7B`; nomes fora do padrão `NB` caem em `Unknown`.
+
+- **Contorno aplicado — sem tocar em Rust, SQLite ou git (FATO)**: 6 arquivos `model_manifest.json`, um por diretório de modelo, usando o mecanismo **nativo** de `discovery/scanner.rs:96-125` (`model_id`, `tier`, `parameters`, `quantization`, `has_mmproj`, `mmproj_filename`). Apos novo `list`: `lfm3-1-7b-q4-k-m | 1.7B | Q4_K_M | Tier 1`; `nemotron-3-5-bolt-e4b-ud-q3-k-xl | 8B (4B effective) | UD-Q3_K_XL`; `spark-x2-6-4b-paretrix-quality-36pc | 4.1B`; `smolvlm2-256m-video-instruct-q8-0 | 256M | mmproj SIM`; `nemotron-3-5-bolt-dflash-q8-0 | DFlash draft | Tier 4`; `spark-x2-6-4b-dspark-32k | DSpark-32K draft | Tier 4`. **TOTAL: 20 modelos**. O manifest do dspark precisa ficar **dentro de `draft-32K/`** (o scanner usa o diretório-pai do `.gguf`).
+
+- **Observação (HIPÓTESE, nao confirmada)**: `Ctx(k)` sai `8` para **todos** os 20 modelos, inclusive LFM3 (256K) e Spark-X2.6 (1M). Pode ser o `general.context_length` declarado no header GGUF ou limitação de `inspect_gguf_metadata_o1` (`discovery/metadata.rs:14-20`). Verificar antes de usar `Type 5` (ContextPressure) nesses modelos; nao afirmar como bug sem ler o header.
+
+- **Hard links**: `%LOCALAPPDATA%\hermes\models` passou de 13 para **20** `.gguf` (7 novos, 0 bytes adicionais via NTFS hard link). O primeiro `sync` nao os listou de imediato e apareceram antes do `sync` seguinte; causa nao determinada (possivel job de sincronização em background do engine) — **HIPÓTESE**, nao registrar como bug.
+
+- **Compatibilidade (FATO, verificada por execução real)**: `llama.cpp b12144` (`version 0.9.0-dev, commit 69ee2ecc0`) carregou e gerou **1 token em 4/4 modelos** via `llama-cli.exe -m <gguf> -p ping -n 1 -ngl 0 -c 512 --no-warmup -st` (CPU, 0 MB VRAM, sem mock); SmolVLM2 testado com `--mmproj`. PR #31252 (LFM3) mergeado em 2026-10-27; `spark2_5` exige b10828; o quickstart NVIDIA do Bolt usa b11459 — todos <= b12144.
+
+- **Decisão operacional**: **NAO** foram executadas baterias `run --type N` nesta rodada. Com o CLI stale e o `--help` declarando `--engine` default `mock/llama-cuda`, qualquer placar produzido agora poderia ser sintético. Benchmarks ficam condicionados ao rebuild do binário.
+
+- **Status**: **CONTORNADO VIA MANIFEST / BUILD STALE AINDA ABERTO**. Rebuild e eventual restart/reload do engine ficam com Bruno (skill `bruno-resuminho-e-autonomia` §3). Nenhum commit/push foi feito nesta rodada.
+
 

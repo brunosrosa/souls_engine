@@ -190,6 +190,42 @@ pub async fn sync_cost_ladder_arms(
 
     let extra_ladder_arms = [
         (
+            "nous/tencent/hy4-flash:free",
+            128_000u32,
+            r#"["fast","code","free"]"#,
+            1310u32,
+            0.0f64,
+            0.0f64,
+            nous_active,
+        ),
+        (
+            "nous/stepfun/step-3.7-flash:free",
+            128_000u32,
+            r#"["fast","reasoning","free"]"#,
+            1320u32,
+            0.0f64,
+            0.0f64,
+            nous_active,
+        ),
+        (
+            "nous/upstage/solar-mini4:free",
+            128_000u32,
+            r#"["fast","general","free"]"#,
+            1280u32,
+            0.0f64,
+            0.0f64,
+            nous_active,
+        ),
+        (
+            "nous/deepseek/deepseek-chat",
+            64_000u32,
+            r#"["code","agentic"]"#,
+            1350u32,
+            0.27f64,
+            1.10f64,
+            nous_active,
+        ),
+        (
             "openrouter/qwen/qwen3-coder:free",
             131_072u32,
             r#"["code","mcp_tools","free"]"#,
@@ -214,7 +250,7 @@ pub async fn sync_cost_ladder_arms(
             1340u32,
             0.27f64,
             1.10f64,
-            deepseek_active || nous_active,
+            deepseek_active,
         ),
         (
             "nous/deephermes-3-llama-3-8b-preview",
@@ -247,6 +283,13 @@ pub async fn sync_cost_ladder_arms(
         )
         .await;
     }
+
+    // Normalize any stale cold-start latency spikes (> 3000ms) on local silicon arms
+    let _ = sqlx::query(
+        "UPDATE model_registry SET ema_latency_ms = 250 WHERE provider_type = 'LOCAL' AND ema_latency_ms > 3000",
+    )
+    .execute(pool)
+    .await;
 }
 
 /// GET /v1/models handler.

@@ -2154,7 +2154,14 @@ pub async fn approve_ralph_skill_handler(
 pub async fn cleanup_ladybug_residue_handler(State(state): State<AppState>) -> impl IntoResponse {
     let _guard = state.acquire_connection();
     let pool = state.memory.pool();
-    let backup_dir = crate::resolve_data_dir().join("backups");
+    let backup_dir = if std::env::var("SOULS_TEST_MODE")
+        .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
+        .unwrap_or(false)
+    {
+        std::env::temp_dir().join("souls_test_backups")
+    } else {
+        crate::resolve_data_dir().join("backups")
+    };
     match souls_memory::snapshot_and_cleanup_residue_ladybug_nodes(&pool, state.memory.ladybug(), &backup_dir).await {
         Ok((removed_ids, backup_path)) => (
             StatusCode::OK,

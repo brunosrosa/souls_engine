@@ -1164,7 +1164,14 @@ pub async fn handle_mem_create_entities(
         .unwrap_or(false);
 
     if args.get("cleanup_residue").and_then(Value::as_bool) == Some(true) {
-        let backup_dir = crate::resolve_data_dir().join("backups");
+        let backup_dir = if std::env::var("SOULS_TEST_MODE")
+            .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
+            .unwrap_or(false)
+        {
+            std::env::temp_dir().join("souls_test_backups")
+        } else {
+            crate::resolve_data_dir().join("backups")
+        };
         let (removed_ids, backup_path) = souls_memory::snapshot_and_cleanup_residue_ladybug_nodes(
             &pool,
             state.memory.ladybug(),
