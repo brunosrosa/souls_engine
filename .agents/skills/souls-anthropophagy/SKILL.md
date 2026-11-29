@@ -1,0 +1,51 @@
+---
+name: souls-anthropophagy
+description: Playbook operacional do Motor de Antropofagia Digital do Souls Engine (v0.9.5). Cobre descoberta progressiva (5 tools), pipeline de 5 estágios com 2 portões HITL, Firewall de Licenças SPDX, FinOps (estimativa antes de rodar), Dossiê 360° econômico e promoção ao Hipocampo L2.
+version: "0.9.5"
+author: "Souls Engine Team"
+license: "MIT"
+tags: ["anthropophagy", "antropofagia", "github", "radar", "harvester", "dossier", "sgr", "finops", "v0.9.5"]
+---
+
+# Souls Anthropophagy — Motor Soberano de Antropofagia Digital (`v0.9.5`)
+
+## When to Use
+
+Acione este playbook e suas 5 ferramentas canônicas via `tool_dispatch` sempre que o usuário ou fluxo agêntico precisar:
+- Enfileirar repositórios GitHub ou slugs `owner/repo` para avaliação estrutural (`anthropophagy_enqueue`).
+- Consultar a Super-Tabela via busca FTS5, views pré-configuradas ou filtros de status/licença (`anthropophagy_query`).
+- Inspecionar o veredito, explicabilidade de score, riscos e artefatos de um repositório sem desperdiçar tokens (`anthropophagy_get_dossier`).
+- Estimar custo FinOps antes de executar um lote e disparar estágios do pipeline em segundo plano (`anthropophagy_run_stage`).
+- Promover uma solução aprovada ao Hipocampo L2 (`OrganVault`, memória `STABLE` FTS5 e grafo `LadybugDB`) (`anthropophagy_promote_to_memory`).
+
+## Procedure
+
+### 1. Descoberta Progressiva (`Boot Level 0 Intacto`)
+- As 5 ferramentas de Antropofagia vivem sob `namespace: "anthropophagy"` com `is_level_0: false`.
+- Descubra esquemas sob demanda com `tool_search(namespace="anthropophagy")` ou invoque diretamente via `tool_dispatch(tool="anthropophagy_...", arguments={...})`.
+
+### 2. Fluxo Operacional de 5 Estágios + 2 Portões HITL
+1. **Enfileiramento & Radar ETag (`$0.00`):** Use `anthropophagy_enqueue` informando `urls` ou `raw_urls_text`, `batch_id`, `user_tags` e `intake_context_note` (*"Por que salvei este repositório?"*). Ative `auto_radar: true` para resolver licença SPDX, stars e versão sem gastar LLM.
+2. **Pré-Voo FinOps Obrigatório:** Antes de iniciar `up_to_triage`, `up_to_swarm` ou `full_to_verdict`, execute primeiro:
+   `tool_dispatch(tool="anthropophagy_run_stage", arguments={"target_stage": "full_to_verdict", "batch_id": "...", "estimate_only": true})`
+   Só dispare com `estimate_only: false` se o custo estimado estiver dentro de `max_batch_cost_usd`.
+3. **Consulta Econômica & Dossiê 360°:**
+   - Use `anthropophagy_query` com `compact: true` (padrão) e `limit: 25` antes de abrir dossiês individuais.
+   - Use `anthropophagy_get_dossier` mantendo `include_blobs: false` e `include_essences: false` por padrão; habilite `include_markdown: true` apenas quando precisar do Spec Dossier Pre-F5 completo.
+4. **Check de Drift `$0.00` em Ócio (`Catnap`):** Para verificar atualizações de versão via GitHub ETag em repositórios já analisados sem custo LLM, utilize:
+   `tool_dispatch(tool="harness_catnap_pulse", arguments={"slice_kind": "anthropophagy_drift_check", "force_manual": true})`
+5. **Promoção ao Hipocampo L2:** Após decisão humana positiva no Dashboard (`Antropofagia`), cristalize o conhecimento com:
+   `tool_dispatch(tool="anthropophagy_promote_to_memory", arguments={"project_name": "owner/repo", "include_epistemic": true})`
+
+## Guardrails & Pitfalls
+
+1. **Firewall de Licenças SPDX (`CopyleftViral`):** Repositórios sob `AGPL`, `GPL` ou `SSPL` avançam até o Portão HITL 1 com alerta explícito e **nunca** devem ter código copiado ou transplantado — apenas estudados conceitualmente como referência (`InspirationReference`).
+2. **Isolamento de Storage & Zero Proxy:** O estado reside exclusivamente em `Z:\souls_engine\.souls_data\db\souls_anthropophagy.db` (separado de `souls_memory.db`).
+3. **Economia Estrita de Contexto (`Source-Side Dehydration`):** Nunca solicite `include_blobs: true` ou `compact: false` em consultas exploratórias; inspecione primeiro `blob_summaries` e `score_breakdown`.
+4. **Soberania HITL:** Apenas a operação humana no Dashboard (ou decisão explícita autorizada) aprova a transição dos portões HITL 1 (`triaged_awaiting_hitl`) e HITL 2 (`ready_for_hitl_decision`).
+
+## Verification
+
+- Confirme via `tool_search(namespace="anthropophagy")` que exatamente 5 ferramentas são retornadas.
+- Confirme estimativa determinística com `anthropophagy_run_stage(estimate_only=true)` antes de lotes reais.
+- Confirme `organ_id` não vazio e `ladybug_edges_created` após `anthropophagy_promote_to_memory`.

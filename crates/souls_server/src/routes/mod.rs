@@ -1,5 +1,6 @@
 //! Route definitions and router construction for `souls_server`.
 
+pub mod anthropophagy;
 pub mod arena;
 pub mod audio;
 pub mod chat;
@@ -259,6 +260,28 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/v1/harness/ralph/crystallize", post(harness::crystallize_ralph_skill_handler))
         .route("/api/v1/harness/ralph/approve", post(harness::approve_ralph_skill_handler))
         .route("/api/v1/harness/weevolve/signal", post(harness::record_weevolve_signal_handler))
+        // Milestone v0.9.5: Souls Anthropophagy Engine (5 Stages + 2 HITL Gates + Master Table)
+        .route("/api/v1/anthropophagy/overview", get(anthropophagy::overview_handler))
+        .route("/api/v1/anthropophagy/solutions", get(anthropophagy::solutions_handler))
+        .route("/api/v1/anthropophagy/dossier", get(anthropophagy::dossier_query_handler))
+        .route("/api/v1/anthropophagy/solution/:owner/:repo", get(anthropophagy::solution_path_handler))
+        .route("/api/v1/anthropophagy/runs", get(anthropophagy::runs_handler))
+        .route("/api/v1/anthropophagy/stream", get(anthropophagy::stream_handler))
+        .route("/api/v1/anthropophagy/enqueue", post(anthropophagy::enqueue_handler))
+        .route("/api/v1/anthropophagy/import", post(anthropophagy::import_handler))
+        .route("/api/v1/anthropophagy/run/estimate", post(anthropophagy::estimate_run_handler))
+        .route("/api/v1/anthropophagy/run", post(anthropophagy::start_run_handler))
+        .route("/api/v1/anthropophagy/run/:run_id/cancel", post(anthropophagy::cancel_run_handler))
+        .route("/api/v1/anthropophagy/decision", post(anthropophagy::set_decision_handler))
+        .route("/api/v1/anthropophagy/decision/batch", post(anthropophagy::batch_decision_handler))
+        .route("/api/v1/anthropophagy/promote", post(anthropophagy::promote_handler))
+        .route("/api/v1/anthropophagy/config/models", get(anthropophagy::get_models_config_handler).post(anthropophagy::post_models_config_handler))
+        .route("/api/v1/anthropophagy/config/weights", get(anthropophagy::get_weights_config_handler).post(anthropophagy::post_weights_config_handler))
+        .route("/api/v1/anthropophagy/config/canon", get(anthropophagy::get_canon_config_handler).post(anthropophagy::post_canon_config_handler))
+        .route("/api/v1/anthropophagy/config/prompts", get(anthropophagy::get_prompts_config_handler).post(anthropophagy::post_prompts_config_handler))
+        .route("/api/v1/anthropophagy/health/sidecars", get(anthropophagy::sidecars_health_handler))
+        .route("/api/v1/anthropophagy/export", get(anthropophagy::export_handler))
+        .route("/api/v1/anthropophagy/maintenance/purge-blobs", post(anthropophagy::purge_blobs_handler))
         // Core API Endpoints
         .route("/health", get(health::health_handler))
         .route("/v1/models", get(models::models_handler))

@@ -53,6 +53,7 @@ const VALID_SLICE_KINDS: &[&str] = &[
     "shadow_probe_ppc",
     "ladybug_reconcile",
     "obsidian_wiki_sync",
+    souls_protocol::CATNAP_SLICE_ANTHROPOPHAGY_DRIFT,
     "langevin_micro_batch",
     "diary_distillation",
     "ralph_crystallize",
@@ -1108,6 +1109,32 @@ impl EvolutiveHarnessService {
                                 return Err(format!("Falha em obsidian_wiki_sync: {e}"));
                             }
                         }
+                    }
+                }
+            }
+            "anthropophagy_drift_check" => {
+                let preempt = self.catnap.preempt_flag();
+                let max_repos = if force_manual { 25 } else { 5 };
+                match state
+                    .anthropophagy
+                    .run_catnap_drift_check(max_repos, Some(preempt.as_ref()))
+                    .await
+                {
+                    Ok((checked, drifts, true)) => (
+                        "preempted",
+                        format!(
+                            "Radar ETag Antropofagia ($0.00) cedido cooperativamente após {checked} repo(s) ({drifts} atualização(ões))."
+                        ),
+                    ),
+                    Ok((checked, drifts, false)) => (
+                        "completed",
+                        format!(
+                            "Radar ETag Antropofagia ($0.00) verificou {checked} repositório(s): {drifts} com nova versão detectada."
+                        ),
+                    ),
+                    Err(e) => {
+                        self.catnap.finish_slice_idle();
+                        return Err(format!("Falha em anthropophagy_drift_check: {e}"));
                     }
                 }
             }

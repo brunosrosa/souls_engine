@@ -189,6 +189,10 @@
         if (typeof loadResearchDoctorReport === 'function') {
           loadResearchDoctorReport();
         }
+      } else if (tabId === 'tab-anthropophagy') {
+        if (typeof loadAnthropophagyTab === 'function') {
+          loadAnthropophagyTab();
+        }
       } else if (tabId === 'tab-connections') {
         if (typeof fetchConnectionsData === 'function') {
           fetchConnectionsData();
@@ -10581,6 +10585,9 @@ interval_minutes = ${getNum('cfg-obsidian-interval-min', 30)}
       if (typeof refreshInboxBadgeCount === 'function') {
         refreshInboxBadgeCount();
       }
+      if (typeof refreshAnthropophagyOverviewBadge === 'function') {
+        refreshAnthropophagyOverviewBadge();
+      }
 
       // Inicialização dos editores ergonômicos com régua de linhas e indicador Ln/Col
       setupErgonomicEditor('raw-toml-editor', 'raw-toml-gutter', 'footer-toml-cursor');
@@ -11311,6 +11318,10 @@ interval_minutes = ${getNum('cfg-obsidian-interval-min', 30)}
       { id: 'nav-research', title: 'Ir para Pesquisa & Conhecimento', desc: 'Missões STORM, Deep Research e biblioteca verificada', category: 'Navegação', action: () => switchTab('tab-research') },
       { id: 'act-new-research', title: 'Iniciar Nova Pesquisa Profunda', desc: 'Abrir formulário de scoping STORM com preview FinOps', category: 'Ação Rápida', action: () => { switchTab('tab-research'); if (typeof switchResearchSubtab === 'function') switchResearchSubtab('new-mission'); } },
       { id: 'nav-gemini-notebooks', title: 'Ir para Gemini Notebooks', desc: 'Cadernos NotebookLM, Drive, perguntas com fontes citadas e player de áudio', category: 'Navegação', action: () => switchTab('tab-gemini-notebooks') },
+      { id: 'nav-anthropophagy', title: 'Ir para Antropofagia Digital', desc: 'Super-Tabela, Firewall de licenças, Dossiê 360° e triagem de repositórios', category: 'Navegação', action: () => switchTab('tab-anthropophagy') },
+      { id: 'act-anthropophagy-intake', title: 'Adicionar Repositórios na Antropofagia', desc: 'Abrir ingestão em lote, importação CSV/Sheets e estimativa de custo', category: 'Ação Rápida', action: () => { switchTab('tab-anthropophagy'); if (typeof switchAnthroSubtab === 'function') switchAnthroSubtab('intake'); } },
+      { id: 'act-anthropophagy-hitl', title: 'Revisar Fila Aguardando Veredito (Antropofagia)', desc: 'Filtrar repositórios prontos para sua decisão humana', category: 'Ação Rápida', action: () => { switchTab('tab-anthropophagy'); if (typeof switchAnthroSubtab === 'function') switchAnthroSubtab('table'); if (typeof setAnthroView === 'function') setAnthroView('hitl2_decision'); } },
+      { id: 'act-anthropophagy-focus', title: 'Iniciar Triagem Relâmpago (Antropofagia)', desc: 'Decidir repositórios pendentes com atalhos de teclado A/W/I/R', category: 'Ação Rápida', action: () => { switchTab('tab-anthropophagy'); if (typeof openAnthroFocusTriage === 'function') openAnthroFocusTriage(); } },
       { id: 'nav-personas', title: 'Ir para Personas & Governança', desc: 'Gerenciar assistentes Hermes, SOUL.md e privacidade', category: 'Navegação', action: () => switchTab('tab-personas') },
       { id: 'nav-evolutive-harness', title: 'Ir para Auto-Evolução & Aprendizado', desc: 'Otimizações reversíveis, memórias substituídas, habilidades aprendidas e tempo ocioso', category: 'Navegação', action: () => switchTab('tab-evolutive-harness') },
       { id: 'act-catnap-pulse', title: 'Executar Ciclo de Aprendizado Agora', desc: 'Rodar micro-tarefa cooperativa (<1ms preempção) e registrar experiência', category: 'Ação Rápida', action: () => { switchTab('tab-evolutive-harness'); if (typeof triggerHarnessCatnapCycle === 'function') triggerHarnessCatnapCycle(); } },
@@ -11328,7 +11339,7 @@ interval_minutes = ${getNum('cfg-obsidian-interval-min', 30)}
       { id: 'nav-set-obsidian', title: 'Configurar Cofre de Conhecimentos (Obsidian)', desc: 'Curadoria raw/ -> wiki/ e Privacy Shield', category: 'Settings', action: () => { switchTab('tab-settings'); switchSettingsSubtab('subtab-obsidian'); } },
       { id: 'nav-set-finops', title: 'Configurar Aceleração Local & FinOps', desc: 'Teto WDDM, proteção térmica NVML e CPU AVX2', category: 'Settings', action: () => { switchTab('tab-settings'); switchSettingsSubtab('subtab-finops'); } },
       { id: 'nav-set-sandbox', title: 'Configurar Segurança & Sandbox', desc: 'Confinamento de caminhos e guardrails', category: 'Settings', action: () => { switchTab('tab-settings'); switchSettingsSubtab('subtab-sandbox'); } },
-      { id: 'nav-set-tools', title: 'Inspecionar 97 Ferramentas MCP', desc: 'Permissões, schemas e catálogo switchboard', category: 'Settings', action: () => { switchTab('tab-settings'); switchSettingsSubtab('subtab-tools'); } },
+      { id: 'nav-set-tools', title: 'Inspecionar Ferramentas MCP', desc: 'Permissões, schemas e catálogo switchboard', category: 'Settings', action: () => { switchTab('tab-settings'); switchSettingsSubtab('subtab-tools'); } },
       { id: 'nav-set-raw', title: 'Abrir Editor TOML (souls_config.toml)', desc: 'Edição direta da configuração persistida', category: 'Settings', action: () => { switchTab('tab-settings'); switchSettingsSubtab('subtab-raw'); } },
       { id: 'act-sync-pulse', title: 'Sincronizar Pulso do Ecossistema', desc: 'Atualizar KPIs de evolução, FinOps e telemetria', category: 'Ação Rápida', action: () => { if (typeof fetchEcosystemPulse === 'function') fetchEcosystemPulse(); if (typeof fetchTelemetry === 'function') fetchTelemetry(); showToast('Telemetria e pulso sincronizados!', 'success'); } },
       { id: 'act-ping-silicon', title: 'Testar Latência do Motor (Ping Loopback)', desc: 'Medir resposta HTTP em 127.0.0.1:9123/health', category: 'Ação Rápida', action: () => testSiliconPing() },

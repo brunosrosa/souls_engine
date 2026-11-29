@@ -8439,3 +8439,458 @@
       flex-direction: column;
       gap: 10px;
     }
+
+    /* ========================================== */
+    /* ANTROPOFAGIA DIGITAL (7º PILAR - v0.9.5)   */
+    /* ========================================== */
+    .u-ml-2 { margin-left: 8px; }
+    .u-p-3 { padding: 12px; }
+    .anthro-subnav {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      padding: 6px;
+      border-radius: var(--radius-lg);
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+    }
+    .anthro-subnav-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 8px 12px;
+      border-radius: var(--radius-md);
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--text-secondary);
+      font-size: var(--fs-sm);
+      font-weight: 600;
+      cursor: pointer;
+      transition: all var(--transition-fast);
+    }
+    .anthro-subnav-btn:hover {
+      background: var(--bg-hover);
+      color: var(--text-primary);
+    }
+    .anthro-subnav-btn.active {
+      background: var(--accent-subtle);
+      border-color: oklch(0.75 0.14 215 / 0.45);
+      color: var(--accent-primary);
+    }
+    .anthro-subpane { display: none; }
+    .anthro-subpane.active { display: block; }
+    .anthro-view-pills {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .anthro-toolbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+    .anthro-toolbar-filters,
+    .anthro-toolbar-presets {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .anthro-search-box {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 240px;
+    }
+    .anthro-input-sm { width: 150px; }
+    .anthro-select-sm { width: auto; min-width: 165px; }
+    .anthro-col-picker-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(185px, 1fr));
+      gap: 6px 12px;
+    }
+    .anthro-col-check {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: var(--fs-xs);
+      color: var(--text-secondary);
+      cursor: pointer;
+    }
+    .anthro-batch-bar {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+      padding: 10px 14px;
+      border-radius: var(--radius-md);
+      background: oklch(0.18 0.03 220 / 0.85);
+      border: 1px solid oklch(0.75 0.14 215 / 0.4);
+    }
+    .anthro-table-card {
+      padding: 0;
+      overflow: hidden;
+    }
+    .anthro-table-wrap {
+      contain: layout style;
+      overflow-x: auto;
+      max-width: 100%;
+    }
+    .anthro-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: var(--fs-sm);
+      text-align: left;
+    }
+    .anthro-table th,
+    .anthro-table td {
+      padding: 9px 12px;
+      border-bottom: 1px solid var(--border-subtle);
+      vertical-align: middle;
+      white-space: nowrap;
+    }
+    .anthro-table th {
+      background: var(--bg-elevated);
+      color: var(--text-secondary);
+      font-size: var(--fs-xs);
+      font-weight: 600;
+      letter-spacing: 0.02em;
+    }
+    .anthro-table tbody tr:hover td {
+      background: var(--bg-hover);
+    }
+    .anthro-sticky-col {
+      position: sticky;
+      left: 0;
+      z-index: 2;
+      background: var(--bg-surface);
+      border-right: 1px solid var(--border-subtle);
+    }
+    .anthro-table th.anthro-sticky-col {
+      background: var(--bg-elevated);
+      z-index: 3;
+    }
+    .anthro-cell-wrap {
+      white-space: normal;
+      min-width: 220px;
+      max-width: 340px;
+      line-height: 1.38;
+    }
+    .anthro-proj-btn {
+      background: transparent;
+      border: none;
+      padding: 0;
+      color: var(--accent-primary);
+      font-weight: 600;
+      cursor: pointer;
+      text-align: left;
+    }
+    .anthro-proj-btn:hover { text-decoration: underline; }
+    .anthro-pagination {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 10px 14px;
+      border-top: 1px solid var(--border-subtle);
+      font-size: var(--fs-xs);
+      color: var(--text-secondary);
+    }
+    .anthro-stepper {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(140px, 1fr));
+      gap: 10px;
+    }
+    .anthro-step {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 10px;
+      border-radius: var(--radius-md);
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-subtle);
+    }
+    .anthro-step-num {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 24px;
+      height: 24px;
+      border-radius: var(--radius-full);
+      background: var(--accent-subtle);
+      border: 1px solid oklch(0.75 0.14 215 / 0.45);
+      color: var(--accent-primary);
+      font-weight: 700;
+      font-size: var(--fs-xs);
+      flex-shrink: 0;
+    }
+    .anthro-form-row {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+    }
+    .anthro-run-controls {
+      display: grid;
+      grid-template-columns: 2fr 1fr 120px auto auto;
+      gap: 8px;
+      align-items: center;
+    }
+    .anthro-presets-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .anthro-sse-feed {
+      min-height: 150px;
+      max-height: 260px;
+      overflow-y: auto;
+      padding: 10px;
+      border-radius: var(--radius-md);
+      background: oklch(0.11 0.008 260 / 0.9);
+      border: 1px solid var(--border-subtle);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .anthro-sse-item {
+      font-size: var(--fs-xs);
+      font-family: var(--font-mono);
+      color: var(--text-secondary);
+      border-left: 2px solid var(--accent-primary);
+      padding-left: 8px;
+    }
+    .anthro-weights-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px 14px;
+    }
+    .anthro-weight-row {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .anthro-weight-head {
+      display: flex;
+      justify-content: space-between;
+      font-size: var(--fs-xs);
+      color: var(--text-secondary);
+    }
+    .anthro-sidecars-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+    }
+    .anthro-progress {
+      width: 100%;
+      height: 8px;
+      border-radius: var(--radius-full);
+      overflow: hidden;
+      appearance: none;
+      background: var(--bg-active);
+      border: none;
+    }
+    .anthro-progress::-webkit-progress-bar {
+      background: var(--bg-active);
+      border-radius: var(--radius-full);
+    }
+    .anthro-progress::-webkit-progress-value {
+      background: var(--accent-primary);
+      border-radius: var(--radius-full);
+    }
+    .anthro-badge-ok {
+      background: var(--green-glow);
+      color: var(--status-ok);
+      border: 1px solid oklch(0.70 0.16 155 / 0.45);
+    }
+    .anthro-badge-warn {
+      background: var(--amber-glow);
+      color: var(--status-warn);
+      border: 1px solid oklch(0.78 0.16 75 / 0.45);
+    }
+    .anthro-badge-danger {
+      background: var(--red-glow);
+      color: var(--status-danger);
+      border: 1px solid oklch(0.65 0.21 25 / 0.55);
+    }
+    .anthro-drawer-backdrop {
+      position: fixed;
+      inset: 0;
+      background: oklch(0 0 0 / 0.62);
+      z-index: 1000;
+    }
+    .anthro-drawer {
+      position: fixed;
+      top: 0;
+      right: 0;
+      bottom: 0;
+      width: min(840px, 94vw);
+      background: var(--bg-surface);
+      border-left: 1px solid var(--border-strong);
+      box-shadow: var(--shadow-lg);
+      z-index: 1001;
+      display: flex;
+      flex-direction: column;
+    }
+    .anthro-drawer-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 12px;
+      padding: 16px 20px;
+      border-bottom: 1px solid var(--border-subtle);
+      background: var(--bg-elevated);
+    }
+    .anthro-drawer-tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      padding: 10px 20px;
+      border-bottom: 1px solid var(--border-subtle);
+      background: var(--bg-canvas);
+    }
+    .anthro-drawer-tab {
+      padding: 6px 10px;
+      border-radius: var(--radius-md);
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--text-secondary);
+      font-size: var(--fs-xs);
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .anthro-drawer-tab.active {
+      background: var(--accent-subtle);
+      border-color: oklch(0.75 0.14 215 / 0.45);
+      color: var(--accent-primary);
+    }
+    .anthro-drawer-body {
+      flex: 1;
+      overflow-y: auto;
+      padding: 18px 20px;
+    }
+    .anthro-undo-toast {
+      position: fixed;
+      bottom: 24px;
+      right: 24px;
+      z-index: 1002;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 10px 14px;
+      border-radius: var(--radius-md);
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-strong);
+      box-shadow: var(--shadow-lg);
+      font-size: var(--fs-sm);
+      color: var(--text-primary);
+    }
+    .anthro-progress::-moz-progress-bar {
+      background: var(--accent-primary);
+      border-radius: var(--radius-full);
+    }
+    .anthro-progress-penalty::-webkit-progress-value {
+      background: var(--status-danger);
+      border-radius: var(--radius-full);
+    }
+    .anthro-progress-penalty::-moz-progress-bar {
+      background: var(--status-danger);
+      border-radius: var(--radius-full);
+    }
+    .anthro-overlay {
+      position: fixed;
+      inset: 0;
+      background: oklch(0 0 0 / 0.66);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 996;
+      padding: 16px;
+    }
+    .anthro-focus-card {
+      width: min(760px, 94vw);
+      max-height: 90vh;
+      overflow-y: auto;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-lg);
+      padding: 20px;
+      box-shadow: var(--shadow-lg);
+    }
+    .anthro-focus-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 12px;
+      padding-bottom: 12px;
+      margin-bottom: 14px;
+      border-bottom: 1px solid var(--border-subtle);
+    }
+    .anthro-key-legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px 14px;
+      padding: 8px 12px;
+      border-radius: var(--radius-md);
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-subtle);
+    }
+    .anthro-kbd {
+      display: inline-block;
+      padding: 2px 6px;
+      border-radius: var(--radius-sm);
+      background: var(--bg-active);
+      border: 1px solid var(--border-strong);
+      font-family: var(--font-mono);
+      font-size: var(--fs-xs);
+      color: var(--text-primary);
+    }
+    .anthro-compare-panel {
+      width: min(1180px, 96vw);
+      max-height: 90vh;
+      overflow-y: auto;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-lg);
+      padding: 20px;
+      box-shadow: var(--shadow-lg);
+    }
+    .anthro-compare-table td {
+      white-space: normal;
+      min-width: 200px;
+    }
+    .anthro-compare-best {
+      background: var(--green-glow);
+      font-weight: 700;
+      color: var(--status-ok);
+    }
+    .anthro-empty-steps {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 12px;
+    }
+    .anthro-copyleft-banner {
+      padding: 10px 12px;
+      border-radius: var(--radius-md);
+      background: var(--red-glow);
+      border: 1px solid oklch(0.65 0.21 25 / 0.55);
+      color: var(--status-danger);
+      font-size: var(--fs-xs);
+      font-weight: 600;
+    }
+    .anthro-embargo-callout {
+      padding: 10px 12px;
+      border-radius: var(--radius-md);
+      background: var(--amber-glow);
+      border: 1px solid oklch(0.78 0.16 75 / 0.55);
+      color: var(--status-warn);
+      font-size: var(--fs-xs);
+      font-weight: 600;
+    }
+    @media (max-width: 1024px) {
+      .anthro-stepper { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .anthro-run-controls { grid-template-columns: 1fr; }
+      .anthro-weights-grid { grid-template-columns: 1fr; }
+      .anthro-form-row { grid-template-columns: 1fr; }
+      .anthro-empty-steps { grid-template-columns: 1fr; }
+    }

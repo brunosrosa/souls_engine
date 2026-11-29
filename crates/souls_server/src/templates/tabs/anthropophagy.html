@@ -1,0 +1,713 @@
+    <!-- ========================================== -->
+    <!-- ABA 7º PILAR: ANTROPOFAGIA DIGITAL (v0.9.5) -->
+    <!-- ========================================== -->
+    <section class="tab-pane" id="tab-anthropophagy">
+      <div class="card-hero u-mb-4 multimodal-hub-hero">
+        <div class="u-d-flex u-justify-between u-items-start u-flex-wrap u-gap-4">
+          <div>
+            <h2 class="u-d-flex u-items-center u-gap-10p u-m-0 u-text-white">
+              <svg class="ui-icon icon-md u-text-cyan" aria-hidden="true"><use href="#icon-scissors"></use></svg>
+              <span>Antropofagia Digital</span>
+            </h2>
+            <p class="u-m-0 u-mt-2 u-text-muted">
+              Analise repositórios abertos, separe ideias valiosas de riscos de licença e decida o que vale incorporar ao seu ecossistema.
+            </p>
+          </div>
+          <div class="mm-status-strip">
+            <span class="badge badge-champion" id="anthro-kpi-total">
+              <svg class="ui-icon icon-xs" aria-hidden="true"><use href="#icon-database"></use></svg>
+              <span>0 no catálogo</span>
+            </span>
+            <span class="badge badge-value" id="anthro-kpi-hitl">
+              <svg class="ui-icon icon-xs" aria-hidden="true"><use href="#icon-clock"></use></svg>
+              <span>0 aguardando decisão</span>
+            </span>
+            <span class="badge badge-lowcost" id="anthro-kpi-approved">
+              <svg class="ui-icon icon-xs" aria-hidden="true"><use href="#icon-check-circle"></use></svg>
+              <span>0 aprovados</span>
+            </span>
+            <span class="badge badge-champion" id="anthro-kpi-cost">
+              <svg class="ui-icon icon-xs" aria-hidden="true"><use href="#icon-dollar"></use></svg>
+              <span>Gasto acumulado: US$ 0.00</span>
+            </span>
+            <button type="button" class="btn btn-sm btn-primary" onclick="switchAnthroSubtab('intake')">
+              <svg class="ui-icon icon-sm" aria-hidden="true"><use href="#icon-plus"></use></svg>
+              <span>Adicionar Repositórios</span>
+            </button>
+            <button type="button" class="btn btn-sm btn-secondary" onclick="exportAnthroCsv()">
+              <svg class="ui-icon icon-sm" aria-hidden="true"><use href="#icon-download"></use></svg>
+              <span>Exportar CSV</span>
+            </button>
+            <button type="button" class="btn btn-sm btn-secondary" onclick="loadAnthropophagyTab()">
+              <svg class="ui-icon icon-sm" aria-hidden="true"><use href="#icon-refresh"></use></svg>
+              <span>Atualizar</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- SUB-NAVEGAÇÃO DA ANTROPOFAGIA (5 SUB-PAINÉIS) -->
+      <div class="anthro-subnav u-mb-4" id="anthro-subnav">
+        <button type="button" class="anthro-subnav-btn active" data-anthro-subtab="table" onclick="switchAnthroSubtab('table')">
+          <svg class="ui-icon icon-sm" aria-hidden="true"><use href="#icon-list"></use></svg>
+          <span>Super-Tabela</span>
+        </button>
+        <button type="button" class="anthro-subnav-btn" data-anthro-subtab="intake" onclick="switchAnthroSubtab('intake')">
+          <svg class="ui-icon icon-sm" aria-hidden="true"><use href="#icon-upload"></use></svg>
+          <span>Ingestão &amp; Lotes</span>
+          <span class="tab-count-badge is-hidden" id="anthro-live-run-badge">0</span>
+        </button>
+        <button type="button" class="anthro-subnav-btn" data-anthro-subtab="models" onclick="switchAnthroSubtab('models')">
+          <svg class="ui-icon icon-sm" aria-hidden="true"><use href="#icon-cpu"></use></svg>
+          <span>Modelos &amp; Roteamento</span>
+        </button>
+        <button type="button" class="anthro-subnav-btn" data-anthro-subtab="canon" onclick="switchAnthroSubtab('canon')">
+          <svg class="ui-icon icon-sm" aria-hidden="true"><use href="#icon-sliders"></use></svg>
+          <span>Prioridades &amp; Critérios</span>
+        </button>
+        <button type="button" class="anthro-subnav-btn" data-anthro-subtab="audit" onclick="switchAnthroSubtab('audit')">
+          <svg class="ui-icon icon-sm" aria-hidden="true"><use href="#icon-shield"></use></svg>
+          <span>Qualidade &amp; Saúde</span>
+        </button>
+      </div>
+
+      <!-- SUB-PAINEL 1: SUPER-TABELA DE DECISÃO -->
+      <div class="anthro-subpane active" id="anthro-pane-table">
+        <!-- Views pré-configuradas -->
+        <div class="anthro-view-pills u-mb-3" id="anthro-view-pills">
+          <button type="button" class="filter-provider-btn active" data-view="all" onclick="setAnthroView('all')">Todos</button>
+          <button type="button" class="filter-provider-btn" data-view="hitl1_triage" onclick="setAnthroView('hitl1_triage')">Triagem Inicial</button>
+          <button type="button" class="filter-provider-btn" data-view="processing" onclick="setAnthroView('processing')">Em Processamento</button>
+          <button type="button" class="filter-provider-btn" data-view="hitl2_decision" onclick="setAnthroView('hitl2_decision')">Aguardando Veredito</button>
+          <button type="button" class="filter-provider-btn" data-view="action_matrix" onclick="setAnthroView('action_matrix')">Matriz de Ação</button>
+          <button type="button" class="filter-provider-btn" data-view="quarantine_radar" onclick="setAnthroView('quarantine_radar')">Alerta de Licença &amp; Versão</button>
+          <button type="button" class="filter-provider-btn" data-view="approved_deep_analysis" onclick="setAnthroView('approved_deep_analysis')">Aprovados</button>
+          <button type="button" class="filter-provider-btn" data-view="watchlist" onclick="setAnthroView('watchlist')">Observar</button>
+          <button type="button" class="filter-provider-btn" data-view="rejected" onclick="setAnthroView('rejected')">Descartados</button>
+        </div>
+
+        <!-- Barra de filtros, busca instantânea e seletor de colunas -->
+        <div class="anthro-toolbar u-mb-3">
+          <div class="anthro-toolbar-filters">
+            <div class="anthro-search-box">
+              <svg class="ui-icon icon-xs u-text-muted" aria-hidden="true"><use href="#icon-search"></use></svg>
+              <input id="anthro-search-input" type="text" class="form-control" placeholder="Buscar por nome, veredito, ouro ou nota..." oninput="scheduleAnthroSearch()" />
+            </div>
+            <input id="anthro-filter-batch" type="text" class="form-control anthro-input-sm" placeholder="Filtrar lote..." onchange="fetchAnthroSolutions(0)" />
+            <select id="anthro-filter-license" class="form-control anthro-select-sm" onchange="fetchAnthroSolutions(0)">
+              <option value="">Todas as licenças</option>
+              <option value="permissive">Permissiva (MIT/Apache/BSD)</option>
+              <option value="copyleft_viral">Copyleft Forte (Apenas Estudo)</option>
+              <option value="restrictive">Restritiva / Proprietária</option>
+              <option value="unknown">Desconhecida</option>
+            </select>
+            <select id="anthro-sort-by" class="form-control anthro-select-sm" onchange="fetchAnthroSolutions(0)">
+              <option value="score_overall_fit">Ordenar: Aderência Geral</option>
+              <option value="score_human_flow_value">Ordenar: Fluxo Humano</option>
+              <option value="score_novelty_delta">Ordenar: Novidade</option>
+              <option value="score_architectural_priority">Ordenar: Prioridade Arq.</option>
+              <option value="stars_count">Ordenar: Estrelas GitHub</option>
+              <option value="updated_at">Ordenar: Mais Recentes</option>
+            </select>
+          </div>
+          <div class="anthro-toolbar-presets">
+            <span class="gh-text-xs u-text-muted">Visão de colunas:</span>
+            <button type="button" class="filter-provider-btn active" data-col-preset="executive" onclick="setAnthroColumnPreset('executive')">Executivo</button>
+            <button type="button" class="filter-provider-btn" data-col-preset="product_ux" onclick="setAnthroColumnPreset('product_ux')">Produto &amp; UX</button>
+            <button type="button" class="filter-provider-btn" data-col-preset="architecture" onclick="setAnthroColumnPreset('architecture')">Arquitetura</button>
+            <button type="button" class="filter-provider-btn" data-col-preset="risks_licenses" onclick="setAnthroColumnPreset('risks_licenses')">Riscos &amp; Licenças</button>
+            <button type="button" class="filter-provider-btn" data-col-preset="full" onclick="setAnthroColumnPreset('full')">Completo</button>
+            <button type="button" class="btn btn-sm btn-secondary" id="btn-anthro-col-picker" onclick="toggleAnthroColumnPicker()">
+              <svg class="ui-icon icon-xs" aria-hidden="true"><use href="#icon-columns"></use></svg>
+              <span>Colunas</span>
+            </button>
+            <button type="button" class="btn btn-sm btn-primary" id="btn-anthro-focus-triage" onclick="openAnthroFocusTriage()">
+              <svg class="ui-icon icon-xs" aria-hidden="true"><use href="#icon-zap"></use></svg>
+              <span>Triagem Relâmpago</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Seletor customizado de colunas (persistido em localStorage) -->
+        <div class="gh-subpanel anthro-col-picker is-hidden u-mb-3" id="anthro-col-picker-panel">
+          <div class="u-d-flex u-justify-between u-items-center u-mb-2">
+            <strong class="gh-text-xs u-text-white">Personalizar colunas visíveis</strong>
+            <button type="button" class="btn btn-sm btn-secondary" onclick="toggleAnthroColumnPicker()">Fechar</button>
+          </div>
+          <div class="anthro-col-picker-grid" id="anthro-col-picker-grid"></div>
+        </div>
+
+        <!-- Barra contextual de ações em lote -->
+        <div class="anthro-batch-bar is-hidden u-mb-3" id="anthro-batch-bar">
+          <span class="u-fw-600 u-text-white gh-text-xs" id="anthro-batch-count">0 selecionado(s)</span>
+          <select id="anthro-batch-decision-select" class="form-control anthro-select-sm">
+            <option value="approved_for_harvest">Liberar Coleta (Etapa 3)</option>
+            <option value="approved_for_deep_analysis">Aprovar para Incorporação</option>
+            <option value="inspiration_reference">Somente Referência Conceitual</option>
+            <option value="watchlist">Colocar em Observação</option>
+            <option value="rejected">Descartar</option>
+          </select>
+          <button type="button" class="btn btn-sm btn-primary" onclick="applyAnthroBatchDecision()">Aplicar Decisão ao Lote</button>
+          <button type="button" class="btn btn-sm btn-secondary" id="btn-anthro-compare" onclick="compareSelectedAnthro()">
+            <svg class="ui-icon icon-xs" aria-hidden="true"><use href="#icon-columns"></use></svg>
+            <span>Comparar (2&ndash;4)</span>
+          </button>
+          <button type="button" class="btn btn-sm btn-secondary" onclick="estimateAndRunSelectedAnthro()">Analisar Selecionados</button>
+          <button type="button" class="btn btn-sm btn-secondary" onclick="clearAnthroSelection()">Limpar Seleção</button>
+        </div>
+
+        <!-- Onboarding guiado quando catálogo está vazio -->
+        <div class="card anthro-empty-state is-hidden u-mb-4" id="anthro-empty-state">
+          <div class="card-header u-mb-3">
+            <div class="card-title">
+              <div class="card-icon icon-cyan"><svg class="ui-icon icon-md" aria-hidden="true"><use href="#icon-scissors"></use></svg></div>
+              <div>
+                <div class="u-fw-700 u-text-white">Comece sua curadoria em 3 passos</div>
+                <div class="u-text-muted gh-text-xs">Transforme repositórios abertos em decisões claras, sem copiar dependências arriscadas</div>
+              </div>
+            </div>
+          </div>
+          <div class="anthro-empty-steps u-mb-4">
+            <div class="gh-subpanel">
+              <div class="u-fw-600 u-text-white gh-text-xs u-mb-1">1. Adicione repositórios</div>
+              <div class="gh-text-xs u-text-muted">Cole links do GitHub ou importe seu histórico em CSV, JSON ou Google Planilha.</div>
+            </div>
+            <div class="gh-subpanel">
+              <div class="u-fw-600 u-text-white gh-text-xs u-mb-1">2. Radar gratuito e triagem</div>
+              <div class="gh-text-xs u-text-muted">Verificamos licença, estrelas, versão e resumo inicial antes de gastar créditos profundos.</div>
+            </div>
+            <div class="gh-subpanel">
+              <div class="u-fw-600 u-text-white gh-text-xs u-mb-1">3. Decida o que incorporar</div>
+              <div class="gh-text-xs u-text-muted">Compare candidatos lado a lado e envie os aprovados direto para sua memória de longo prazo.</div>
+            </div>
+          </div>
+          <div class="u-d-flex u-gap-2 u-flex-wrap">
+            <button type="button" class="btn btn-sm btn-primary" onclick="switchAnthroSubtab('intake')">Adicionar meu primeiro repositório</button>
+            <button type="button" class="btn btn-sm btn-secondary" onclick="startAnthroImportOnboarding()">Importar lista antiga</button>
+            <button type="button" class="btn btn-sm btn-secondary" onclick="switchAnthroSubtab('audit')">Conectar GitHub (opcional)</button>
+          </div>
+        </div>
+
+        <!-- Wrapper da Super-Tabela (scrollable com coluna Projeto fixa) -->
+        <div class="card anthro-table-card" id="anthro-table-card">
+          <div class="anthro-table-wrap" id="anthro-table-wrap">
+            <table class="anthro-table" id="anthro-master-table">
+              <thead id="anthro-table-head"></thead>
+              <tbody id="anthro-table-body">
+                <tr><td class="u-text-muted gh-text-xs">Carregando catálogo...</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="anthro-pagination" id="anthro-pagination"></div>
+        </div>
+      </div>
+
+      <!-- SUB-PAINEL 2: INGESTÃO & LOTES (SSE AO VIVO) -->
+      <div class="anthro-subpane" id="anthro-pane-intake">
+        <!-- Stepper visual de 5 estágios -->
+        <div class="card u-mb-4">
+          <div class="anthro-stepper">
+            <div class="anthro-step">
+              <span class="anthro-step-num">1</span>
+              <div>
+                <div class="u-fw-600 u-text-white gh-text-xs">Radar Gratuito</div>
+                <div class="u-text-muted gh-text-xs">Estrelas, versão e licença</div>
+              </div>
+            </div>
+            <div class="anthro-step">
+              <span class="anthro-step-num">2</span>
+              <div>
+                <div class="u-fw-600 u-text-white gh-text-xs">Triagem Rápida</div>
+                <div class="u-text-muted gh-text-xs">Resumo + 1º Portão Humano</div>
+              </div>
+            </div>
+            <div class="anthro-step">
+              <span class="anthro-step-num">3</span>
+              <div>
+                <div class="u-fw-600 u-text-white gh-text-xs">Coleta Estática</div>
+                <div class="u-text-muted gh-text-xs">11 recortes + scanners locais</div>
+              </div>
+            </div>
+            <div class="anthro-step">
+              <span class="anthro-step-num">4</span>
+              <div>
+                <div class="u-fw-600 u-text-white gh-text-xs">Destilação &amp; 3 Lentes</div>
+                <div class="u-text-muted gh-text-xs">UX, Arquitetura e Operações</div>
+              </div>
+            </div>
+            <div class="anthro-step">
+              <span class="anthro-step-num">5</span>
+              <div>
+                <div class="u-fw-600 u-text-white gh-text-xs">Veredito Final</div>
+                <div class="u-text-muted gh-text-xs">Scores + 2º Portão Humano</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="mm-grid-2 u-mb-4">
+          <!-- Enfileiramento rápido -->
+          <div class="card">
+            <div class="card-header u-mb-3">
+              <div class="card-title">
+                <div class="card-icon icon-cyan"><svg class="ui-icon icon-md" aria-hidden="true"><use href="#icon-plus"></use></svg></div>
+                <div>
+                  <div class="u-fw-700 u-text-white">Adicionar Repositórios GitHub</div>
+                  <div class="u-text-muted gh-text-xs">Cole URLs ou slugs dono/repo (um por linha)</div>
+                </div>
+              </div>
+            </div>
+            <textarea id="anthro-intake-urls" rows="5" class="form-control u-mb-2" placeholder="https://github.com/tokio-rs/tokio&#10;owner/repo"></textarea>
+            <div class="anthro-form-row u-mb-2">
+              <input id="anthro-intake-batch" type="text" class="form-control" placeholder="Nome do lote (ex.: lote_novembro)" />
+              <input id="anthro-intake-tags" type="text" class="form-control" placeholder="Tags separadas por vírgula (ex.: audio, rust)" />
+            </div>
+            <input id="anthro-intake-note" type="text" class="form-control u-mb-3" placeholder="Por que salvei este repositório? (ajuda a direcionar a análise)" />
+            <div class="u-d-flex u-items-center u-justify-between u-flex-wrap u-gap-2">
+              <div class="u-d-flex u-items-center u-gap-3">
+                <label class="u-d-flex u-items-center u-gap-1 gh-text-xs u-text-muted">
+                  <input type="checkbox" id="anthro-intake-autoradar" checked /> Radar gratuito ao salvar
+                </label>
+                <label class="u-d-flex u-items-center u-gap-1 gh-text-xs u-text-muted">
+                  <input type="checkbox" id="anthro-intake-autotriage" /> Iniciar triagem rápida
+                </label>
+              </div>
+              <button type="button" class="btn btn-sm btn-primary" onclick="enqueueAnthroRepos()">
+                <svg class="ui-icon icon-xs" aria-hidden="true"><use href="#icon-plus"></use></svg>
+                <span>Enfileirar Repositórios</span>
+              </button>
+            </div>
+            <div class="gh-text-xs u-text-muted u-mt-2" id="anthro-intake-feedback"></div>
+          </div>
+
+          <!-- Importador 1-Clique de Planilha / CSV / JSON -->
+          <div class="card">
+            <div class="card-header u-mb-3">
+              <div class="card-title">
+                <div class="card-icon icon-amber"><svg class="ui-icon icon-md" aria-hidden="true"><use href="#icon-upload"></use></svg></div>
+                <div>
+                  <div class="u-fw-700 u-text-white">Importar Lista Antiga (CSV, JSON ou Google Planilha)</div>
+                  <div class="u-text-muted gh-text-xs">Migre seu catálogo anterior com tags e anotações preservadas</div>
+                </div>
+              </div>
+            </div>
+            <div class="anthro-form-row u-mb-2">
+              <select id="anthro-import-kind" class="form-control" onchange="toggleAnthroImportMode()">
+                <option value="csv">Arquivo ou texto CSV</option>
+                <option value="json">Arquivo ou texto JSON</option>
+                <option value="google_sheet">Google Planilha conectada</option>
+              </select>
+              <input id="anthro-import-batch" type="text" class="form-control" placeholder="Lote de destino (ex.: legado)" />
+            </div>
+            <div id="anthro-import-file-box" class="u-mb-2">
+              <input id="anthro-import-file" type="file" class="form-control u-mb-2" accept=".csv,.json,.txt" onchange="handleAnthroImportFile(this)" />
+              <textarea id="anthro-import-text" rows="3" class="form-control" placeholder="repo_url,tags,notes&#10;https://github.com/owner/repo,&quot;ux,memoria&quot;,&quot;Boa referência&quot;"></textarea>
+            </div>
+            <div id="anthro-import-gsheet-box" class="is-hidden u-mb-2">
+              <input id="anthro-import-sheet-id" type="text" class="form-control u-mb-2" placeholder="ID da Google Planilha (ex.: 1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms)" />
+              <input id="anthro-import-sheet-range" type="text" class="form-control" value="A1:Z500" placeholder="Intervalo (ex.: A1:Z500)" />
+            </div>
+            <div class="u-d-flex u-justify-between u-items-center u-gap-2">
+              <span class="gh-text-xs u-text-muted" id="anthro-import-feedback"></span>
+              <button type="button" class="btn btn-sm btn-secondary" onclick="importAnthroLegacy()">
+                <svg class="ui-icon icon-xs" aria-hidden="true"><use href="#icon-upload"></use></svg>
+                <span>Importar Agora</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Controle de Execução, Estimativa de Custo & Progresso ao Vivo -->
+        <div class="card">
+          <div class="card-header u-mb-3">
+            <div class="card-title">
+              <div class="card-icon icon-green"><svg class="ui-icon icon-md" aria-hidden="true"><use href="#icon-play"></use></svg></div>
+              <div>
+                <div class="u-fw-700 u-text-white">Executar Pipeline &amp; Pré-Voo de Custos</div>
+                <div class="u-text-muted gh-text-xs">Simule o custo real por repositório antes de iniciar e acompanhe em tempo real</div>
+              </div>
+            </div>
+            <button type="button" class="btn btn-sm btn-secondary" onclick="connectAnthroSse()">
+              <svg class="ui-icon icon-xs" aria-hidden="true"><use href="#icon-radio"></use></svg>
+              <span>Reconectar Tempo Real</span>
+            </button>
+          </div>
+          <div class="anthro-run-controls u-mb-3">
+            <select id="anthro-run-stage" class="form-control">
+              <option value="radar_only">1. Apenas Radar GitHub ($0)</option>
+              <option value="up_to_triage">2. Até Triagem Inicial</option>
+              <option value="up_to_harvest">3. Coleta Estática (repositórios aprovados)</option>
+              <option value="up_to_swarm">4. Destilação + 3 Lentes</option>
+              <option value="full_to_verdict" selected>5. Fluxo Completo até Veredito Final</option>
+            </select>
+            <input id="anthro-run-batch" type="text" class="form-control" placeholder="Filtrar lote (opcional)" />
+            <input id="anthro-run-budget" type="number" step="0.05" min="0" value="2.00" class="form-control" title="Teto máximo de gasto do lote em USD" />
+            <button type="button" class="btn btn-sm btn-secondary" onclick="estimateAnthroRun()">Estimar Custo</button>
+            <button type="button" class="btn btn-sm btn-primary" onclick="startAnthroRun(null)">
+              <svg class="ui-icon icon-xs" aria-hidden="true"><use href="#icon-play"></use></svg>
+              <span>Iniciar Execução</span>
+            </button>
+          </div>
+          <div class="gh-subpanel u-mb-3 is-hidden" id="anthro-estimate-box"></div>
+          <div class="mm-grid-2">
+            <div>
+              <div class="u-fw-600 u-text-white gh-text-xs u-mb-2">Eventos ao vivo</div>
+              <div class="anthro-sse-feed" id="anthro-sse-feed">
+                <div class="gh-text-xs u-text-muted">Aguardando eventos de execução...</div>
+              </div>
+            </div>
+            <div>
+              <div class="u-fw-600 u-text-white gh-text-xs u-mb-2">Histórico de execuções</div>
+              <div class="harness-stack-list" id="anthro-runs-list">
+                <div class="gh-text-xs u-text-muted">Nenhuma execução registrada ainda.</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- SUB-PAINEL 3: MODELOS & ROTEAMENTO -->
+      <div class="anthro-subpane" id="anthro-pane-models">
+        <div class="card u-mb-4">
+          <div class="card-header u-mb-3">
+            <div class="card-title">
+              <div class="card-icon icon-cyan"><svg class="ui-icon icon-md" aria-hidden="true"><use href="#icon-zap"></use></svg></div>
+              <div>
+                <div class="u-fw-700 u-text-white">Perfis Prontos em 1 Clique</div>
+                <div class="u-text-muted gh-text-xs">Escolha o equilíbrio entre economia e profundidade para cada etapa da análise</div>
+              </div>
+            </div>
+          </div>
+          <div class="anthro-presets-row u-mb-3">
+            <button type="button" class="btn btn-sm btn-secondary" onclick="applyAnthroModelPreset('economic')">Econômico (Prioriza local + modelos leves)</button>
+            <button type="button" class="btn btn-sm btn-secondary" onclick="applyAnthroModelPreset('balanced')">Balanceado (Recomendado)</button>
+            <button type="button" class="btn btn-sm btn-secondary" onclick="applyAnthroModelPreset('max_precision')">Precisão Máxima (Modelos Frontier)</button>
+          </div>
+          <div class="anthro-form-row u-mb-3">
+            <div>
+              <label class="gh-text-xs u-text-muted" for="anthro-models-max-budget">Teto padrão por lote (USD)</label>
+              <input id="anthro-models-max-budget" type="number" step="0.10" min="0" value="2.00" class="form-control" />
+            </div>
+            <div>
+              <label class="gh-text-xs u-text-muted" for="anthro-models-concurrency">Paralelismo máximo</label>
+              <input id="anthro-models-concurrency" type="number" min="1" max="16" value="2" class="form-control" />
+            </div>
+          </div>
+          <div class="anthro-table-wrap u-mb-3">
+            <table class="anthro-table">
+              <thead>
+                <tr>
+                  <th>Etapa</th>
+                  <th>Modo de Roteamento</th>
+                  <th>Provedor</th>
+                  <th>Modelo Preferido</th>
+                  <th>Fallback(s)</th>
+                  <th>Tokens Máx.</th>
+                  <th>Timeout (s)</th>
+                </tr>
+              </thead>
+              <tbody id="anthro-models-tbody"></tbody>
+            </table>
+          </div>
+          <div class="u-d-flex u-justify-between u-items-center">
+            <span class="gh-text-xs u-text-muted" id="anthro-models-status"></span>
+            <button type="button" class="btn btn-sm btn-primary" onclick="saveAnthroModelsConfig()">Salvar Matriz de Modelos</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- SUB-PAINEL 4: PRIORIDADES, PESOS & CRITÉRIOS -->
+      <div class="anthro-subpane" id="anthro-pane-canon">
+        <div class="mm-grid-2 u-mb-4">
+          <div class="card">
+            <div class="card-header u-mb-3">
+              <div class="card-title">
+                <div class="card-icon icon-cyan"><svg class="ui-icon icon-md" aria-hidden="true"><use href="#icon-target"></use></svg></div>
+                <div>
+                  <div class="u-fw-700 u-text-white">Foco Estratégico Atual</div>
+                  <div class="u-text-muted gh-text-xs">Define o que o Souls Engine valoriza ou evita ao julgar repositórios</div>
+                </div>
+              </div>
+            </div>
+            <label class="gh-text-xs u-text-muted" for="anthro-focus-priorities">O que priorizar agora</label>
+            <textarea id="anthro-focus-priorities" rows="4" class="form-control u-mb-2" placeholder="Ex.: Fluidez para rotinas pessoais, memória local rápida e baixa latência em áudio"></textarea>
+            <label class="gh-text-xs u-text-muted" for="anthro-focus-deprioritize">O que evitar ou penalizar</label>
+            <textarea id="anthro-focus-deprioritize" rows="3" class="form-control u-mb-3" placeholder="Ex.: Frameworks pesados, interfaces desktop duplicadas ou dependências frágeis"></textarea>
+            <div class="u-d-flex u-justify-between u-items-center">
+              <span class="gh-text-xs u-text-muted" id="anthro-focus-status"></span>
+              <button type="button" class="btn btn-sm btn-primary" onclick="saveAnthroFocus()">Salvar Prioridades</button>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header u-mb-3">
+              <div class="card-title">
+                <div class="card-icon icon-amber"><svg class="ui-icon icon-md" aria-hidden="true"><use href="#icon-sliders"></use></svg></div>
+                <div>
+                  <div class="u-fw-700 u-text-white">Pesos da Pontuação (0–10)</div>
+                  <div class="u-text-muted gh-text-xs">Ajuste a importância de cada dimensão e recalcule toda a tabela</div>
+                </div>
+              </div>
+              <span class="badge badge-value" id="anthro-weights-sum">Soma: 1.00</span>
+            </div>
+            <div class="anthro-weights-grid u-mb-3" id="anthro-weights-grid"></div>
+            <div class="u-d-flex u-justify-between u-items-center u-flex-wrap u-gap-2">
+              <button type="button" class="btn btn-sm btn-secondary" onclick="normalizeAnthroWeights()">Normalizar Soma (1.00)</button>
+              <div class="u-d-flex u-items-center u-gap-2">
+                <span class="gh-text-xs u-text-muted" id="anthro-weights-status"></span>
+                <button type="button" class="btn btn-sm btn-primary" onclick="saveAnthroWeights()">Salvar Pesos e Recalcular</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card u-mb-4">
+          <div class="card-header u-mb-3">
+            <div class="card-title">
+              <div class="card-icon icon-purple"><svg class="ui-icon icon-md" aria-hidden="true"><use href="#icon-edit"></use></svg></div>
+              <div>
+                <div class="u-fw-700 u-text-white">Critérios Analíticos por Etapa</div>
+                <div class="u-text-muted gh-text-xs">Refine as diretrizes qualitativas mantendo o formato estruturado protegido</div>
+              </div>
+            </div>
+            <div class="u-d-flex u-gap-2">
+              <button type="button" class="btn btn-sm btn-secondary" onclick="saveAnthroPrompts(true)">Restaurar Padrões</button>
+              <button type="button" class="btn btn-sm btn-primary" onclick="saveAnthroPrompts(false)">Salvar Critérios</button>
+            </div>
+          </div>
+          <div class="mm-grid-2">
+            <div>
+              <label class="gh-text-xs u-text-muted" for="anthro-prompt-scout">Critério da Triagem Inicial</label>
+              <textarea id="anthro-prompt-scout" rows="2" class="form-control u-mb-2"></textarea>
+              <label class="gh-text-xs u-text-muted" for="anthro-prompt-distiller">Critério da Destilação</label>
+              <textarea id="anthro-prompt-distiller" rows="2" class="form-control u-mb-2"></textarea>
+              <label class="gh-text-xs u-text-muted" for="anthro-prompt-synthesizer">Critério do Veredito Final</label>
+              <textarea id="anthro-prompt-synthesizer" rows="2" class="form-control"></textarea>
+            </div>
+            <div>
+              <label class="gh-text-xs u-text-muted" for="anthro-prompt-lensa">Lente A — Produto &amp; Fluxo Humano</label>
+              <textarea id="anthro-prompt-lensa" rows="2" class="form-control u-mb-2"></textarea>
+              <label class="gh-text-xs u-text-muted" for="anthro-prompt-lensb">Lente B — Arquitetura &amp; Segurança</label>
+              <textarea id="anthro-prompt-lensb" rows="2" class="form-control u-mb-2"></textarea>
+              <label class="gh-text-xs u-text-muted" for="anthro-prompt-lensc">Lente C — Operações &amp; FinOps</label>
+              <textarea id="anthro-prompt-lensc" rows="2" class="form-control"></textarea>
+            </div>
+          </div>
+          <div class="gh-text-xs u-text-muted u-mt-2" id="anthro-prompts-status"></div>
+        </div>
+
+        <details class="lab-drawer" id="drawer-lab-anthropophagy-canon">
+          <summary>Diagnóstico Avançado: Contexto Vivo Compilado &amp; Integridade</summary>
+          <div class="u-p-3">
+            <div class="gh-text-xs u-text-muted u-mb-2" id="anthro-canon-preview-meta">Carregando prévia...</div>
+            <pre class="mm-lean-pre" id="anthro-canon-preview-text"></pre>
+          </div>
+        </details>
+      </div>
+
+      <!-- SUB-PAINEL 5: QUALIDADE, GITHUB TOKEN & SAÚDE -->
+      <div class="anthro-subpane" id="anthro-pane-audit">
+        <div class="mm-grid-2 u-mb-4">
+          <!-- Facilitador 1-Clique GitHub Token -->
+          <div class="card">
+            <div class="card-header u-mb-3">
+              <div class="card-title">
+                <div class="card-icon icon-cyan"><svg class="ui-icon icon-md" aria-hidden="true"><use href="#icon-key"></use></svg></div>
+                <div>
+                  <div class="u-fw-700 u-text-white">Conexão GitHub (Radar sem Limites)</div>
+                  <div class="u-text-muted gh-text-xs">Amplia o radar gratuito de 60 para 5.000 consultas/hora sem custo de IA</div>
+                </div>
+              </div>
+              <span class="badge badge-champion" id="anthro-github-token-status">Verificando...</span>
+            </div>
+            <p class="gh-text-xs u-text-muted u-mb-2">
+              1. Gere um token pessoal simples de leitura pública no link oficial abaixo.<br />
+              2. Cole aqui e clique em <strong>Salvar e Ativar</strong> para guardar localmente com segurança.
+            </p>
+            <div class="u-mb-3">
+              <a class="btn btn-sm btn-secondary" href="https://github.com/settings/tokens/new?description=Souls+Engine+Radar&amp;scopes=public_repo" target="_blank" rel="noopener noreferrer">
+                <svg class="ui-icon icon-xs" aria-hidden="true"><use href="#icon-globe"></use></svg>
+                <span>Gerar Token no GitHub &rarr;</span>
+              </a>
+            </div>
+            <div class="u-d-flex u-gap-2 u-items-center">
+              <input id="anthro-github-token-input" type="password" class="form-control" placeholder="ghp_... ou github_pat_..." />
+              <button type="button" class="btn btn-sm btn-primary" onclick="saveAnthroGithubToken()">Salvar e Ativar</button>
+            </div>
+            <div class="gh-text-xs u-text-muted u-mt-2" id="anthro-github-token-feedback"></div>
+          </div>
+
+          <!-- Analisadores Estáticos Locais -->
+          <div class="card">
+            <div class="card-header u-mb-3">
+              <div class="card-title">
+                <div class="card-icon icon-green"><svg class="ui-icon icon-md" aria-hidden="true"><use href="#icon-shield"></use></svg></div>
+                <div>
+                  <div class="u-fw-700 u-text-white">Analisadores Estáticos Locais</div>
+                  <div class="u-text-muted gh-text-xs">Ferramentas nativas para auditar código sem executar nada suspeito</div>
+                </div>
+              </div>
+            </div>
+            <div class="anthro-sidecars-grid" id="anthro-sidecars-grid">
+              <div class="gh-text-xs u-text-muted">Verificando executáveis locais...</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="mm-grid-2">
+          <!-- Qualidade dos 11 Recortes -->
+          <div class="card">
+            <div class="card-header u-mb-3">
+              <div class="card-title">
+                <div class="card-icon icon-amber"><svg class="ui-icon icon-md" aria-hidden="true"><use href="#icon-activity"></use></svg></div>
+                <div>
+                  <div class="u-fw-700 u-text-white">Qualidade da Coleta Estática (0–100)</div>
+                  <div class="u-text-muted gh-text-xs">Média histórica de densidade e integridade por tipo de recorte</div>
+                </div>
+              </div>
+            </div>
+            <div class="anthro-table-wrap">
+              <table class="anthro-table">
+                <thead>
+                  <tr>
+                    <th>Recorte</th>
+                    <th>Amostras</th>
+                    <th>Qualidade Média</th>
+                  </tr>
+                </thead>
+                <tbody id="anthro-blob-quality-body"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- FinOps & Higiene de Disco -->
+          <div class="card">
+            <div class="card-header u-mb-3">
+              <div class="card-title">
+                <div class="card-icon icon-purple"><svg class="ui-icon icon-md" aria-hidden="true"><use href="#icon-trash"></use></svg></div>
+                <div>
+                  <div class="u-fw-700 u-text-white">Economia &amp; Higiene do Cofre</div>
+                  <div class="u-text-muted gh-text-xs">Mantenha apenas os dados úteis e limpe recortes pesados de repositórios descartados</div>
+                </div>
+              </div>
+            </div>
+            <div class="stat-row u-mb-3">
+              <div class="stat-box">
+                <div class="stat-lbl">Custo Médio / Repo</div>
+                <div class="stat-num u-text-cyan" id="anthro-audit-avg-cost">US$ 0.00</div>
+              </div>
+              <div class="stat-box">
+                <div class="stat-lbl">Economia Cache</div>
+                <div class="stat-num u-text-green" id="anthro-audit-cache-hit">0%</div>
+              </div>
+              <div class="stat-box">
+                <div class="stat-lbl">Nota Média Coleta</div>
+                <div class="stat-num u-text-white" id="anthro-audit-blob-avg">--</div>
+              </div>
+            </div>
+            <button type="button" class="btn btn-sm btn-secondary" onclick="purgeAnthroRejectedBlobs()">
+              <svg class="ui-icon icon-xs" aria-hidden="true"><use href="#icon-trash"></use></svg>
+              <span>Limpar Artefatos de Descartados</span>
+            </button>
+            <span class="gh-text-xs u-text-muted u-ml-2" id="anthro-purge-feedback"></span>
+          </div>
+        </div>
+      </div>
+
+      <!-- MODO TRIAGEM RELÂMPAGO (ATALHOS DE TECLADO) -->
+      <div class="anthro-overlay is-hidden" id="anthro-focus-overlay" role="dialog" aria-label="Triagem Relâmpago">
+        <div class="anthro-focus-card">
+          <div class="anthro-focus-header">
+            <div>
+              <h3 class="u-m-0 u-text-white">Triagem Relâmpago</h3>
+              <div class="gh-text-xs u-text-muted" id="anthro-focus-progress">0 de 0</div>
+            </div>
+            <button type="button" class="btn btn-sm btn-secondary" onclick="closeAnthroFocusTriage()">
+              <svg class="ui-icon icon-xs" aria-hidden="true"><use href="#icon-x"></use></svg>
+              <span>Sair (Esc)</span>
+            </button>
+          </div>
+          <div id="anthro-focus-card-body"></div>
+          <div class="anthro-key-legend u-mt-3 u-mb-3">
+            <span class="gh-text-xs u-text-muted"><kbd class="anthro-kbd">A</kbd> Aprovar</span>
+            <span class="gh-text-xs u-text-muted"><kbd class="anthro-kbd">W</kbd> Observar</span>
+            <span class="gh-text-xs u-text-muted"><kbd class="anthro-kbd">I</kbd> Referência</span>
+            <span class="gh-text-xs u-text-muted"><kbd class="anthro-kbd">R</kbd> Descartar</span>
+            <span class="gh-text-xs u-text-muted"><kbd class="anthro-kbd">D</kbd> Dossiê</span>
+            <span class="gh-text-xs u-text-muted"><kbd class="anthro-kbd">&rarr;</kbd> Pular</span>
+            <span class="gh-text-xs u-text-muted"><kbd class="anthro-kbd">U</kbd> Desfazer</span>
+            <span class="gh-text-xs u-text-muted"><kbd class="anthro-kbd">Esc</kbd> Sair</span>
+          </div>
+          <div class="u-d-flex u-gap-2 u-flex-wrap">
+            <button type="button" class="btn btn-sm btn-primary" onclick="anthroFocusAction('approve')">Aprovar (A)</button>
+            <button type="button" class="btn btn-sm btn-secondary" onclick="anthroFocusAction('watch')">Observar (W)</button>
+            <button type="button" class="btn btn-sm btn-secondary" onclick="anthroFocusAction('inspire')">Referência Conceitual (I)</button>
+            <button type="button" class="btn btn-sm btn-secondary" onclick="anthroFocusAction('reject')">Descartar (R)</button>
+            <button type="button" class="btn btn-sm btn-secondary" onclick="anthroFocusAction('dossier')">Abrir Dossiê (D)</button>
+            <button type="button" class="btn btn-sm btn-secondary" onclick="anthroFocusAction('skip')">Pular (&rarr;)</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- COMPARADOR LADO A LADO (2 A 4 REPOSITÓRIOS) -->
+      <div class="anthro-overlay is-hidden" id="anthro-compare-overlay" role="dialog" aria-label="Comparador lado a lado">
+        <div class="anthro-compare-panel">
+          <div class="anthro-focus-header">
+            <div>
+              <h3 class="u-m-0 u-text-white">Comparador Lado a Lado</h3>
+              <div class="gh-text-xs u-text-muted">Melhores valores numéricos destacados para decisão rápida</div>
+            </div>
+            <button type="button" class="btn btn-sm btn-secondary" onclick="closeAnthroCompare()">
+              <svg class="ui-icon icon-xs" aria-hidden="true"><use href="#icon-x"></use></svg>
+              <span>Fechar (Esc)</span>
+            </button>
+          </div>
+          <div class="anthro-table-wrap" id="anthro-compare-grid"></div>
+        </div>
+      </div>
+
+      <!-- GAVETA LATERAL DO DOSSIÊ 360° (8 ABAS) -->
+      <div class="anthro-drawer-backdrop is-hidden" id="anthro-dossier-backdrop" onclick="closeAnthroDossier()"></div>
+      <aside class="anthro-drawer is-hidden" id="anthro-dossier-drawer" aria-label="Dossiê completo do repositório">
+        <div class="anthro-drawer-header">
+          <div>
+            <div class="u-d-flex u-items-center u-gap-2 u-flex-wrap">
+              <h3 class="u-m-0 u-text-white" id="anthro-drawer-title">Dossiê</h3>
+              <span class="badge badge-champion" id="anthro-drawer-status">--</span>
+              <span class="badge badge-value" id="anthro-drawer-license">--</span>
+            </div>
+            <a class="gh-text-xs u-text-cyan" id="anthro-drawer-url" href="#" target="_blank" rel="noopener noreferrer">Abrir no GitHub</a>
+          </div>
+          <div class="u-d-flex u-gap-2 u-items-center">
+            <button type="button" class="btn btn-sm btn-secondary" id="btn-anthro-drawer-md" onclick="copyAnthroDossierMarkdown()">
+              <svg class="ui-icon icon-xs" aria-hidden="true"><use href="#icon-copy"></use></svg>
+              <span>Copiar Spec Markdown</span>
+            </button>
+            <button type="button" class="btn btn-sm btn-secondary" onclick="closeAnthroDossier()">
+              <svg class="ui-icon icon-xs" aria-hidden="true"><use href="#icon-x"></use></svg>
+              <span>Fechar</span>
+            </button>
+          </div>
+        </div>
+        <div class="anthro-drawer-tabs" id="anthro-drawer-tabs">
+          <button type="button" class="anthro-drawer-tab active" data-drawer-tab="verdict" onclick="switchAnthroDossierTab('verdict')">Veredito &amp; Score</button>
+          <button type="button" class="anthro-drawer-tab" data-drawer-tab="gold" onclick="switchAnthroDossierTab('gold')">Ouro &amp; Anatomia</button>
+          <button type="button" class="anthro-drawer-tab" data-drawer-tab="lenses" onclick="switchAnthroDossierTab('lenses')">3 Lentes</button>
+          <button type="button" class="anthro-drawer-tab" data-drawer-tab="axes" onclick="switchAnthroDossierTab('axes')">Eixos &amp; Justificativas</button>
+          <button type="button" class="anthro-drawer-tab" data-drawer-tab="blobs" onclick="switchAnthroDossierTab('blobs')">11 Recortes</button>
+          <button type="button" class="anthro-drawer-tab" data-drawer-tab="essences" onclick="switchAnthroDossierTab('essences')">10 Essências</button>
+          <button type="button" class="anthro-drawer-tab" data-drawer-tab="history" onclick="switchAnthroDossierTab('history')">Versões</button>
+          <button type="button" class="anthro-drawer-tab" data-drawer-tab="actions" onclick="switchAnthroDossierTab('actions')">Decisão &amp; Memória</button>
+        </div>
+        <div class="anthro-drawer-body" id="anthro-dossier-body"></div>
+      </aside>
+
+      <!-- TOAST DE DESFAZER (5 SEGUNDOS) -->
+      <div class="anthro-undo-toast is-hidden" id="anthro-undo-toast">
+        <span id="anthro-undo-text">Decisão atualizada.</span>
+        <button type="button" class="btn btn-sm btn-secondary" onclick="undoLastAnthroDecision()">
+          <svg class="ui-icon icon-xs" aria-hidden="true"><use href="#icon-undo"></use></svg>
+          <span>Desfazer</span>
+        </button>
+      </div>
+    </section>

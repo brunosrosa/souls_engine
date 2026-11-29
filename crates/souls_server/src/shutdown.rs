@@ -62,7 +62,12 @@ pub async fn execute_graceful_shutdown(
     }
 
     // Phase 3: Drain SQLite pool and run PRAGMA wal_checkpoint(TRUNCATE)
-    info!("Phase 3: Draining SQLite pool and executing exclusive WAL checkpoint (TRUNCATE)...");
+    info!("Phase 3: Stopping active Anthropophagy runs & checkpointing souls_anthropophagy.db...");
+    if let Err(e) = state.anthropophagy.shutdown().await {
+        tracing::warn!("Warning: Error during anthropophagy.shutdown(): {e}");
+    }
+
+    info!("Phase 3b: Draining SoulsMemoryStore SQLite pool and executing exclusive WAL checkpoint (TRUNCATE)...");
     if let Err(e) = state.memory.shutdown().await {
         tracing::warn!("Warning: Error during memory.shutdown(): {e}");
     } else {

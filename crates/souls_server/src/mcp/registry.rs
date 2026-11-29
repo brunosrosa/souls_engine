@@ -1,6 +1,6 @@
 //! # Canonical MCP Tool Registry (`souls_server::mcp::registry`)
 //!
-//! Exposes all 97 canonical MCP tools, input schemas, namespaces, and Progressive
+//! Exposes all 104 canonical MCP tools, input schemas, namespaces, and Progressive
 //! Tool Disclosure (Level 0 boot compact vs Level 1 dynamic discovery).
 
 use serde_json::{json, Value};
@@ -18,7 +18,7 @@ pub struct ToolMeta {
 
 static ALL_TOOLS: OnceLock<Vec<ToolMeta>> = OnceLock::new();
 
-/// Returns the static repository of all 97 tools.
+/// Returns the static repository of all 104 tools.
 pub fn get_canonical_tools() -> &'static [ToolMeta] {
     ALL_TOOLS.get_or_init(build_canonical_tools)
 }
@@ -36,7 +36,7 @@ fn build_canonical_tools() -> Vec<ToolMeta> {
                 "properties": {
                     "namespace": {
                         "type": "string",
-                        "enum": ["all", "code", "context", "memory", "think", "ops", "sys", "research", "ui", "google", "inbox"],
+                        "enum": ["all", "code", "context", "memory", "think", "ops", "sys", "research", "ui", "google", "inbox", "anthropophagy"],
                         "description": "Namespace funcional para listar ferramentas."
                     },
                     "query": {
@@ -1669,7 +1669,7 @@ fn build_canonical_tools() -> Vec<ToolMeta> {
             input_schema: || json!({
                 "type": "object",
                 "properties": {
-                    "slice_kind": { "type": "string", "enum": ["shadow_probe_ppc", "ladybug_reconcile", "obsidian_wiki_sync", "langevin_micro_batch", "diary_distillation", "ralph_crystallize"], "description": "Tipo específico de micro-tarefa de manutenção." },
+                    "slice_kind": { "type": "string", "enum": ["shadow_probe_ppc", "ladybug_reconcile", "obsidian_wiki_sync", "langevin_micro_batch", "diary_distillation", "ralph_crystallize", "anthropophagy_drift_check"], "description": "Tipo específico de micro-tarefa de manutenção." },
                     "force_manual": { "type": "boolean", "default": true, "description": "Ignorar espera mínima de 180s quando acionado manualmente pelo operador." }
                 },
                 "additionalProperties": false
@@ -1756,6 +1756,146 @@ fn build_canonical_tools() -> Vec<ToolMeta> {
                     "source_session_id": { "type": "string", "description": "Sessão de origem do aprendizado." }
                 },
                 "required": ["title_pt", "problem_pattern_pt", "resolution_playbook"],
+                "additionalProperties": false
+            }),
+        },
+        // anthropophagy.* namespace (v0.9.5 Souls Anthropophagy Engine)
+        ToolMeta {
+            name: "anthropophagy_enqueue",
+            namespace: "anthropophagy",
+            description: "Enfileira repositórios GitHub no motor de Antropofagia Digital com tags, contexto inicial e disparo opcional de Radar ($0) ou Triagem Scout.",
+            is_level_0: false,
+            input_schema: || json!({
+                "type": "object",
+                "properties": {
+                    "urls": {
+                        "type": "array",
+                        "items": { "type": "string" },
+                        "description": "Lista de URLs ou slugs owner/repo para enfileirar."
+                    },
+                    "raw_urls_text": {
+                        "type": "string",
+                        "description": "Texto multilinha com URLs de repositórios para importação em massa."
+                    },
+                    "items": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "repo_url": { "type": "string" },
+                                "user_tags": { "type": "array", "items": { "type": "string" } },
+                                "intake_context_note": { "type": "string" }
+                            },
+                            "required": ["repo_url"],
+                            "additionalProperties": false
+                        },
+                        "description": "Itens estruturados com tags e nota individuais."
+                    },
+                    "batch_id": { "type": "string", "description": "Identificador do lote de ingestão." },
+                    "user_tags": {
+                        "type": "array",
+                        "items": { "type": "string" },
+                        "description": "Tags padrão aplicadas aos repositórios informados em urls/raw_urls_text."
+                    },
+                    "intake_context_note": {
+                        "type": "string",
+                        "description": "Por que salvei este repositório? Contexto inicial usado pela Triagem e Síntese."
+                    },
+                    "auto_radar": { "type": "boolean", "default": false, "description": "Inicia Radar GitHub ETag ($0) imediatamente após enfileirar." },
+                    "auto_triage": { "type": "boolean", "default": false, "description": "Inicia Radar + Triagem Scout imediatamente após enfileirar." }
+                },
+                "additionalProperties": false
+            }),
+        },
+        ToolMeta {
+            name: "anthropophagy_query",
+            namespace: "anthropophagy",
+            description: "Consulta a Super-Tabela de Antropofagia Digital via FTS5, views pré-configuradas e filtros de status/licença com projeção enxuta opcional.",
+            is_level_0: false,
+            input_schema: || json!({
+                "type": "object",
+                "properties": {
+                    "view": {
+                        "type": "string",
+                        "enum": ["all", "hitl1_triage", "processing", "hitl2_decision", "action_matrix", "quarantine_radar", "approved_deep_analysis", "watchlist", "rejected"],
+                        "description": "Preset de visualização da Super-Tabela."
+                    },
+                    "search_query": { "type": "string", "description": "Busca FTS5 em vereditos, ouro a extrair, nomes e notas." },
+                    "batch_id": { "type": "string", "description": "Filtrar por identificador de lote." },
+                    "pipeline_status": { "type": "string", "description": "Filtrar por status exato da máquina de estados." },
+                    "category_macro": { "type": "string", "description": "Filtrar por categoria macro." },
+                    "terminal_classification": { "type": "string", "description": "Filtrar por classificação terminal IA." },
+                    "license_policy": {
+                        "type": "string",
+                        "enum": ["permissive", "copyleft_viral", "restrictive", "unknown"],
+                        "description": "Filtrar pela política de licença SPDX."
+                    },
+                    "sort_by": { "type": "string", "description": "Campo de ordenação (ex.: score_overall_fit, stars_count, updated_at)." },
+                    "sort_desc": { "type": "boolean", "default": true, "description": "Ordenar em ordem decrescente." },
+                    "limit": { "type": "integer", "default": 25, "description": "Máximo de itens retornados (1..200)." },
+                    "offset": { "type": "integer", "default": 0, "description": "Deslocamento de paginação." },
+                    "compact": { "type": "boolean", "default": true, "description": "Retorna projeção compacta de veredito e scores para economizar tokens." }
+                },
+                "additionalProperties": false
+            }),
+        },
+        ToolMeta {
+            name: "anthropophagy_get_dossier",
+            namespace: "anthropophagy",
+            description: "Recupera o Dossiê 360° de um repositório (solução, explicabilidade do score e resumo dos 11 Blobs) sob demanda sem inflar tokens por padrão.",
+            is_level_0: false,
+            input_schema: || json!({
+                "type": "object",
+                "properties": {
+                    "project_name": { "type": "string", "description": "Identificador canônico owner/repo." },
+                    "include_blobs": { "type": "boolean", "default": false, "description": "Inclui conteúdo completo dos 11 Blobs estáticos." },
+                    "include_essences": { "type": "boolean", "default": false, "description": "Inclui as 10 Essências destiladas completas." },
+                    "include_markdown": { "type": "boolean", "default": false, "description": "Inclui o Spec Dossier completo em Markdown pronto para especificação." }
+                },
+                "required": ["project_name"],
+                "additionalProperties": false
+            }),
+        },
+        ToolMeta {
+            name: "anthropophagy_run_stage",
+            namespace: "anthropophagy",
+            description: "Estima custo FinOps (estimate_only=true) ou executa estágios do pipeline de Antropofagia em segundo plano para repositórios ou lotes.",
+            is_level_0: false,
+            input_schema: || json!({
+                "type": "object",
+                "properties": {
+                    "target_stage": {
+                        "type": "string",
+                        "enum": ["radar_only", "up_to_triage", "up_to_harvest", "up_to_swarm", "full_to_verdict", "re_run_stage_only"],
+                        "description": "Estágio alvo de execução do pipeline."
+                    },
+                    "project_names": {
+                        "type": "array",
+                        "items": { "type": "string" },
+                        "description": "Lista opcional de slugs owner/repo a processar."
+                    },
+                    "batch_id": { "type": "string", "description": "Lote opcional a processar." },
+                    "status_filter": { "type": "string", "description": "Filtro opcional de status atual." },
+                    "max_concurrency": { "type": "integer", "description": "Limite de concorrência do lote (1..16)." },
+                    "max_batch_cost_usd": { "type": "number", "description": "Teto financeiro máximo do lote em USD." },
+                    "estimate_only": { "type": "boolean", "default": false, "description": "Quando true, calcula apenas estimativa FinOps sem iniciar execução." }
+                },
+                "required": ["target_stage"],
+                "additionalProperties": false
+            }),
+        },
+        ToolMeta {
+            name: "anthropophagy_promote_to_memory",
+            namespace: "anthropophagy",
+            description: "Promove de forma idempotente uma solução analisada ao Hipocampo L2 (OrganVault, Memória Epistêmica STABLE/FTS5 e Grafo LadybugDB).",
+            is_level_0: false,
+            input_schema: || json!({
+                "type": "object",
+                "properties": {
+                    "project_name": { "type": "string", "description": "Identificador canônico owner/repo a promover." },
+                    "include_epistemic": { "type": "boolean", "default": true, "description": "Também cristaliza memória epistêmica STABLE no FTS5." }
+                },
+                "required": ["project_name"],
                 "additionalProperties": false
             }),
         },

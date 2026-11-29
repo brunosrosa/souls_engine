@@ -311,7 +311,7 @@ CREATE TABLE IF NOT EXISTS weevolve_ratings (
 -- 19. Cognitive Catnap & Shadow Probing Consolidation Ledger (v0.9.4 / ADR-034)
 CREATE TABLE IF NOT EXISTS catnap_consolidation_ledger (
     slice_id TEXT PRIMARY KEY NOT NULL,
-    slice_kind TEXT NOT NULL CHECK(slice_kind IN ('shadow_probe_ppc', 'ladybug_reconcile', 'obsidian_wiki_sync', 'langevin_micro_batch', 'diary_distillation', 'ralph_crystallize')),
+    slice_kind TEXT NOT NULL CHECK(slice_kind IN ('shadow_probe_ppc', 'ladybug_reconcile', 'obsidian_wiki_sync', 'langevin_micro_batch', 'diary_distillation', 'ralph_crystallize', 'anthropophagy_drift_check')),
     runmark_fingerprint TEXT NOT NULL,
     cursor_checkpoint TEXT NOT NULL,
     status TEXT NOT NULL CHECK(status IN ('completed', 'preempted', 'skipped', 'failed')),
@@ -444,16 +444,15 @@ pub async fn ensure_catnap_audit_columns(pool: &Pool<Sqlite>) -> Result<(), Memo
     .await?
     .flatten();
 
-    if existing_ddl
-        .as_deref()
-        .is_some_and(|ddl| !ddl.contains("obsidian_wiki_sync"))
-    {
+    if existing_ddl.as_deref().is_some_and(|ddl| {
+        !ddl.contains("obsidian_wiki_sync") || !ddl.contains("anthropophagy_drift_check")
+    }) {
         let mut tx = pool.begin().await?;
         sqlx::query(
             r#"
             CREATE TABLE catnap_consolidation_ledger_v2 (
                 slice_id TEXT PRIMARY KEY NOT NULL,
-                slice_kind TEXT NOT NULL CHECK(slice_kind IN ('shadow_probe_ppc', 'ladybug_reconcile', 'obsidian_wiki_sync', 'langevin_micro_batch', 'diary_distillation', 'ralph_crystallize')),
+                slice_kind TEXT NOT NULL CHECK(slice_kind IN ('shadow_probe_ppc', 'ladybug_reconcile', 'obsidian_wiki_sync', 'langevin_micro_batch', 'diary_distillation', 'ralph_crystallize', 'anthropophagy_drift_check')),
                 runmark_fingerprint TEXT NOT NULL,
                 cursor_checkpoint TEXT NOT NULL,
                 status TEXT NOT NULL CHECK(status IN ('completed', 'preempted', 'skipped', 'failed')),
@@ -920,6 +919,126 @@ pub async fn count_epistemic_partitions(
         }
     }
     Ok((stable, evolving))
+}
+
+/// Persisted Anthropophagy purified code/architecture organ in `organ_vault`.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct OrganVaultRecord {
+    pub id: String,
+    pub symbol_name: String,
+    pub language: String,
+    pub spdx_license: String,
+    pub source_repository: String,
+    pub ast_kind: String,
+    pub dependencies_json: String,
+    pub signature_decl: String,
+    pub pure_implementation: String,
+    pub cyclomatic_complexity: i64,
+    pub loc_count: i64,
+    pub created_at: i64,
+}
+
+/// Inserts or updates a purified organ record inside `organ_vault`.
+pub async fn upsert_organ_vault_record(
+    pool: &Pool<Sqlite>,
+    record: &OrganVaultRecord,
+) -> Result<(), MemoryError> {
+    sqlx::query(
+        r#"
+        INSERT INTO organ_vault (
+            id, symbol_name, language, spdx_license, source_repository, ast_kind,
+            dependencies_json, signature_decl, pure_implementation, cyclomatic_complexity,
+            loc_count, created_at
+        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
+        ON CONFLICT(id) DO UPDATE SET
+            symbol_name = excluded.symbol_name,
+            language = excluded.language,
+            spdx_license = excluded.spdx_license,
+            source_repository = excluded.source_repository,
+            ast_kind = excluded.ast_kind,
+            dependencies_json = excluded.dependencies_json,
+            signature_decl = excluded.signature_decl,
+            pure_implementation = excluded.pure_implementation,
+            cyclomatic_complexity = excluded.cyclomatic_complexity,
+            loc_count = excluded.loc_count,
+            created_at = excluded.created_at
+        "#,
+    )
+    .bind(&record.id)
+    .bind(&record.symbol_name)
+    .bind(&record.language)
+    .bind(&record.spdx_license)
+    .bind(&record.source_repository)
+    .bind(&record.ast_kind)
+    .bind(&record.dependencies_json)
+    .bind(&record.signature_decl)
+    .bind(&record.pure_implementation)
+    .bind(record.cyclomatic_complexity)
+    .bind(record.loc_count)
+    .bind(record.created_at)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+fn row_to_organ_vault_record(r: &sqlx::sqlite::SqliteRow) -> OrganVaultRecord {
+    OrganVaultRecord {
+        id: r.get(0),
+        symbol_name: r.get(1),
+        language: r.get(2),
+        spdx_license: r.get(3),
+        source_repository: r.get(4),
+        ast_kind: r.get(5),
+        dependencies_json: r.get(6),
+        signature_decl: r.get(7),
+        pure_implementation: r.get(8),
+        cyclomatic_complexity: r.get(9),
+        loc_count: r.get(10),
+        created_at: r.get(11),
+    }
+}
+
+/// Retrieves a single `organ_vault` record by its deterministic ID.
+pub async fn get_organ_vault_record(
+    pool: &Pool<Sqlite>,
+    id: &str,
+) -> Result<Option<OrganVaultRecord>, MemoryError> {
+    let row = sqlx::query(
+        r#"
+        SELECT id, symbol_name, language, spdx_license, source_repository, ast_kind,
+               dependencies_json, signature_decl, pure_implementation, cyclomatic_complexity,
+               loc_count, created_at
+        FROM organ_vault
+        WHERE id = ?1
+        "#,
+    )
+    .bind(id)
+    .fetch_optional(pool)
+    .await?;
+
+    Ok(row.as_ref().map(row_to_organ_vault_record))
+}
+
+/// Lists recent `organ_vault` entries ordered newest first.
+pub async fn list_organ_vault_records(
+    pool: &Pool<Sqlite>,
+    limit: usize,
+) -> Result<Vec<OrganVaultRecord>, MemoryError> {
+    let rows = sqlx::query(
+        r#"
+        SELECT id, symbol_name, language, spdx_license, source_repository, ast_kind,
+               dependencies_json, signature_decl, pure_implementation, cyclomatic_complexity,
+               loc_count, created_at
+        FROM organ_vault
+        ORDER BY created_at DESC
+        LIMIT ?1
+        "#,
+    )
+    .bind(limit.clamp(1, 500) as i64)
+    .fetch_all(pool)
+    .await?;
+
+    Ok(rows.iter().map(row_to_organ_vault_record).collect())
 }
 
 impl crate::SoulsMemoryStore {

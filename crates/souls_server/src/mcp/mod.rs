@@ -9,6 +9,7 @@ pub mod handlers;
 pub mod registry;
 pub mod session;
 pub mod switchboard;
+pub mod tools_anthropophagy;
 pub mod tools_extended;
 pub mod tools_google;
 pub mod tools_harness;

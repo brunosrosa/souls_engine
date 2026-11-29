@@ -11,6 +11,7 @@ use souls_protocol::error::{JsonRpcError, JsonRpcResponse, McpDomainError};
 
 use crate::mcp::handlers;
 use crate::mcp::registry::{get_canonical_tools, list_tools};
+use crate::mcp::tools_anthropophagy;
 use crate::mcp::tools_extended;
 use crate::mcp::tools_google;
 use crate::mcp::tools_harness;
@@ -594,6 +595,10 @@ pub async fn dispatch_jsonrpc(
                         tools_google::try_dispatch_google_tool(state, other, args, session_id).await
                     {
                         google_res.map_err(|e| e.to_jsonrpc_error())
+                    } else if let Some(anthro_res) =
+                        tools_anthropophagy::try_dispatch_anthropophagy_tool(state, other, args, session_id).await
+                    {
+                        anthro_res.map_err(|e| e.to_jsonrpc_error())
                     } else {
                         // Check if known canonical tool
                         let tools = get_canonical_tools();

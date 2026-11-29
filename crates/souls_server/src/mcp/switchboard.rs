@@ -151,6 +151,12 @@ pub static CANONICAL_SKILLS: &[SkillMeta] = &[
         primary_tools: &["harness_status", "harness_catnap_pulse", "harness_cordis_create", "harness_cordis_rollback", "harness_tombstone_resolve", "harness_ralph_crystallize"],
         keywords: &["harness", "evolve", "evolucao", "auto-evolucao", "catnap", "cordis", "rollback", "tombstone", "ralph", "skill", "quarantine", "weevolve", "elo", "c1", "pin", "idle", "ocio"],
     },
+    SkillMeta {
+        name: "souls-anthropophagy",
+        description: "Motor soberano de Antropofagia Digital: enfileiramento de repositórios GitHub, Radar ETag ($0), Triagem Scout, Harvester estático (11 Blobs), Destilação, Swarm 3 Lentes, Síntese SGR (5 blocos), Dossiê 360° e promoção ao Hipocampo.",
+        primary_tools: &["anthropophagy_enqueue", "anthropophagy_query", "anthropophagy_get_dossier", "anthropophagy_run_stage", "anthropophagy_promote_to_memory"],
+        keywords: &["antropofagia", "anthropophagy", "cannibal", "canibalizar", "dissect", "dissecar", "harvester", "dossier", "dossie", "verdict", "veredito", "github", "repo", "repos", "repositorio", "open-source", "opensource", "radar", "scout", "triage", "triagem", "distill", "swarm", "sgr", "score", "embargo", "spdx", "licenca"],
+    },
 ];
 
 /// Ranked tool candidate from Stage 1.
@@ -259,6 +265,16 @@ fn compute_semantic_score(
             }
             "tombstone" | "tombstones" | "cordis" | "catnap" | "ralph" | "harness" | "quarantine" | "superseded" => {
                 if namespace == "ops" || target_lower.contains("harness") || target_lower.contains("tombstone") {
+                    domain_boost = 1.8;
+                }
+            }
+            "antropofagia" | "anthropophagy" | "cannibal" | "canibalizar" | "dissect" | "dissecar"
+            | "harvester" | "dossier" | "dossie" | "verdict" | "veredito" | "github"
+            | "repositorio" | "opensource" | "scout" | "embargo" | "spdx" => {
+                if namespace == "anthropophagy"
+                    || target_lower.contains("anthropophagy")
+                    || target_lower.contains("antropofagia")
+                {
                     domain_boost = 1.8;
                 }
             }

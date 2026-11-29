@@ -286,6 +286,11 @@ impl LadybugOntologyGraph {
         Ok(())
     }
 
+    /// Returns `true` when `node_id` is currently registered in the in-memory ontology graph.
+    pub fn has_node(&self, node_id: &str) -> bool {
+        self.index_map.contains_key(node_id)
+    }
+
     /// Returns all outgoing ontological edges originating from `node_id`.
     pub async fn get_neighbors(&self, node_id: &str) -> Vec<OntologicalEdge> {
         let Some(idx) = self.index_map.get(node_id).map(|r| *r) else {

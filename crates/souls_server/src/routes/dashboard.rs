@@ -1907,7 +1907,7 @@ pub async fn hermes_preset_handler(
     }
 }
 
-/// Executes atomic WAL checkpoint to compact SQLite on Dev Drive ReFS.
+/// Executes atomic WAL checkpoint to compact SQLite databases on Dev Drive ReFS.
 pub async fn system_checkpoint_handler(State(state): State<AppState>) -> Json<Value> {
     let _guard = state.acquire_connection();
 
@@ -1916,19 +1916,28 @@ pub async fn system_checkpoint_handler(State(state): State<AppState>) -> Json<Va
         .execute(&*pool)
         .await;
 
-    match result {
-        Ok(_) => {
-            info!("FrankenSQLite WAL checkpoint (TRUNCATE) executed successfully.");
+    let anthro_res = state.anthropophagy.store().checkpoint_wal_truncate().await;
+
+    match (result, anthro_res) {
+        (Ok(_), Ok(())) => {
+            info!("FrankenSQLite WAL checkpoint (TRUNCATE) executed on memory and anthropophagy DBs.");
             Json(json!({
                 "status": "success",
-                "message": "PRAGMA wal_checkpoint(TRUNCATE) completed successfully."
+                "message": "PRAGMA wal_checkpoint(TRUNCATE) completed successfully on memory and anthropophagy DBs."
             }))
         }
-        Err(e) => {
-            warn!("Failed to checkpoint SQLite WAL: {}", e);
+        (Err(e), _) => {
+            warn!("Failed to checkpoint memory SQLite WAL: {}", e);
             Json(json!({
                 "status": "error",
                 "message": e.to_string()
+            }))
+        }
+        (Ok(_), Err(e)) => {
+            warn!("Memory WAL truncated, but anthropophagy WAL checkpoint failed: {}", e);
+            Json(json!({
+                "status": "error",
+                "message": format!("Memory checkpoint ok; anthropophagy checkpoint error: {e}")
             }))
         }
     }

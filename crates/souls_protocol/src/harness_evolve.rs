@@ -221,6 +221,9 @@ pub struct CatnapStateDto {
     pub config: CatnapConfigDto,
 }
 
+/// Canonical Catnap slice kind for $0.00 GitHub ETag drift scanning of Anthropophagy repos.
+pub const CATNAP_SLICE_ANTHROPOPHAGY_DRIFT: &str = "anthropophagy_drift_check";
+
 /// Audit record of a single atomic micro-slice executed by the Cognitive Catnap Protocol.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CatnapSliceRecordDto {

@@ -5,6 +5,7 @@
 //! Langevin Decay thermal metabolism with STABLE immunity, LadybugDB ontological causal graph,
 //! delegated sub-agent lifecycle management, turn handoff payloads, and socratic thinking DAG.
 
+pub mod anthropophagy_bridge;
 pub mod chyros;
 pub mod error;
 pub mod evolve;
@@ -29,6 +30,9 @@ use sqlx::{Pool, Sqlite};
 use tokio::sync::RwLock;
 use tracing::info;
 
+pub use anthropophagy_bridge::{
+    promote_anthropophagy_to_memory, AnthropophagyPromotionReport,
+};
 pub use chyros::{ChyrosDaemon, ChyrosMetabolismReport};
 pub use error::MemoryError;
 pub use evolve::{
@@ -67,8 +71,10 @@ pub use snapshot::{
 pub use sqlite::{
     count_epistemic_partitions, create_in_memory_sqlite_pool, create_sqlite_pool,
     delete_epistemic_memory, execute_read_only_query, get_epistemic_memory,
-    insert_session_checkpoint, list_epistemic_memories, list_session_checkpoints,
-    search_epistemic_fts5, upsert_epistemic_memory, SessionCheckpointRecord,
+    get_organ_vault_record, insert_session_checkpoint, list_epistemic_memories,
+    list_organ_vault_records, list_session_checkpoints, search_epistemic_fts5,
+    upsert_epistemic_memory, upsert_organ_vault_record, OrganVaultRecord,
+    SessionCheckpointRecord,
 };
 pub use thinking::{
     SocraticThoughtInput, SocraticThoughtRecord, ThinkingContext, ThinkingEngine,
@@ -498,5 +504,17 @@ impl SoulsMemoryStore {
             reason,
         )
         .await
+    }
+
+    /// Promotes an approved Anthropophagy verdict into `organ_vault`, `epistemic_memories`, and `LadybugDB`.
+    pub async fn promote_anthropophagy_to_memory(
+        &self,
+        solution: &souls_protocol::AnthropophagySolutionDto,
+        include_epistemic: bool,
+        embedding: Option<Vec<f32>>,
+        now_epoch_sec: i64,
+    ) -> Result<AnthropophagyPromotionReport, MemoryError> {
+        promote_anthropophagy_to_memory(self, solution, include_epistemic, embedding, now_epoch_sec)
+            .await
     }
 }

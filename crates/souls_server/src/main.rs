@@ -6,6 +6,7 @@
 
 #![recursion_limit = "256"]
 
+pub mod anthropophagy_hub;
 pub mod google_hub;
 mod mcp;
 pub mod personas_hub;
@@ -175,13 +176,26 @@ pub async fn bootstrap_engine(data_dir: &Path) -> Result<AppState, Box<dyn std::
         }
     });
 
+    let runtime_arc = Arc::new(runtime);
+    let router_arc = Arc::new(router);
+    let anthropophagy = Arc::new(
+        crate::anthropophagy_hub::AnthropophagyService::new(
+            data_dir,
+            Arc::clone(&runtime_arc),
+            Arc::clone(&router_arc),
+            Arc::clone(&cloud_arena_arc),
+        )
+        .await?,
+    );
+
     let state = AppState::new(
         Arc::new(memory),
-        Arc::new(runtime),
-        Arc::new(router),
+        runtime_arc,
+        router_arc,
         cloud_arena_arc,
+        anthropophagy,
     );
-    info!("All 10 workspace crates successfully bound into AppState.");
+    info!("All 11 workspace crates successfully bound into AppState.");
 
     Ok(state)
 }
@@ -437,11 +451,30 @@ mod tests {
             seq
         ));
 
-        AppState::new(Arc::new(memory), Arc::new(runtime), Arc::new(router), cloud_arena)
-            .with_google_hub(Arc::new(crate::google_hub::GoogleHubService::new(test_google_dir)))
-            .with_evolutive_harness(Arc::new(
-                crate::routes::harness::EvolutiveHarnessService::new_isolated(test_harness_dir),
-            ))
+        let runtime_arc = Arc::new(runtime);
+        let router_arc = Arc::new(router);
+        let anthropophagy = Arc::new(
+            crate::anthropophagy_hub::AnthropophagyService::new(
+                Path::new(":memory:"),
+                Arc::clone(&runtime_arc),
+                Arc::clone(&router_arc),
+                Arc::clone(&cloud_arena),
+            )
+            .await
+            .expect("Failed to initialize isolated AnthropophagyService for tests"),
+        );
+
+        AppState::new(
+            Arc::new(memory),
+            runtime_arc,
+            router_arc,
+            cloud_arena,
+            anthropophagy,
+        )
+        .with_google_hub(Arc::new(crate::google_hub::GoogleHubService::new(test_google_dir)))
+        .with_evolutive_harness(Arc::new(
+            crate::routes::harness::EvolutiveHarnessService::new_isolated(test_harness_dir),
+        ))
     }
 
     #[tokio::test]
@@ -747,7 +780,7 @@ mod tests {
         let body_bytes_full = to_bytes(resp_full.into_body(), usize::MAX).await.unwrap();
         let val_full: serde_json::Value = serde_json::from_slice(&body_bytes_full).unwrap();
         let tools_full = val_full["result"]["tools"].as_array().unwrap();
-        assert_eq!(tools_full.len(), 99, "Full mode must expose all 99 canonical tools (64 baseline + 19 google.* + 3 inbox.* + 5 multimodal ui.* + 6 evolutive harness_* + mem_sync_wiki + hermes_kanban_audit)");
+        assert_eq!(tools_full.len(), 104, "Full mode must expose all 104 canonical tools (64 baseline + 19 google.* + 3 inbox.* + 5 multimodal ui.* + 6 evolutive harness_* + mem_sync_wiki + hermes_kanban_audit + 5 anthropophagy.*)");
         assert!(tools_full.iter().any(|t| t["name"] == "mem_sync_wiki"));
         assert!(tools_full.iter().any(|t| t["name"] == "hermes_kanban_audit"));
     }
@@ -2141,8 +2174,8 @@ model:
         let bytes_h = to_bytes(resp_health.into_body(), usize::MAX).await.unwrap();
         let json_h: serde_json::Value = serde_json::from_slice(&bytes_h).unwrap();
         assert_eq!(json_h["status"], "healthy");
-        assert_eq!(json_h["total_skills"], 18);
-        assert_eq!(json_h["total_tools"], 99);
+        assert_eq!(json_h["total_skills"], 19);
+        assert_eq!(json_h["total_tools"], 104);
 
         // 2. GET /api/v1/switchboard/skills
         let req_skills = Request::builder()
@@ -2155,7 +2188,7 @@ model:
         let bytes_s = to_bytes(resp_skills.into_body(), usize::MAX).await.unwrap();
         let json_s: serde_json::Value = serde_json::from_slice(&bytes_s).unwrap();
         assert_eq!(json_s["status"], "success");
-        assert_eq!(json_s["total"], 18);
+        assert_eq!(json_s["total"], 19);
 
         // 3. POST /api/v1/switchboard/evaluate (Code refactor query -> souls-code-surgeon)
         let eval_payload = serde_json::json!({
@@ -4929,6 +4962,122 @@ model:
         assert!(!html.contains(r"Z:\\souls_engine"));
     }
 
+    #[test]
+    fn test_milestone_v095_anthropophagy_ui_integrity() {
+        let html = crate::templates::DASHBOARD_HTML;
+
+        for required in [
+            r#"id="btn-tab-anthropophagy""#,
+            r#"id="badge-anthropophagy-count""#,
+            r#"id="tab-anthropophagy""#,
+            r#"id="anthro-subnav""#,
+            r#"id="anthro-pane-table""#,
+            r#"id="anthro-pane-intake""#,
+            r#"id="anthro-pane-models""#,
+            r#"id="anthro-pane-canon""#,
+            r#"id="anthro-pane-audit""#,
+            r#"id="anthro-dossier-drawer""#,
+            r#"id="anthro-undo-toast""#,
+            r#"id="anthro-focus-overlay""#,
+            r#"id="anthro-compare-overlay""#,
+            r#"id="anthro-empty-state""#,
+            r#"id="drawer-lab-anthropophagy-canon""#,
+            r#"id="cockpit-anthropophagy-card""#,
+            "icon-columns",
+            "icon-copy",
+            "icon-undo",
+            "loadAnthropophagyTab",
+            "openAnthroFocusTriage",
+            "handleAnthroFocusKey",
+            "compareSelectedAnthro",
+            "undoLastAnthroDecision",
+            "saveAnthroGithubToken",
+            "github.com/settings/tokens/new",
+            "/api/v1/system/credentials/save",
+            "act-anthropophagy-focus",
+        ] {
+            assert!(
+                html.contains(required),
+                "Expected '{required}' in compiled DASHBOARD_HTML"
+            );
+        }
+
+        // Topbar pillar ordering: Pesquisa < Antropofagia < Personas
+        let nav_html = include_str!("templates/components/navigation.html");
+        let pos_research = nav_html.find(r#"id="btn-tab-research""#).unwrap();
+        let pos_anthro = nav_html.find(r#"id="btn-tab-anthropophagy""#).unwrap();
+        let pos_personas = nav_html.find(r#"id="btn-tab-personas""#).unwrap();
+        assert!(pos_research < pos_anthro && pos_anthro < pos_personas);
+
+        // Zero inline style="..." and zero raw emojis across Anthropophagy template & script
+        let anthro_html = include_str!("templates/tabs/anthropophagy.html");
+        let anthro_js = include_str!("templates/scripts/anthropophagy.js");
+        for (name, content) in [
+            ("anthropophagy.html", anthro_html),
+            ("anthropophagy.js", anthro_js),
+        ] {
+            assert!(
+                !content.contains("style=\""),
+                "Template '{name}' must not contain inline style=\"...\" attributes"
+            );
+            assert!(
+                !content.chars().any(|ch| {
+                    let cp = ch as u32;
+                    (0x1F300..=0x1FAFF).contains(&cp)
+                        || matches!(
+                            ch,
+                            '⚠' | '✅' | '❌' | '⚡' | '✨' | '⏳' | '⏱' | '🔒' | '✏' | '⚙'
+                        )
+                }),
+                "Template '{name}' must not contain raw emojis"
+            );
+        }
+
+        // Visible primary surface text check (strip comments, <details class="lab-drawer"> blocks, and tag markup)
+        fn strip_delimited(src: &str, open: &str, close: &str) -> String {
+            let mut out = String::with_capacity(src.len());
+            let mut rest = src;
+            while let Some(start) = rest.find(open) {
+                out.push_str(&rest[..start]);
+                let after = &rest[start + open.len()..];
+                if let Some(end) = after.find(close) {
+                    rest = &after[end + close.len()..];
+                } else {
+                    rest = "";
+                    break;
+                }
+            }
+            out.push_str(rest);
+            out
+        }
+        let no_comments = strip_delimited(anthro_html, "<!--", "-->");
+        let no_drawers = strip_delimited(&no_comments, r#"<details class="lab-drawer""#, "</details>");
+        let mut visible_text = String::with_capacity(no_drawers.len());
+        let mut in_tag = false;
+        for ch in no_drawers.chars() {
+            if ch == '<' {
+                in_tag = true;
+                visible_text.push(' ');
+            } else if ch == '>' {
+                in_tag = false;
+            } else if !in_tag {
+                visible_text.push(ch);
+            }
+        }
+        for jargon in ["HITL", "SGR", "BMAD", "Taint Guard", "ETag", "FTS5", "blob_", "PKCE"] {
+            assert!(
+                !visible_text.contains(jargon),
+                "Primary Anthropophagy UI surface must not expose internal jargon '{jargon}'"
+            );
+        }
+
+        // Forbidden hardcodes check
+        assert!(!html.contains("RTX 2060"));
+        assert!(!html.contains("9980HK"));
+        assert!(!html.contains(r"Z:\souls_engine"));
+        assert!(!html.contains(r"Z:\\souls_engine"));
+    }
+
     #[tokio::test]
     async fn test_v0921_drive_notebook_sync_links_post_push_and_sse_stream() {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -6668,7 +6817,7 @@ telegram:
         )
         .unwrap();
         assert!(sw_body.contains("souls-evolutive-harness"));
-        assert_eq!(crate::mcp::switchboard::CANONICAL_SKILLS.len(), 18);
+        assert_eq!(crate::mcp::switchboard::CANONICAL_SKILLS.len(), 19);
 
         // Mount one fiber via API so harness_cordis_rollback has a target to dispose
         let _ = app
@@ -8022,5 +8171,585 @@ telegram:
             !action.contains("131072"),
             "Must NOT leak 131072 in strict_local budget hint: {action}"
         );
+    }
+
+    #[tokio::test]
+    async fn test_anthropophagy_rest_lifecycle_and_catnap_drift_slice() {
+        let state = create_test_state().await;
+        let app = build_router(state.clone());
+
+        async fn call_json(
+            app: &axum::Router,
+            method: &str,
+            uri: &str,
+            body_json: Option<serde_json::Value>,
+        ) -> (axum::http::StatusCode, serde_json::Value) {
+            let mut builder = Request::builder().uri(uri).method(method);
+            let body = if let Some(v) = body_json {
+                builder = builder.header("content-type", "application/json");
+                Body::from(v.to_string())
+            } else {
+                Body::empty()
+            };
+            let resp = app.clone().oneshot(builder.body(body).unwrap()).await.unwrap();
+            let status = resp.status();
+            let bytes = to_bytes(resp.into_body(), usize::MAX).await.unwrap();
+            let parsed = serde_json::from_slice(&bytes).unwrap_or_else(|_| {
+                serde_json::json!({ "raw_text": String::from_utf8_lossy(&bytes).to_string() })
+            });
+            (status, parsed)
+        }
+
+        // 1. Enqueue (valid + duplicate + invalid)
+        let (st_enq, enq) = call_json(
+            &app,
+            "POST",
+            "/api/v1/anthropophagy/enqueue",
+            Some(serde_json::json!({
+                "batch_id": "batch_v095_test",
+                "items": [{ "repo_url": "acme/csr-slab.git", "user_tags": ["#memory"] }],
+                "raw_urls_text": "https://github.com/acme/csr-slab\nnot_a_valid_repo"
+            })),
+        )
+        .await;
+        assert_eq!(st_enq, axum::http::StatusCode::OK);
+        assert_eq!(enq["enqueued_count"], 1);
+        assert_eq!(enq["skipped_duplicates"], 1);
+        assert_eq!(enq["invalid_entries"].as_array().unwrap().len(), 1);
+
+        // 2. Passive Overview preserves active_connections() == 0
+        let (st_ov, ov) = call_json(&app, "GET", "/api/v1/anthropophagy/overview", None).await;
+        assert_eq!(st_ov, axum::http::StatusCode::OK);
+        assert_eq!(ov["total_repos"], 1);
+        assert_eq!(state.active_connections(), 0);
+
+        // 3. CSV & JSON Import
+        let (st_csv, imp_csv) = call_json(
+            &app,
+            "POST",
+            "/api/v1/anthropophagy/import",
+            Some(serde_json::json!({
+                "source_kind": "csv",
+                "batch_id": "batch_v095_test",
+                "payload_text": "repo_url,tags,notes\n\"https://github.com/acme/audio-vad\",\"#audio\",\"Check latency\"\n"
+            })),
+        )
+        .await;
+        assert_eq!(st_csv, axum::http::StatusCode::OK);
+        assert_eq!(imp_csv["imported_count"], 1);
+
+        let (st_json, imp_json) = call_json(
+            &app,
+            "POST",
+            "/api/v1/anthropophagy/import",
+            Some(serde_json::json!({
+                "source_kind": "json",
+                "batch_id": "batch_v095_test",
+                "payload_text": "[{\"repo_url\":\"acme/ast-diff\",\"tags\":[\"#ast\"]}]"
+            })),
+        )
+        .await;
+        assert_eq!(st_json, axum::http::StatusCode::OK);
+        assert_eq!(imp_json["imported_count"], 1);
+
+        // 4. Pre-flight FinOps estimate
+        let (st_est, est) = call_json(
+            &app,
+            "POST",
+            "/api/v1/anthropophagy/run/estimate",
+            Some(serde_json::json!({
+                "batch_id": "batch_v095_test",
+                "target_stage": "full_to_verdict"
+            })),
+        )
+        .await;
+        assert_eq!(st_est, axum::http::StatusCode::OK);
+        assert_eq!(est["repos_matched"], 3);
+        assert!(est["estimated_input_tokens"].as_u64().unwrap() > 0);
+        assert_eq!(state.active_connections(), 0);
+
+        // 5. Catnap anthropophagy_drift_check micro-slice ($0.00)
+        let (st_catnap, catnap_res) = call_json(
+            &app,
+            "POST",
+            "/api/v1/harness/catnap/trigger",
+            Some(serde_json::json!({
+                "slice_kind": "anthropophagy_drift_check",
+                "force_manual": true
+            })),
+        )
+        .await;
+        assert_eq!(st_catnap, axum::http::StatusCode::OK);
+        assert_eq!(catnap_res["status"], "completed");
+        assert_eq!(catnap_res["slice"]["slice_kind"], "anthropophagy_drift_check");
+        assert_eq!(catnap_res["slice"]["cost_usd"], 0.0);
+
+        // 6. Config routes: models preset, scoring weights + recalculation, living canon SHA-256
+        let (st_mod, mod_res) = call_json(
+            &app,
+            "POST",
+            "/api/v1/anthropophagy/config/models",
+            Some(serde_json::json!({ "preset": "economic" })),
+        )
+        .await;
+        assert_eq!(st_mod, axum::http::StatusCode::OK);
+        assert_eq!(mod_res["active_preset"], "economic");
+
+        let (st_can1, can1) = call_json(&app, "GET", "/api/v1/anthropophagy/config/canon", None).await;
+        assert_eq!(st_can1, axum::http::StatusCode::OK);
+        let sha1 = can1["preview"]["sha256"].as_str().unwrap().to_string();
+
+        let (st_can2, can2) = call_json(
+            &app,
+            "POST",
+            "/api/v1/anthropophagy/config/canon",
+            Some(serde_json::json!({
+                "priorities_markdown": "Zero Flow-Debt Audio + CSR Index",
+                "deprioritize_markdown": "Avoid Electron bloat",
+                "updated_at": 1700000100
+            })),
+        )
+        .await;
+        assert_eq!(st_can2, axum::http::StatusCode::OK);
+        assert_ne!(sha1, can2["preview"]["sha256"].as_str().unwrap());
+
+        // Seed full verdict for acme/csr-slab, then test weights recalculation, HITL decisions, promote & export
+        let mut sol = souls_protocol::AnthropophagySolutionDto {
+            project_name: "acme/csr-slab".to_string(),
+            repo_url: "https://github.com/acme/csr-slab".to_string(),
+            batch_id: "batch_v095_test".to_string(),
+            analyzed_version: "v1.2.0".to_string(),
+            spdx_license: "MIT".to_string(),
+            license_policy_status: souls_protocol::LicensePolicyStatus::Permissive,
+            stack_base: vec!["Rust".to_string()],
+            pipeline_status: souls_protocol::PipelineStatus::ReadyForHitlDecision,
+            sgr_checkpoint_block: 5,
+            analyzed_at: Some(1_700_000_000),
+            executive_verdict: "Absorver CsSlabIndex em souls_memory.".to_string(),
+            gold_to_extract: "CSR adjacency offsets".to_string(),
+            transplantable_core: "CsrSlabIndex".to_string(),
+            target_crates: vec![souls_protocol::TargetCrate::SoulsMemory],
+            score_human_flow_value: 9,
+            score_novelty_delta: 8,
+            score_philosophical_fit: 9,
+            score_bare_metal_fit: 9,
+            score_architectural_extractability: 8,
+            score_operability: 8,
+            score_runtime_sovereignty: 9,
+            score_model_logic_value: 9,
+            score_ethics_safety: 9,
+            score_creep_risk: 2,
+            score_intrinsic_risk: 1,
+            ..Default::default()
+        };
+        let derived = souls_protocol::compute_derived_scores(
+            &sol.base_scores(),
+            &souls_protocol::ScoringWeightsDto::default(),
+        );
+        sol.apply_derived_scores(&derived);
+        state.anthropophagy.store().upsert_solution(&sol).await.unwrap();
+
+        let (st_w, w_res) = call_json(
+            &app,
+            "POST",
+            "/api/v1/anthropophagy/config/weights",
+            Some(serde_json::json!({
+                "human_flow_value": 0.40,
+                "model_logic_value": 0.20,
+                "novelty_delta": 0.10,
+                "architectural_extractability": 0.10,
+                "bare_metal_fit": 0.05,
+                "runtime_sovereignty": 0.05,
+                "operability": 0.05,
+                "philosophical_fit": 0.05,
+                "creep_risk_penalty": 0.10,
+                "intrinsic_risk_penalty": 0.10
+            })),
+        )
+        .await;
+        assert_eq!(st_w, axum::http::StatusCode::OK);
+        assert_eq!(w_res["recalculated_count"], 1);
+
+        // HITL single + batch decision
+        let (st_dec, dec) = call_json(
+            &app,
+            "POST",
+            "/api/v1/anthropophagy/decision",
+            Some(serde_json::json!({
+                "project_name": "acme/csr-slab",
+                "decision": "approved_for_deep_analysis",
+                "priority": "p0_critical",
+                "notes": "Prioridade máxima para Hipocampo L3"
+            })),
+        )
+        .await;
+        assert_eq!(st_dec, axum::http::StatusCode::OK);
+        assert_eq!(dec["new_status"], "approved_for_deep_analysis");
+
+        let (st_bdec, bdec) = call_json(
+            &app,
+            "POST",
+            "/api/v1/anthropophagy/decision/batch",
+            Some(serde_json::json!({
+                "project_names": ["acme/audio-vad", "acme/ast-diff"],
+                "decision": "watchlist",
+                "priority": "p2_medium",
+                "notes": "Acompanhar release"
+            })),
+        )
+        .await;
+        assert_eq!(st_bdec, axum::http::StatusCode::OK);
+        assert_eq!(bdec["updated_count"], 2);
+
+        // Promote into Hipocampo L3 (organ_vault + epistemic_memories + LadybugDB)
+        let (st_prom, prom) = call_json(
+            &app,
+            "POST",
+            "/api/v1/anthropophagy/promote",
+            Some(serde_json::json!({
+                "project_name": "acme/csr-slab",
+                "include_epistemic": true
+            })),
+        )
+        .await;
+        assert_eq!(st_prom, axum::http::StatusCode::OK);
+        assert_eq!(prom["report"]["organ_id"], "organ_anthro_acme_csr_slab");
+        assert_eq!(prom["report"]["ladybug_edges_created"], 1);
+
+        // CSV & Markdown export + system WAL checkpoint
+        let (st_csv_exp, csv_exp) = call_json(
+            &app,
+            "GET",
+            "/api/v1/anthropophagy/export?format=csv",
+            None,
+        )
+        .await;
+        assert_eq!(st_csv_exp, axum::http::StatusCode::OK);
+        assert!(csv_exp["raw_text"].as_str().unwrap().contains("acme/csr-slab"));
+
+        let (st_md_exp, md_exp) = call_json(
+            &app,
+            "GET",
+            "/api/v1/anthropophagy/export?format=markdown&project_name=acme/csr-slab",
+            None,
+        )
+        .await;
+        assert_eq!(st_md_exp, axum::http::StatusCode::OK);
+        assert!(md_exp["raw_text"].as_str().unwrap().contains("# Spec Dossier — acme/csr-slab"));
+
+        let (st_ckpt, ckpt) = call_json(&app, "POST", "/api/v1/system/checkpoint", None).await;
+        assert_eq!(st_ckpt, axum::http::StatusCode::OK);
+        assert_eq!(ckpt["status"], "success");
+    }
+
+    #[tokio::test]
+    async fn test_v095_mcp_anthropophagy_tools_and_19th_switchboard_skill() {
+        let state = create_test_state().await;
+        let app = build_router(state.clone());
+
+        async fn call_mcp(
+            app: &axum::Router,
+            payload: serde_json::Value,
+        ) -> (axum::http::StatusCode, serde_json::Value) {
+            let resp = app
+                .clone()
+                .oneshot(
+                    Request::builder()
+                        .uri("/mcp")
+                        .method("POST")
+                        .header("content-type", "application/json")
+                        .body(Body::from(payload.to_string()))
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            let status = resp.status();
+            let bytes = to_bytes(resp.into_body(), usize::MAX).await.unwrap();
+            let parsed = serde_json::from_slice(&bytes).unwrap();
+            (status, parsed)
+        }
+
+        // 1. Boot Level 0 untouched: compact tools/list returns 8 tools and omits anthropophagy_*
+        let (st_compact, compact_list) = call_mcp(
+            &app,
+            serde_json::json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" }),
+        )
+        .await;
+        assert_eq!(st_compact, StatusCode::OK);
+        let level0_tools = compact_list["result"]["tools"].as_array().unwrap();
+        assert_eq!(level0_tools.len(), 8);
+        assert!(!level0_tools
+            .iter()
+            .any(|t| t["name"].as_str().unwrap_or("").starts_with("anthropophagy_")));
+
+        // 2. Full tools/list exposes all 5 progressive-disclosure anthropophagy_* tools
+        let (st_full, full_list) = call_mcp(
+            &app,
+            serde_json::json!({
+                "jsonrpc": "2.0",
+                "id": 2,
+                "method": "tools/list",
+                "params": { "full": true }
+            }),
+        )
+        .await;
+        assert_eq!(st_full, StatusCode::OK);
+        let full_tools = full_list["result"]["tools"].as_array().unwrap();
+        for expected in [
+            "anthropophagy_enqueue",
+            "anthropophagy_query",
+            "anthropophagy_get_dossier",
+            "anthropophagy_run_stage",
+            "anthropophagy_promote_to_memory",
+        ] {
+            assert!(
+                full_tools.iter().any(|t| t["name"] == expected),
+                "Expected full tools/list to expose '{expected}'"
+            );
+        }
+
+        // 3. Switchboard discovers 19th skill `souls-anthropophagy` + primary tools
+        assert_eq!(crate::mcp::switchboard::CANONICAL_SKILLS.len(), 19);
+        let sw_resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/v1/switchboard/evaluate")
+                    .method("POST")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::json!({
+                            "query": "dissecar repositorio github antropofagia dossier",
+                            "top_k": 5
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(sw_resp.status(), StatusCode::OK);
+        let sw_json: serde_json::Value = serde_json::from_slice(
+            &to_bytes(sw_resp.into_body(), usize::MAX).await.unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            sw_json["decision"]["recommended_skill"]["name"],
+            "souls-anthropophagy"
+        );
+        assert!(sw_json["decision"]["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|t| t["name"].as_str().unwrap_or("").starts_with("anthropophagy_")));
+
+        // 4. tool_search(namespace="anthropophagy") returns all 5 tools
+        let (st_search, search_res) = call_mcp(
+            &app,
+            serde_json::json!({
+                "jsonrpc": "2.0",
+                "id": 3,
+                "method": "tools/call",
+                "params": {
+                    "name": "tool_search",
+                    "arguments": { "namespace": "anthropophagy" }
+                }
+            }),
+        )
+        .await;
+        assert_eq!(st_search, StatusCode::OK);
+        let search_text = search_res["result"]["content"][0]["text"].as_str().unwrap();
+        let search_inner: serde_json::Value = serde_json::from_str(search_text).unwrap();
+        assert_eq!(search_inner["matched_count"], 5);
+
+        // 5a. tool_dispatch -> anthropophagy_enqueue
+        let (st_enq, enq_res) = call_mcp(
+            &app,
+            serde_json::json!({
+                "jsonrpc": "2.0",
+                "id": 4,
+                "method": "tools/call",
+                "params": {
+                    "name": "tool_dispatch",
+                    "arguments": {
+                        "tool": "anthropophagy_enqueue",
+                        "arguments": {
+                            "urls": ["https://github.com/tokio-rs/tokio"],
+                            "batch_id": "mcp_e2e",
+                            "user_tags": ["rust", "async"],
+                            "intake_context_note": "Avaliar runtime"
+                        }
+                    }
+                }
+            }),
+        )
+        .await;
+        assert_eq!(st_enq, StatusCode::OK);
+        assert_eq!(enq_res["result"]["isError"], false);
+        assert_eq!(enq_res["result"]["structuredContent"]["result"]["enqueued_count"], 1);
+
+        // Seed analyzed dossier + 1 blob to exercise compact query, dossier omission/markdown, estimate & promote
+        let mut sol = souls_protocol::AnthropophagySolutionDto {
+            project_name: "tokio-rs/tokio".to_string(),
+            repo_url: "https://github.com/tokio-rs/tokio".to_string(),
+            batch_id: "mcp_e2e".to_string(),
+            pipeline_status: souls_protocol::PipelineStatus::ReadyForHitlDecision,
+            category_sub: "async_runtime".to_string(),
+            target_crates: vec![souls_protocol::TargetCrate::SoulsCore],
+            spdx_license: "MIT".to_string(),
+            license_policy_status: souls_protocol::LicensePolicyStatus::Permissive,
+            stars_count: 28000,
+            analyzed_version: "v1.43.0".to_string(),
+            executive_verdict: "Padrao robusto de escalonador work-stealing e backoff."
+                .to_string(),
+            gold_to_extract: "Estrategia de wakeup sem thundering herd.".to_string(),
+            score_human_flow_value: 8,
+            score_model_logic_value: 8,
+            score_novelty_delta: 7,
+            score_architectural_extractability: 8,
+            score_bare_metal_fit: 9,
+            score_runtime_sovereignty: 9,
+            score_operability: 8,
+            score_philosophical_fit: 8,
+            score_ethics_safety: 9,
+            score_creep_risk: 2,
+            score_intrinsic_risk: 2,
+            sgr_checkpoint_block: 5,
+            analyzed_at: Some(chrono::Utc::now().timestamp()),
+            ..Default::default()
+        };
+        let derived = souls_protocol::compute_derived_scores(
+            &sol.base_scores(),
+            &souls_protocol::ScoringWeightsDto::default(),
+        );
+        sol.apply_derived_scores(&derived);
+        state.anthropophagy.store().upsert_solution(&sol).await.unwrap();
+        state
+            .anthropophagy
+            .store()
+            .upsert_blob(
+                "tokio-rs/tokio",
+                "blob_01_overview",
+                "# tokio-rs/tokio\nOverview blob sample payload for MCP dossier check.",
+            )
+            .await
+            .unwrap();
+
+        // 5b. tool_dispatch -> anthropophagy_query (compact=true)
+        let (st_q, q_res) = call_mcp(
+            &app,
+            serde_json::json!({
+                "jsonrpc": "2.0",
+                "id": 5,
+                "method": "tools/call",
+                "params": {
+                    "name": "tool_dispatch",
+                    "arguments": {
+                        "tool": "anthropophagy_query",
+                        "arguments": { "search_query": "tokio", "compact": true }
+                    }
+                }
+            }),
+        )
+        .await;
+        assert_eq!(st_q, StatusCode::OK);
+        assert_eq!(q_res["result"]["isError"], false);
+        assert_eq!(q_res["result"]["structuredContent"]["items"].as_array().unwrap().len(), 1);
+        assert!(q_res["result"]["structuredContent"]["items"][0]["score_overall_fit"].as_f64().unwrap() > 0.0);
+
+        // 5c. tool_dispatch -> anthropophagy_get_dossier (omits full blobs by default; includes markdown on request)
+        let (st_d1, d1_res) = call_mcp(
+            &app,
+            serde_json::json!({
+                "jsonrpc": "2.0",
+                "id": 6,
+                "method": "tools/call",
+                "params": {
+                    "name": "tool_dispatch",
+                    "arguments": {
+                        "tool": "anthropophagy_get_dossier",
+                        "arguments": { "project_name": "tokio-rs/tokio" }
+                    }
+                }
+            }),
+        )
+        .await;
+        assert_eq!(st_d1, StatusCode::OK);
+        let d1_sc = &d1_res["result"]["structuredContent"];
+        assert!(d1_sc.get("blobs").is_none());
+        assert_eq!(d1_sc["blob_summaries"].as_array().unwrap().len(), 1);
+
+        let (st_d2, d2_res) = call_mcp(
+            &app,
+            serde_json::json!({
+                "jsonrpc": "2.0",
+                "id": 7,
+                "method": "tools/call",
+                "params": {
+                    "name": "tool_dispatch",
+                    "arguments": {
+                        "tool": "anthropophagy_get_dossier",
+                        "arguments": { "project_name": "tokio-rs/tokio", "include_markdown": true }
+                    }
+                }
+            }),
+        )
+        .await;
+        assert_eq!(st_d2, StatusCode::OK);
+        assert!(d2_res["result"]["structuredContent"]["spec_dossier_markdown"]
+            .as_str()
+            .unwrap()
+            .contains("# Spec Dossier"));
+
+        // 5d. tool_dispatch -> anthropophagy_run_stage (estimate_only=true)
+        let (st_run, run_res) = call_mcp(
+            &app,
+            serde_json::json!({
+                "jsonrpc": "2.0",
+                "id": 8,
+                "method": "tools/call",
+                "params": {
+                    "name": "tool_dispatch",
+                    "arguments": {
+                        "tool": "anthropophagy_run_stage",
+                        "arguments": {
+                            "project_names": ["tokio-rs/tokio"],
+                            "target_stage": "radar_only",
+                            "estimate_only": true
+                        }
+                    }
+                }
+            }),
+        )
+        .await;
+        assert_eq!(st_run, StatusCode::OK);
+        assert_eq!(run_res["result"]["structuredContent"]["status"], "estimated");
+        assert_eq!(run_res["result"]["structuredContent"]["estimate"]["repos_matched"], 1);
+
+        // 5e. tool_dispatch -> anthropophagy_promote_to_memory
+        let (st_prom, prom_res) = call_mcp(
+            &app,
+            serde_json::json!({
+                "jsonrpc": "2.0",
+                "id": 9,
+                "method": "tools/call",
+                "params": {
+                    "name": "tool_dispatch",
+                    "arguments": {
+                        "tool": "anthropophagy_promote_to_memory",
+                        "arguments": {
+                            "project_name": "tokio-rs/tokio",
+                            "include_epistemic": true
+                        }
+                    }
+                }
+            }),
+        )
+        .await;
+        assert_eq!(st_prom, StatusCode::OK);
+        let prom_report = &prom_res["result"]["structuredContent"]["report"];
+        assert_eq!(prom_report["organ_id"], "organ_anthro_tokio_rs_tokio");
+        assert!(!prom_report["epistemic_memory_id"].as_str().unwrap_or("").is_empty());
+        assert!(prom_report["ladybug_edges_created"].as_u64().unwrap_or(0) >= 1);
     }
 }

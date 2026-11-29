@@ -56,6 +56,7 @@ pub struct AppState {
     pub research: Arc<crate::research_hub::ResearchIndex>,
     pub google_hub: Arc<crate::google_hub::GoogleHubService>,
     pub evolutive_harness: Arc<crate::routes::harness::EvolutiveHarnessService>,
+    pub anthropophagy: Arc<crate::anthropophagy_hub::AnthropophagyService>,
     active_connections: Arc<AtomicUsize>,
     start_time: Instant,
 }
@@ -67,6 +68,7 @@ impl AppState {
         runtime: Arc<InferenceRuntime>,
         router: Arc<ParetoBanditRouter>,
         cloud_arena: Arc<CloudArenaCoordinator>,
+        anthropophagy: Arc<crate::anthropophagy_hub::AnthropophagyService>,
     ) -> Self {
         Self {
             memory,
@@ -80,9 +82,19 @@ impl AppState {
             research: Arc::new(crate::research_hub::ResearchIndex::new(crate::research_hub::ResearchRoots::from_system())),
             google_hub: Arc::new(crate::google_hub::GoogleHubService::from_system()),
             evolutive_harness: Arc::new(crate::routes::harness::EvolutiveHarnessService::from_system()),
+            anthropophagy,
             active_connections: Arc::new(AtomicUsize::new(0)),
             start_time: Instant::now(),
         }
+    }
+
+    /// Overrides the `AnthropophagyService` instance for isolated unit/integration tests.
+    pub fn with_anthropophagy(
+        mut self,
+        anthropophagy: Arc<crate::anthropophagy_hub::AnthropophagyService>,
+    ) -> Self {
+        self.anthropophagy = anthropophagy;
+        self
     }
 
     /// Overrides the `GoogleHubService` instance for isolated unit/integration tests.
