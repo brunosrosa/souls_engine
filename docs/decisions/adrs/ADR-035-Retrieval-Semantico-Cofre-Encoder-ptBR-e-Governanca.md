@@ -8,7 +8,8 @@
 > **RELACIONADO:** ADR-004 (VRAM/WDDM 5.294 MB), ADR-005 (Dev Drive ReFS), ADR-010 (topologia de crates / ponte de memória)
 > **FILA OPERACIONAL:** `docs/planning/HERMES_BUGS_AND_FEEDBACKS.md`, itens **A9** e **A10**
 > **NOTAÇÃO:** **FATO** (código, HF API, fonte primária) · **HIPÓTESE** (dedução) · **ESPECULAÇÃO** (sem evidência direta). Sem PII.
-> **BASELINE DE CÓDIGO:** descreve o estado de `33fa0cd`. `crates/souls_memory/src/lancedb.rs` e `anthropophagy_bridge.rs` encontravam-se em edição não commitada por outro agente no momento desta revisão; as referências de linha devem ser revalidadas após a consolidação dessas alterações.
+> **ESTUDO DE APOIO:** `docs/decisions/EMBEDDING-DIMENSION-STUDY.md` — survey de literatura sobre dimensão de embeddings (gênero: pesquisa, não decisão).
+> **BASELINE DE CÓDIGO:** revalidado em `a63482e` (*feat: add souls anthropophagy motor and hipocampo L3 integration bridge*). Permanecem válidos: `VECTOR_DIMENSION = 384` (`souls_memory/src/lancedb.rs:26`), `handle_semantic_search` (`souls_server/src/mcp/handlers.rs:1107`) e `hybrid_recall` (`souls_memory/src/lib.rs:393`). As alterações de `souls_memory`/`souls_server` feitas por outro agente já foram consolidadas nesse commit; o ADR-035 não foi por ele alterado.
 
 ---
 
@@ -47,7 +48,15 @@ O schema é `FixedSizeList<Float32, 384>`: a dimensão é **parte do tipo do dad
 - **Impacto real neste host (HIPÓTESE):** nem disco nem CPU são o gargalo; o **schema fixo** é. Qualquer encoder de 768/1024 dims exige alterar a constante e **recriar o índice** — migração de arquivo derivado, nunca das notas nem da wiki.
 - **MRL (Matryoshka Representation Learning):** modelos que a suportam são treinados para que **prefixos do vetor já sejam representações válidas**, permitindo emitir 128/256/384/512/768/1024 dimensões **sem retreinar** — e, em algumas famílias, qualquer valor dentro de um intervalo. É o mecanismo que desacopla "modelo" de "dimensão".
 
-Esta rigidez conflita com o requisito de **motor evoluível** (§1.6) e motiva a decisão **D1**.
+**Evidência de literatura sobre `d` (FATO — detalhe no estudo de apoio):**
+
+- **Rendimentos decrescentes:** o ganho segue lei de potência (arXiv:2602.05062); quando a tarefa não está alinhada ao treino, dimensões maiores podem **degradar** o desempenho.
+- **Limite teórico:** arXiv:2508.21038 mostra que o número de subconjuntos top-k alcançáveis é **limitado por `d`**, com **lower bound** em função de `N` documentos e `k`. **Não existe dimensão ótima agnóstica ao tamanho do cofre** — quanto mais notas, mais dimensões são necessárias por construção geométrica.
+- **Truncagem cega ≠ seleção:** remover 50% das dimensões aleatoriamente custa < 5% (EMNLP 2025, arXiv:2508.17744 — 430 de 1024 dimensões do E5-large eram *degradantes*); remover **seletivamente**, ou aplicar PCA/compressão por domínio, pode **melhorar** NDCG@10 (ACL 2026 SurgLLM; ECIR 2026).
+- **Joelho da curva:** no mesmo modelo (`nomic-embed-text-v1.5`), 62,28 @768 → 61,04 @256 → 56,10 @64. **HIPÓTESE:** faixa útil ~128–384, com 384 no lado seguro.
+- **Dimensão ≠ contexto:** janela de tokens, chunking, idioma e domínio são controlados pelo encoder e pelo treino, não por `d`.
+
+Esta rigidez, somada ao limite teórico acima, conflita com o requisito de **motor evoluível** (§1.6) e motiva a decisão **D1**.
 
 ### 1.4 Benchmarks específicos de português (FATO)
 
@@ -110,6 +119,8 @@ Parâmetros, dimensão e licença são **FATO** via `huggingface.co/api/models/<
 
 **Ressalva de calibração:** "melhor *all-around*" e "melhor no cofre" são coisas distintas — **FATO (MTEB-PT)**, rankings multilíngues não predizem português. A indicação é **condicionada** ao golden set, não a um leaderboard.
 
+**Frente de qualidade adicional (HIPÓTESE, não adotada):** compressão/seleção de dimensões **por domínio** — PCA nas queries calibrado no corpus do usuário melhorou NDCG@10 em 75% dos casos (ACL 2026 SurgLLM), e remoção seletiva de dimensões degradantes também pode melhorar (EMNLP 2025). Diferente da truncagem cega, esta via pode **aumentar** qualidade, não apenas reduzir custo, e conversa com a adaptabilidade por usuário de §1.6.2. Ver estudo de apoio, §5–§6.
+
 ### 2.2 Chunking — estado da arte
 
 | Abordagem | Ideia | Confiança |
@@ -136,8 +147,9 @@ O encoder deixa de ser uma constante implícita de `lancedb.rs` e passa a ser um
 2. `VECTOR_DIMENSION` passa a ser **derivado da configuração do encoder ativo**, não `const` fixa. O schema LanceDB é criado por `encoder_id`, permitindo índices de dimensões distintas coexistirem.
 3. O índice é **versionado por `encoder_id`** (ex.: `souls_vectors.<encoder_id>.lance`). Trocar de modelo cria um índice novo, compara-se no golden set e só então se comuta a referência ativa — sem `ALTER`, sem apagar o índice anterior, sem tocar em notas.
 4. **MRL** é a alavanca de curto prazo: enquanto D1 não estiver implementada, `Qwen3-Embedding-0.6B@384` já permite a substituição **sem qualquer mudança de schema**.
+5. **Largura adaptativa por consulta (extensão):** com MRL/cascata, o vetor cheio é gravado **uma vez**; a pré-seleção usa 128–256 dimensões e o re-ranking usa `d` completo. **AdaWidth** (arXiv:2608.23862) generaliza isso para largura escolhida por query. **Não se fixa um número — fixa-se uma faixa e um mecanismo.**
 
-**Motivação:** o requisito de §1.6.2 (motor multilíngue, adaptável por usuário, substituível conforme novas versões) é incompatível com uma dimensão fixa em código. D1 transforma "trocar o modelo" de **migração** em **configuração**.
+**Motivação:** o requisito de §1.6.2 (motor multilíngue, adaptável por usuário, substituível conforme novas versões) é incompatível com uma dimensão fixa em código — e o lower bound de arXiv:2508.21038 mostra que o ótimo varia com o tamanho do cofre. D1 transforma "trocar o modelo" de **migração** em **configuração**.
 
 ### D2 — Modelos
 
@@ -185,7 +197,7 @@ Aplicar R2/R4/R5 ao `sync_obsidian_wiki_to_l3`: gate de `staging/`, rótulo de p
 - Proveniência auditável e proteção contra injeção indireta incorporadas ao sync.
 
 **Negativas / a vigiar**
-- **ESPECULAÇÃO:** truncagem MRL para 384 pode perder qualidade em pt-BR — medir (V2).
+- **HIPÓTESE a medir (V2):** truncagem MRL para 384 pode perder qualidade em pt-BR. Referência do **mesmo** modelo: `nomic-embed-text-v1.5` 62,28 @768 → 61,04 @256 (−1,24) → 56,10 @64 (−6,18); joelho em ~128–384, com 384 no lado seguro. Nenhum destes números foi reproduzido no cofre.
 - **HIPÓTESE:** 595,8 M parâmetros em CPU podem elevar latência — medir (V3).
 - D1 é mudança de código em `souls_memory` e deve ser sequenciada com as alterações em curso nessa crate (ver baseline no cabeçalho).
 - `wiki/log.md`: o `AGENTS.md` (R8) manda registrar toda edição autônoma, mas um arquivo único e infinito dentro do OneDrive traz crescimento/sync, PII, superfície de injeção e o paradoxo de um sistema que escreve o próprio log. **Proposta:** rotação `wiki/log/2026-11.md` com `wiki/log.md` como índice; logar *o quê e por quê*, nunca conteúdo; separar "evento" de "avaliação" (o golden set julga). Esta é a única frente que pode justificar **emenda ao `AGENTS.md`**, com ASK FIRST — o encoder, por si, não justifica.
@@ -207,4 +219,9 @@ Aplicar R2/R4/R5 ao `sync_obsidian_wiki_to_l3`: gate de `staging/`, rótulo de p
 5. `Z:\souls_engine` entra em backup/sync? Define a política de cifragem em repouso.
 6. D1 deve residir em `souls_memory` ou numa trait compartilhada? Decisão a tomar após a consolidação das alterações em curso nessa crate.
 7. Granularidade de chunk e rotação de `wiki/log.md` — decisões de produto, não bugs.
+8. Onde fica o **joelho da curva** no cofre? Medir 64/128/256/384/1024 do **mesmo** modelo no golden set (V2), mantendo o modelo constante e variando apenas `d`.
+9. `LanceDB` / `llama.cpp` do engine suportam **prefixos MRL em runtime**? É pré-requisito de cascata/AdaWidth (D1.5).
+10. Qual o **lower bound** de `d` para o `N` real do cofre (~2.700 `SOURCED` + 502 hashes) segundo arXiv:2508.21038?
+
+> **Itens 8–10 são investigação paralela, não gate:** V0 (BM25 puro) e a troca do encoder não dependem do sweet spot, pois com MRL + D1 a dimensão é ajustável depois sem migração. Ver `docs/decisions/EMBEDDING-DIMENSION-STUDY.md`, §8.
 
