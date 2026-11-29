@@ -35,11 +35,20 @@ fn truncate_utf8_safe(input: &str, max_bytes: usize) -> &str {
     &input[..end]
 }
 
+use std::sync::OnceLock;
+
+fn shared_scout_http() -> &'static reqwest::Client {
+    static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
+    CLIENT.get_or_init(|| {
+        reqwest::Client::builder()
+            .timeout(std::time::Duration::from_secs(12))
+            .build()
+            .unwrap_or_default()
+    })
+}
+
 async fn fetch_raw_readme(owner: &str, repo: &str) -> Option<String> {
-    let client = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(12))
-        .build()
-        .ok()?;
+    let client = shared_scout_http();
     for candidate in ["HEAD/README.md", "main/README.md", "master/README.md", "HEAD/readme.md"] {
         let url = format!("https://raw.githubusercontent.com/{owner}/{repo}/{candidate}");
         if let Ok(resp) = client
@@ -96,32 +105,54 @@ pub async fn run_scout_for_repo(
     let (system_prompt, user_prompt) =
         scout_prompts(overrides, project_name, intake_note.as_deref(), snippet);
 
-    let req = AnthropophagyLlmRequest {
-        slot: StageModelSlot::Scout,
-        system_prompt,
-        cached_context: None,
-        user_prompt,
-        json_schema: None,
-        json_mode: true,
-        binding: binding.clone(),
+    let mut usage = StageUsageTotals::default();
+    let mut parsed_opt = None;
+    let mut last_err = None;
+    for attempt in 1..=2 {
+        let prompt = if attempt == 1 {
+            user_prompt.clone()
+        } else {
+            format!(
+                "{user_prompt}\n\nIMPORTANT: Return ONLY a valid JSON object matching the schema."
+            )
+        };
+        let req = AnthropophagyLlmRequest {
+            slot: StageModelSlot::Scout,
+            system_prompt: system_prompt.clone(),
+            cached_context: None,
+            user_prompt: prompt,
+            json_schema: None,
+            json_mode: true,
+            binding: binding.clone(),
+        };
+        let resp = llm.complete(req).await?;
+        usage.add_response(&resp);
+        match extract_json_object(&resp.content) {
+            Ok(val) => {
+                parsed_opt = Some(val);
+                break;
+            }
+            Err(e) => {
+                last_err = Some(e);
+            }
+        }
+    }
+    let parsed = match parsed_opt {
+        Some(v) => v,
+        None => {
+            return Err(last_err.unwrap_or_else(|| {
+                AnthropophagyError::Llm("Scout failed to produce valid JSON".to_string())
+            }));
+        }
     };
 
-    let resp = llm.complete(req).await?;
-    let mut usage = StageUsageTotals::default();
-    usage.add_response(&resp);
-
-    let parsed = extract_json_object(&resp.content)?;
     let summary = parsed
         .get("original_proposal_summary")
         .and_then(|v| v.as_str())
         .unwrap_or("Resumo não fornecido pelo Scout.")
         .trim()
         .to_string();
-    let category_macro: CategoryMacro = parsed
-        .get("category_macro")
-        .cloned()
-        .and_then(|v| serde_json::from_value(v).ok())
-        .unwrap_or(CategoryMacro::Unknown);
+    let category_macro: CategoryMacro = parse_category_macro_lossy(parsed.get("category_macro"));
     let category_sub = parsed
         .get("category_sub")
         .and_then(Value::as_str)
@@ -155,4 +186,34 @@ pub async fn run_scout_for_repo(
         relevance_signal,
         usage,
     })
+}
+
+fn parse_category_macro_lossy(val: Option<&Value>) -> CategoryMacro {
+    let Some(v) = val else {
+        return CategoryMacro::Unknown;
+    };
+    if let Ok(parsed) = serde_json::from_value::<CategoryMacro>(v.clone()) {
+        return parsed;
+    }
+    if let Some(raw) = v.as_str() {
+        let mut snake = String::with_capacity(raw.len() + 4);
+        for (idx, ch) in raw.trim().chars().enumerate() {
+            if ch.is_ascii_uppercase() {
+                if idx > 0 && !snake.ends_with('_') {
+                    snake.push('_');
+                }
+                snake.push(ch.to_ascii_lowercase());
+            } else if matches!(ch, ' ' | '-' | '/' | '.') {
+                if !snake.ends_with('_') {
+                    snake.push('_');
+                }
+            } else {
+                snake.push(ch.to_ascii_lowercase());
+            }
+        }
+        if let Ok(parsed) = serde_json::from_value::<CategoryMacro>(Value::String(snake)) {
+            return parsed;
+        }
+    }
+    CategoryMacro::Unknown
 }

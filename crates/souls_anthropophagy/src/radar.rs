@@ -141,6 +141,58 @@ pub fn parse_raw_urls_text(raw: &str) -> (Vec<CanonicalRepoRef>, Vec<String>) {
     (valid, invalid)
 }
 
+fn spdx_tokens(expr: &str) -> Vec<&str> {
+    expr.split(|c: char| !c.is_ascii_alphanumeric() && !matches!(c, '-' | '.' | '+'))
+        .filter(|t| !t.is_empty())
+        .collect()
+}
+
+fn is_viral_spdx_token(tok: &str) -> bool {
+    let base = tok.trim_end_matches('+');
+    matches!(
+        base,
+        "AGPL" | "GPL" | "LGPL" | "SSPL" | "EUPL" | "COMMONS-CLAUSE"
+    ) || base.starts_with("AGPL-")
+        || base.starts_with("GPL-")
+        || base.starts_with("LGPL-")
+        || base.starts_with("SSPL-")
+        || base.starts_with("EUPL-")
+        || base.starts_with("COMMONS-CLAUSE-")
+}
+
+fn is_restrictive_spdx_token(tok: &str) -> bool {
+    let base = tok.trim_end_matches('+');
+    matches!(
+        base,
+        "UNLICENSED" | "BUSL" | "ELASTIC" | "PROPRIETARY" | "SOURCE-AVAILABLE"
+    ) || base.starts_with("BUSL-")
+        || base.starts_with("ELASTIC-")
+}
+
+fn is_permissive_spdx_token(tok: &str) -> bool {
+    let base = tok.trim_end_matches('+');
+    matches!(
+        base,
+        "MIT"
+            | "MIT-0"
+            | "APACHE-2.0"
+            | "APACHE"
+            | "BSD-2-CLAUSE"
+            | "BSD-3-CLAUSE"
+            | "BSD"
+            | "ISC"
+            | "UNLICENSE"
+            | "0BSD"
+            | "ZLIB"
+            | "BSL-1.0"
+            | "CC0-1.0"
+            | "MPL-2.0"
+            | "WTFPL"
+    ) || base.starts_with("MIT-")
+        || base.starts_with("APACHE-")
+        || base.starts_with("BSD-")
+}
+
 /// Evaluates an SPDX license string against the Souls Engine firewall policy.
 pub fn classify_spdx_license(spdx: &str) -> LicensePolicyStatus {
     let normalized = spdx.trim().to_ascii_uppercase();
@@ -152,43 +204,26 @@ pub fn classify_spdx_license(spdx: &str) -> LicensePolicyStatus {
         return LicensePolicyStatus::Unknown;
     }
 
-    // Reject viral copyleft immediately (including expressions containing them unless dual-licensed OR permissive)
-    let viral_tokens = ["AGPL", "GPL", "LGPL", "SSPL", "EUPL", "COMMONS-CLAUSE"];
-    let restrictive_tokens = ["BUSL", "ELASTIC", "PROPRIETARY", "SOURCE-AVAILABLE"];
-    let permissive_tokens = [
-        "MIT",
-        "APACHE-2.0",
-        "APACHE",
-        "BSD-2-CLAUSE",
-        "BSD-3-CLAUSE",
-        "BSD",
-        "ISC",
-        "UNLICENSE",
-        "0BSD",
-        "ZLIB",
-        "BSL-1.0",
-        "CC0-1.0",
-        "MPL-2.0",
-        "WTFPL",
-    ];
-
     if normalized.contains(" OR ") {
         let branches: Vec<&str> = normalized.split(" OR ").collect();
         if branches.iter().any(|b| {
-            permissive_tokens.iter().any(|p| b.contains(p))
-                && !viral_tokens.iter().any(|v| b.contains(v))
+            let toks = spdx_tokens(b);
+            toks.iter().any(|t| is_permissive_spdx_token(t))
+                && !toks.iter().any(|t| is_viral_spdx_token(t))
+                && !toks.iter().any(|t| is_restrictive_spdx_token(t))
         }) {
             return LicensePolicyStatus::Permissive;
         }
     }
 
-    if viral_tokens.iter().any(|v| normalized.contains(v)) {
+    let tokens = spdx_tokens(&normalized);
+    if tokens.iter().any(|t| is_viral_spdx_token(t)) {
         return LicensePolicyStatus::CopyleftViral;
     }
-    if restrictive_tokens.iter().any(|r| normalized.contains(r)) {
+    if tokens.iter().any(|t| is_restrictive_spdx_token(t)) {
         return LicensePolicyStatus::Restrictive;
     }
-    if permissive_tokens.iter().any(|p| normalized.contains(p)) {
+    if tokens.iter().any(|t| is_permissive_spdx_token(t)) {
         return LicensePolicyStatus::Permissive;
     }
 
@@ -579,7 +614,11 @@ impl GitHubRadarClient {
         let rel_url = format!("https://api.github.com/repos/{owner}/{repo}/releases/latest");
         if let Ok(resp) = self.apply_auth_headers(self.http.get(&rel_url)).send().await {
             self.update_rate_limit_headers(resp.headers());
-            if resp.status().is_success() {
+            let st = resp.status();
+            if st == reqwest::StatusCode::FORBIDDEN || st == reqwest::StatusCode::TOO_MANY_REQUESTS {
+                return None;
+            }
+            if st.is_success() {
                 if let Ok(v) = resp.json::<Value>().await {
                     if let Some(tag) = v.get("tag_name").and_then(|t| t.as_str()) {
                         if !tag.trim().is_empty() {
@@ -593,7 +632,11 @@ impl GitHubRadarClient {
         let tags_url = format!("https://api.github.com/repos/{owner}/{repo}/tags?per_page=1");
         if let Ok(resp) = self.apply_auth_headers(self.http.get(&tags_url)).send().await {
             self.update_rate_limit_headers(resp.headers());
-            if resp.status().is_success() {
+            let st = resp.status();
+            if st == reqwest::StatusCode::FORBIDDEN || st == reqwest::StatusCode::TOO_MANY_REQUESTS {
+                return None;
+            }
+            if st.is_success() {
                 if let Ok(v) = resp.json::<Value>().await {
                     if let Some(tag) = v
                         .as_array()
@@ -613,7 +656,11 @@ impl GitHubRadarClient {
             format!("https://api.github.com/repos/{owner}/{repo}/commits/{default_branch}");
         if let Ok(resp) = self.apply_auth_headers(self.http.get(&commit_url)).send().await {
             self.update_rate_limit_headers(resp.headers());
-            if resp.status().is_success() {
+            let st = resp.status();
+            if st == reqwest::StatusCode::FORBIDDEN || st == reqwest::StatusCode::TOO_MANY_REQUESTS {
+                return None;
+            }
+            if st.is_success() {
                 if let Ok(v) = resp.json::<Value>().await {
                     if let Some(sha) = v.get("sha").and_then(|s| s.as_str()) {
                         let short: String = sha.chars().take(10).collect();
@@ -701,9 +748,16 @@ impl GitHubRadarClient {
 }
 
 async fn ls_remote_head_sha(repo_url: &str) -> Option<String> {
+    let trimmed = repo_url.trim();
+    if trimmed.is_empty() || trimmed.starts_with('-') {
+        return None;
+    }
     let args = vec![
+        "-c".to_string(),
+        "protocol.ext.allow=never".to_string(),
         "ls-remote".to_string(),
-        repo_url.to_string(),
+        "--".to_string(),
+        trimmed.to_string(),
         "HEAD".to_string(),
     ];
     let out = run_bounded_command(

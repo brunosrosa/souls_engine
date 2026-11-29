@@ -48,15 +48,29 @@ impl AnthropophagyConfigStore {
 
     /// Atomically persists the stage model matrix.
     pub fn save_stage_models(&self, cfg: &StageModelMatrixDto) -> Result<(), AnthropophagyError> {
-        if cfg.default_max_batch_cost_usd.is_nan() || cfg.default_max_batch_cost_usd < 0.0 {
+        if !cfg.default_max_batch_cost_usd.is_finite() || cfg.default_max_batch_cost_usd < 0.0 {
             return Err(AnthropophagyError::Validation(
-                "default_max_batch_cost_usd must be >= 0.0".to_string(),
+                "default_max_batch_cost_usd must be finite and >= 0.0".to_string(),
             ));
         }
-        if cfg.default_concurrency == 0 {
+        if cfg.default_concurrency == 0 || cfg.default_concurrency > 8 {
             return Err(AnthropophagyError::Validation(
-                "default_concurrency must be >= 1".to_string(),
+                "default_concurrency must be between 1 and 8".to_string(),
             ));
+        }
+        for binding in &cfg.bindings {
+            if !binding.temperature.is_finite() || !(0.0..=2.0).contains(&binding.temperature) {
+                return Err(AnthropophagyError::Validation(format!(
+                    "Slot {:?} temperature must be finite within [0.0, 2.0]",
+                    binding.slot
+                )));
+            }
+            if binding.max_tokens == 0 || binding.timeout_secs == 0 {
+                return Err(AnthropophagyError::Validation(format!(
+                    "Slot {:?} max_tokens and timeout_secs must be >= 1",
+                    binding.slot
+                )));
+            }
         }
         self.write_json_atomic(FILE_STAGE_MODELS, cfg)
     }
@@ -164,14 +178,36 @@ impl AnthropophagyConfigStore {
         let normalized_lf = serialized.replace("\r\n", "\n");
         fs::write(&tmp, normalized_lf.as_bytes())?;
 
-        if let Err(_err) = fs::rename(&tmp, &target) {
-            if target.exists() {
-                let _ = fs::remove_file(&target);
+        let mut last_err = None;
+        for _ in 0..3 {
+            match fs::rename(&tmp, &target) {
+                Ok(()) => return Ok(()),
+                Err(err) => {
+                    last_err = Some(err);
+                    std::thread::sleep(std::time::Duration::from_millis(25));
+                }
             }
-            if let Err(err) = fs::rename(&tmp, &target) {
-                let _ = fs::remove_file(&tmp);
-                return Err(err.into());
+        }
+
+        // Windows fallback preserving existing target in `.bak` until replacement succeeds
+        let bak = self
+            .root_dir
+            .join(format!("{filename}.{}.{}.bak", std::process::id(), nanos));
+        let had_backup = if target.exists() {
+            fs::rename(&target, &bak).is_ok()
+        } else {
+            false
+        };
+
+        if let Err(err) = fs::rename(&tmp, &target) {
+            if had_backup && bak.exists() {
+                let _ = fs::rename(&bak, &target);
             }
+            let _ = fs::remove_file(&tmp);
+            return Err(last_err.unwrap_or(err).into());
+        }
+        if had_backup && bak.exists() {
+            let _ = fs::remove_file(&bak);
         }
         Ok(())
     }

@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use chrono::Utc;
 use souls_protocol::{
     AnthropophagyLlmRequest, AnthropophagyStage, EssenceArtifactDto, PipelineStatus,
-    PromptOverridesDto, RepoKind, ScoringWeightsDto, StageModelBindingDto, StageModelSlot,
+    PromptOverridesDto, StageModelBindingDto, StageModelSlot,
 };
 
 use crate::error::AnthropophagyError;
@@ -23,6 +23,7 @@ pub const YELLOW_MAX_TOKENS: usize = 8_000;
 /// Red zone chunk size (~4.5k tokens) with overlap to preserve context across splits.
 pub const RED_CHUNK_CHARS: usize = 18_000;
 pub const RED_OVERLAP_CHARS: usize = 600;
+const MAX_RED_CHUNKS: usize = 6;
 
 /// Outcome metrics for Stage 4a Distillation & Packaging.
 #[derive(Debug, Clone, PartialEq)]
@@ -119,11 +120,13 @@ async fn run_distillation_inner(
         .map(|b| b.payload_text.clone())
         .unwrap_or_default();
 
-    let dossier = store
-        .get_dossier(project_name, &ScoringWeightsDto::default())
-        .await?;
-    let repo_kind: RepoKind = dossier.solution.repo_kind;
-    let intake_note = dossier.solution.intake_context_note.clone();
+    let (repo_kind, intake_note) = store.get_repo_distill_context(project_name).await?;
+    let existing_essences: HashMap<String, EssenceArtifactDto> = store
+        .list_essences(project_name)
+        .await?
+        .into_iter()
+        .map(|e| (e.essence_name.clone(), e))
+        .collect();
 
     let mut usage = StageUsageTotals::default();
     let mut essences_map: HashMap<String, String> = HashMap::new();
@@ -135,6 +138,15 @@ async fn run_distillation_inner(
         }
         let tokens = estimate_tokens(&blob.payload_text);
         let essence_name = essence_name_for_blob(&blob.artifact_type);
+
+        if let Some(prev_ess) = existing_essences.get(&essence_name) {
+            if prev_ess.distilled_at >= blob.extracted_at
+                && !prev_ess.payload_essence.trim().is_empty()
+            {
+                essences_map.insert(blob.artifact_type.clone(), prev_ess.payload_essence.clone());
+                continue;
+            }
+        }
 
         let (routing_zone, model_used, payload_essence) = if tokens <= GREEN_MAX_TOKENS {
             ("green".to_string(), "passthrough".to_string(), blob.payload_text.clone())
@@ -157,7 +169,10 @@ async fn run_distillation_inner(
             usage.add_response(&resp);
             ("yellow".to_string(), resp.model_used, resp.content)
         } else {
-            let chunks = split_chunks_utf8_safe(&blob.payload_text, RED_CHUNK_CHARS, RED_OVERLAP_CHARS);
+            let mut chunks =
+                split_chunks_utf8_safe(&blob.payload_text, RED_CHUNK_CHARS, RED_OVERLAP_CHARS);
+            let truncated_red = chunks.len() > MAX_RED_CHUNKS;
+            chunks.truncate(MAX_RED_CHUNKS);
             let total_chunks = chunks.len();
             let sys = distiller_system_prompt(&blob.artifact_type, overrides);
             let mut combined = Vec::with_capacity(total_chunks);
@@ -184,6 +199,11 @@ async fn run_distillation_inner(
                 usage.add_response(&resp);
                 last_model = resp.model_used;
                 combined.push(format!("### Segment {}\n{}", idx + 1, resp.content.trim()));
+            }
+            if truncated_red {
+                combined.push(format!(
+                    "_Nota: conteúdo longo limitado a {MAX_RED_CHUNKS} segmentos principais._"
+                ));
             }
             ("red".to_string(), last_model, combined.join("\n\n"))
         };

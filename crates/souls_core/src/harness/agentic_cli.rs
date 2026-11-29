@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::{Duration, Instant};
-use tokio::io::{AsyncBufReadExt, BufReader};
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::Command;
 use tracing::{error, info, warn};
 
@@ -84,6 +84,10 @@ pub struct AgenticCliCommand {
     pub timeout_secs: u64,
     pub auto_restore_on_failure: bool,
     pub extra_args: Vec<String>,
+    #[serde(default)]
+    pub read_only: bool,
+    #[serde(default)]
+    pub deliver_prompt_via_stdin: bool,
 }
 
 impl AgenticCliCommand {
@@ -98,6 +102,8 @@ impl AgenticCliCommand {
             timeout_secs: 300,
             auto_restore_on_failure: true,
             extra_args: Vec::new(),
+            read_only: false,
+            deliver_prompt_via_stdin: false,
         }
     }
 
@@ -130,6 +136,21 @@ impl AgenticCliCommand {
         self.extra_args = args;
         self
     }
+
+    /// Configures strictly read-only execution (disables edit/write permissions and git auto-restore).
+    pub fn with_read_only(mut self, read_only: bool) -> Self {
+        self.read_only = read_only;
+        if read_only {
+            self.auto_restore_on_failure = false;
+        }
+        self
+    }
+
+    /// Forces prompt delivery via stdin pipe rather than CLI argv (avoids Windows 32 KB limit).
+    pub fn with_stdin_prompt(mut self, via_stdin: bool) -> Self {
+        self.deliver_prompt_via_stdin = via_stdin;
+        self
+    }
 }
 
 /// Parsed NDJSON stream event emitted during CLI execution.
@@ -152,6 +173,129 @@ pub struct HarnessOutput {
     pub duration_ms: u64,
     pub events: Vec<HarnessEvent>,
     pub restored_files: Vec<String>,
+}
+
+fn extract_content_blocks_text(val: &serde_json::Value) -> Option<String> {
+    if let Some(s) = val.as_str() {
+        let trimmed = s.trim();
+        if !trimmed.is_empty() {
+            return Some(trimmed.to_string());
+        }
+        return None;
+    }
+    if let Some(arr) = val.as_array() {
+        let parts: Vec<String> = arr
+            .iter()
+            .filter_map(|item| {
+                let kind = item.get("type").and_then(|t| t.as_str());
+                if matches!(kind, None | Some("text") | Some("output_text")) {
+                    item.get("text")
+                        .and_then(|t| t.as_str())
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .map(str::to_string)
+                } else {
+                    None
+                }
+            })
+            .collect();
+        if !parts.is_empty() {
+            return Some(parts.join("\n"));
+        }
+    }
+    None
+}
+
+impl HarnessOutput {
+    /// Extracts the final natural-language or JSON assistant payload from captured NDJSON events,
+    /// falling back to raw stdout when the CLI emitted plain text.
+    #[must_use]
+    pub fn extract_final_text(&self) -> String {
+        for ev in self.events.iter().rev() {
+            if ev.event_type == "result" {
+                if let Some(val) = ev.raw_json.as_ref() {
+                    for key in ["result", "text", "content"] {
+                        if let Some(s) = val
+                            .get(key)
+                            .and_then(|v| v.as_str())
+                            .map(str::trim)
+                            .filter(|s| !s.is_empty())
+                        {
+                            return s.to_string();
+                        }
+                    }
+                }
+            }
+        }
+
+        let mut chunks = Vec::new();
+        for ev in &self.events {
+            if let Some(val) = ev.raw_json.as_ref() {
+                match ev.event_type.as_str() {
+                    "assistant" => {
+                        if let Some(text) = val
+                            .get("message")
+                            .and_then(|m| m.get("content"))
+                            .and_then(extract_content_blocks_text)
+                            .or_else(|| val.get("content").and_then(extract_content_blocks_text))
+                        {
+                            chunks.push(text);
+                        }
+                    }
+                    "item.completed" => {
+                        if let Some(item) = val.get("item") {
+                            let item_type = item.get("type").and_then(|t| t.as_str()).unwrap_or("");
+                            if matches!(
+                                item_type,
+                                "" | "agent_message" | "assistant_message" | "message"
+                            ) {
+                                if let Some(text) = item
+                                    .get("text")
+                                    .and_then(|t| t.as_str())
+                                    .map(str::trim)
+                                    .filter(|s| !s.is_empty())
+                                    .map(str::to_string)
+                                    .or_else(|| {
+                                        item.get("content").and_then(extract_content_blocks_text)
+                                    })
+                                {
+                                    chunks.push(text);
+                                }
+                            }
+                        }
+                    }
+                    "message" => {
+                        if let Some(text) = val.get("content").and_then(extract_content_blocks_text)
+                        {
+                            chunks.push(text);
+                        }
+                    }
+                    "text" => {
+                        if let Some(text) = val
+                            .get("text")
+                            .and_then(|t| t.as_str())
+                            .map(str::trim)
+                            .filter(|s| !s.is_empty())
+                            .map(str::to_string)
+                        {
+                            chunks.push(text);
+                        }
+                    }
+                    _ => {}
+                }
+            } else if ev.event_type == "text" {
+                if let Some(snippet) = ev.text_snippet.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                    chunks.push(snippet.to_string());
+                }
+            }
+        }
+
+        if !chunks.is_empty() {
+            chunks.join("\n")
+        } else {
+            self.stdout.trim().to_string()
+        }
+    }
 }
 
 /// Pure helper to resolve CLI binary path including common Windows appdata directories.
@@ -277,17 +421,34 @@ pub async fn detect_installed_clis() -> Vec<AgenticCliInfo> {
 pub struct AgenticHarnessDispatcher;
 
 impl AgenticHarnessDispatcher {
+    /// Returns `true` when the prompt should be streamed over stdin rather than passed on argv.
+    #[must_use]
+    pub fn should_use_stdin(cmd: &AgenticCliCommand) -> bool {
+        cmd.deliver_prompt_via_stdin || cmd.prompt.len() > 24_000
+    }
+
     /// Builds canonical command-line arguments for a given CLI and parameters.
     pub fn build_arguments(cmd: &AgenticCliCommand) -> Vec<String> {
         let mut args = Vec::new();
+        let use_stdin = Self::should_use_stdin(cmd);
 
         match &cmd.cli {
             AgenticCliKind::Antigravity => {
                 args.push("-p".to_string());
-                args.push(cmd.prompt.clone());
-                args.push("--mode=accept-edits".to_string());
+                if use_stdin {
+                    args.push("-".to_string());
+                } else {
+                    args.push(cmd.prompt.clone());
+                }
+                if cmd.read_only {
+                    args.push("--mode=plan".to_string());
+                } else {
+                    args.push("--mode=accept-edits".to_string());
+                }
                 args.push("--output-format=stream-json".to_string());
-                args.push("--dangerously-skip-permissions".to_string());
+                if !cmd.read_only {
+                    args.push("--dangerously-skip-permissions".to_string());
+                }
 
                 if let Some(ref model) = cmd.model {
                     args.push("--model".to_string());
@@ -300,12 +461,18 @@ impl AgenticHarnessDispatcher {
             }
             AgenticCliKind::ClaudeCode => {
                 args.push("-p".to_string());
-                args.push(cmd.prompt.clone());
+                if !use_stdin {
+                    args.push(cmd.prompt.clone());
+                }
                 args.push("--bare".to_string());
                 args.push("--permission-mode".to_string());
-                args.push("acceptEdits".to_string());
+                args.push(if cmd.read_only { "plan" } else { "acceptEdits" }.to_string());
                 args.push("--output-format".to_string());
                 args.push("stream-json".to_string());
+                if cmd.read_only {
+                    args.push("--max-turns".to_string());
+                    args.push("1".to_string());
+                }
 
                 if let Some(ref model) = cmd.model {
                     args.push("--model".to_string());
@@ -314,9 +481,13 @@ impl AgenticHarnessDispatcher {
             }
             AgenticCliKind::Codex => {
                 args.push("exec".to_string());
-                args.push(cmd.prompt.clone());
+                if use_stdin {
+                    args.push("-".to_string());
+                } else {
+                    args.push(cmd.prompt.clone());
+                }
                 args.push("--sandbox".to_string());
-                args.push("workspace-write".to_string());
+                args.push(if cmd.read_only { "read-only" } else { "workspace-write" }.to_string());
                 args.push("--ephemeral".to_string());
                 args.push("--json".to_string());
 
@@ -326,8 +497,10 @@ impl AgenticHarnessDispatcher {
                 }
             }
             AgenticCliKind::Custom(_) => {
-                args.push("-p".to_string());
-                args.push(cmd.prompt.clone());
+                if !use_stdin {
+                    args.push("-p".to_string());
+                    args.push(cmd.prompt.clone());
+                }
             }
         }
 
@@ -345,14 +518,18 @@ impl AgenticHarnessDispatcher {
             ))
         })?;
 
+        let use_stdin = Self::should_use_stdin(cmd);
         let args = Self::build_arguments(cmd);
         let start_time = Instant::now();
 
         info!(
             target: "souls_core::harness",
-            "Dispatching agentic CLI task: exe={} args={:?} cwd={}",
+            "Dispatching agentic CLI task: exe={} argc={} prompt_bytes={} use_stdin={} read_only={} cwd={}",
             executable_path.display(),
-            args,
+            args.len(),
+            cmd.prompt.len(),
+            use_stdin,
+            cmd.read_only,
             cmd.working_dir.display()
         );
 
@@ -360,7 +537,11 @@ impl AgenticHarnessDispatcher {
         process
             .args(&args)
             .current_dir(&cmd.working_dir)
-            .stdin(Stdio::null())
+            .stdin(if use_stdin {
+                Stdio::piped()
+            } else {
+                Stdio::null()
+            })
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .kill_on_drop(true);
@@ -372,6 +553,18 @@ impl AgenticHarnessDispatcher {
                 executable_path.display()
             ))
         })?;
+
+        let stdin_writer_task = if use_stdin {
+            child.stdin.take().map(|mut stdin| {
+                let prompt_bytes = cmd.prompt.as_bytes().to_vec();
+                tokio::spawn(async move {
+                    let _ = stdin.write_all(&prompt_bytes).await;
+                    let _ = stdin.shutdown().await;
+                })
+            })
+        } else {
+            None
+        };
 
         let stdout = child
             .stdout
@@ -394,15 +587,24 @@ impl AgenticHarnessDispatcher {
         tokio::pin!(timeout_future);
 
         let mut child_exited = false;
+        let mut stdout_eof = false;
+        let mut stderr_eof = false;
         let mut exit_status = None;
 
         loop {
+            if child_exited && stdout_eof && stderr_eof {
+                break;
+            }
             tokio::select! {
                 _ = &mut timeout_future => {
+                    if let Some(handle) = stdin_writer_task {
+                        handle.abort();
+                    }
                     let _ = child.start_kill();
+                    let _ = tokio::time::timeout(Duration::from_secs(2), child.wait()).await;
                     error!(
                         target: "souls_core::harness",
-                        "Agentic CLI execution timed out after {} seconds: killing pid {:?}",
+                        "Agentic CLI execution timed out after {} seconds: killed pid {:?}",
                         cmd.timeout_secs,
                         child.id()
                     );
@@ -412,7 +614,7 @@ impl AgenticHarnessDispatcher {
                         cmd.timeout_secs
                     )));
                 }
-                line_res = stdout_reader.next_line() => {
+                line_res = stdout_reader.next_line(), if !stdout_eof => {
                     match line_res {
                         Ok(Some(line)) => {
                             let now_ms = Utc::now().timestamp_millis();
@@ -441,21 +643,24 @@ impl AgenticHarnessDispatcher {
                             }
                         }
                         Ok(None) => {
-                            // Stdout EOF
-                            if child_exited {
-                                break;
-                            }
+                            stdout_eof = true;
                         }
                         Err(e) => {
                             warn!(target: "souls_core::harness", "Error reading stdout line: {e}");
+                            stdout_eof = true;
                         }
                     }
                 }
-                err_line_res = stderr_reader.next_line() => {
-                    if let Ok(Some(line)) = err_line_res {
-                        if stderr_accum.len() < 65_536 {
-                            stderr_accum.push_str(&line);
-                            stderr_accum.push('\n');
+                err_line_res = stderr_reader.next_line(), if !stderr_eof => {
+                    match err_line_res {
+                        Ok(Some(line)) => {
+                            if stderr_accum.len() < 65_536 {
+                                stderr_accum.push_str(&line);
+                                stderr_accum.push('\n');
+                            }
+                        }
+                        Ok(None) | Err(_) => {
+                            stderr_eof = true;
                         }
                     }
                 }
@@ -466,11 +671,18 @@ impl AgenticHarnessDispatcher {
                             child_exited = true;
                         }
                         Err(e) => {
+                            if let Some(handle) = stdin_writer_task {
+                                handle.abort();
+                            }
                             return Err(CoreError::SubprocessError(format!("Error waiting for CLI child: {e}")));
                         }
                     }
                 }
             }
+        }
+
+        if let Some(handle) = stdin_writer_task {
+            let _ = tokio::time::timeout(Duration::from_millis(250), handle).await;
         }
 
         let duration_ms = start_time.elapsed().as_millis() as u64;
@@ -575,5 +787,110 @@ mod tests {
             .collect();
         assert_eq!(envs.get("GIT_TERMINAL_PROMPT").map(String::as_str), Some("0"));
         assert_eq!(envs.get("GCM_INTERACTIVE").map(String::as_str), Some("never"));
+    }
+
+    #[test]
+    fn test_build_arguments_read_only_and_stdin_modes() {
+        let large_prompt = "X".repeat(25_000);
+        for cli in [
+            AgenticCliKind::Antigravity,
+            AgenticCliKind::ClaudeCode,
+            AgenticCliKind::Codex,
+        ] {
+            let cmd_ro = AgenticCliCommand::new(cli.clone(), "audit only", PathBuf::from("."))
+                .with_read_only(true);
+            assert!(!cmd_ro.auto_restore_on_failure);
+            let args_ro = AgenticHarnessDispatcher::build_arguments(&cmd_ro);
+            assert!(!args_ro.iter().any(|a| {
+                a.contains("dangerously-skip-permissions")
+                    || a.contains("accept-edits")
+                    || a == "acceptEdits"
+                    || a == "workspace-write"
+            }));
+
+            let cmd_stdin = AgenticCliCommand::new(cli.clone(), &large_prompt, PathBuf::from("."))
+                .with_read_only(true)
+                .with_stdin_prompt(true);
+            assert!(AgenticHarnessDispatcher::should_use_stdin(&cmd_stdin));
+            let args_stdin = AgenticHarnessDispatcher::build_arguments(&cmd_stdin);
+            assert!(!args_stdin.iter().any(|a| a.len() > 1024));
+        }
+    }
+
+    #[test]
+    fn test_extract_final_text_from_ndjson_events() {
+        let claude_out = HarnessOutput {
+            cli: AgenticCliKind::ClaudeCode,
+            exit_code: 0,
+            success: true,
+            stdout: String::new(),
+            stderr: String::new(),
+            duration_ms: 10,
+            events: vec![
+                HarnessEvent {
+                    event_type: "system".to_string(),
+                    raw_json: Some(serde_json::json!({"type": "system", "subtype": "init"})),
+                    text_snippet: None,
+                    timestamp_ms: 1,
+                },
+                HarnessEvent {
+                    event_type: "assistant".to_string(),
+                    raw_json: Some(serde_json::json!({
+                        "type": "assistant",
+                        "message": {"content": [{"type": "text", "text": "{\"draft\":true}"}]}
+                    })),
+                    text_snippet: None,
+                    timestamp_ms: 2,
+                },
+                HarnessEvent {
+                    event_type: "result".to_string(),
+                    raw_json: Some(serde_json::json!({"type": "result", "result": "{\"ok\":1}"})),
+                    text_snippet: None,
+                    timestamp_ms: 3,
+                },
+            ],
+            restored_files: Vec::new(),
+        };
+        assert_eq!(claude_out.extract_final_text(), "{\"ok\":1}");
+
+        let codex_out = HarnessOutput {
+            cli: AgenticCliKind::Codex,
+            exit_code: 0,
+            success: true,
+            stdout: String::new(),
+            stderr: String::new(),
+            duration_ms: 10,
+            events: vec![
+                HarnessEvent {
+                    event_type: "thread.started".to_string(),
+                    raw_json: Some(serde_json::json!({"type": "thread.started"})),
+                    text_snippet: None,
+                    timestamp_ms: 1,
+                },
+                HarnessEvent {
+                    event_type: "item.completed".to_string(),
+                    raw_json: Some(serde_json::json!({
+                        "type": "item.completed",
+                        "item": {"type": "agent_message", "text": "{\"codex\":true}"}
+                    })),
+                    text_snippet: None,
+                    timestamp_ms: 2,
+                },
+            ],
+            restored_files: Vec::new(),
+        };
+        assert_eq!(codex_out.extract_final_text(), "{\"codex\":true}");
+
+        let plain_out = HarnessOutput {
+            cli: AgenticCliKind::Custom("echo".to_string()),
+            exit_code: 0,
+            success: true,
+            stdout: "  {\"plain\":1} \n".to_string(),
+            stderr: String::new(),
+            duration_ms: 1,
+            events: Vec::new(),
+            restored_files: Vec::new(),
+        };
+        assert_eq!(plain_out.extract_final_text(), "{\"plain\":1}");
     }
 }

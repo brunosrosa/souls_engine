@@ -74,25 +74,34 @@ pub fn extract_json_object(raw: &str) -> Result<Value, AnthropophagyError> {
         return Ok(val);
     }
 
-    let Some(start) = cleaned.find('{') else {
+    let mut search_from = 0usize;
+    let mut first_slice: Option<&str> = None;
+    while let Some(rel) = cleaned[search_from..].find('{') {
+        let start = search_from + rel;
+        let slice = &cleaned[start..];
+        if first_slice.is_none() {
+            first_slice = Some(slice);
+        }
+
+        if let Ok(val @ Value::Object(_)) = serde_json::from_str::<Value>(slice) {
+            return Ok(val);
+        }
+
+        if let Some(end) = slice.rfind('}') {
+            let candidate = &slice[..=end];
+            if let Ok(val @ Value::Object(_)) = serde_json::from_str::<Value>(candidate) {
+                return Ok(val);
+            }
+        }
+        search_from = start + 1;
+    }
+
+    let Some(slice) = first_slice else {
         return Err(AnthropophagyError::Llm(format!(
             "No JSON object start '{{' found in LLM output: {}",
             preview_err(&cleaned)
         )));
     };
-    let slice = &cleaned[start..];
-
-    if let Ok(val @ Value::Object(_)) = serde_json::from_str::<Value>(slice) {
-        return Ok(val);
-    }
-
-    // Try trimming trailing prose after the last closing brace
-    if let Some(end) = slice.rfind('}') {
-        let candidate = &slice[..=end];
-        if let Ok(val @ Value::Object(_)) = serde_json::from_str::<Value>(candidate) {
-            return Ok(val);
-        }
-    }
 
     // Deterministic stack healing for truncated JSON outputs
     let healed = heal_truncated_json_object(slice);
@@ -116,10 +125,17 @@ fn strip_markdown_fences(input: &str) -> String {
         } else {
             after_open
         };
-        if let Some(idx) = body.rfind("```") {
-            return body[..idx].trim().to_string();
+        let body_trimmed = body.trim_end();
+        if let Some(without_tail) = body_trimmed.strip_suffix("```") {
+            return without_tail.trim().to_string();
         }
-        return body.trim().to_string();
+        if let Some(idx) = body_trimmed.rfind("\n```") {
+            let after_fence = body_trimmed[idx + 4..].trim();
+            if !after_fence.contains('{') && !after_fence.contains('}') {
+                return body_trimmed[..idx].trim().to_string();
+            }
+        }
+        return body_trimmed.trim().to_string();
     }
     trimmed.to_string()
 }
@@ -129,6 +145,7 @@ fn heal_truncated_json_object(input: &str) -> String {
     let mut stack: Vec<char> = Vec::new();
     let mut in_string = false;
     let mut escaped = false;
+    let mut started = false;
 
     for ch in input.chars() {
         out.push(ch);
@@ -145,10 +162,19 @@ fn heal_truncated_json_object(input: &str) -> String {
 
         match ch {
             '"' => in_string = true,
-            '{' => stack.push('}'),
-            '[' => stack.push(']'),
+            '{' => {
+                started = true;
+                stack.push('}');
+            }
+            '[' => {
+                started = true;
+                stack.push(']');
+            }
             '}' | ']' if stack.last() == Some(&ch) => {
                 stack.pop();
+                if started && stack.is_empty() {
+                    break;
+                }
             }
             _ => {}
         }
@@ -161,13 +187,71 @@ fn heal_truncated_json_object(input: &str) -> String {
         out.push('"');
     }
 
-    // Remove dangling trailing comma before closing containers
-    let trimmed_end = out.trim_end().trim_end_matches(',').trim_end().to_string();
-    let mut final_buf = trimmed_end;
+    // Trim dangling colon/key fragments inside an open JSON object (e.g. `{"a":1,"b":` or `{"a":1,"b"`)
+    let mut trimmed_end = out.trim_end().to_string();
+    if stack.last() == Some(&'}') {
+        if let Some(last_comma) = rfind_top_delimiter(&trimmed_end, ',') {
+            let tail = trimmed_end[last_comma + 1..].trim();
+            if tail.is_empty() || tail.ends_with(':') || !has_colon_outside_string(tail) {
+                trimmed_end.truncate(last_comma);
+                trimmed_end = trimmed_end.trim_end().to_string();
+            }
+        } else if let Some(last_brace) = rfind_top_delimiter(&trimmed_end, '{') {
+            let tail = trimmed_end[last_brace + 1..].trim();
+            if tail.ends_with(':') || (!tail.is_empty() && !has_colon_outside_string(tail)) {
+                trimmed_end.truncate(last_brace + 1);
+            }
+        }
+    }
+
+    let mut final_buf = trimmed_end.trim_end().trim_end_matches(',').trim_end().to_string();
     while let Some(closer) = stack.pop() {
         final_buf.push(closer);
     }
     final_buf
+}
+
+fn rfind_top_delimiter(s: &str, target: char) -> Option<usize> {
+    let mut in_str = false;
+    let mut esc = false;
+    let mut last = None;
+    for (idx, ch) in s.char_indices() {
+        if in_str {
+            if esc {
+                esc = false;
+            } else if ch == '\\' {
+                esc = true;
+            } else if ch == '"' {
+                in_str = false;
+            }
+        } else if ch == '"' {
+            in_str = true;
+        } else if ch == target {
+            last = Some(idx);
+        }
+    }
+    last
+}
+
+fn has_colon_outside_string(s: &str) -> bool {
+    let mut in_str = false;
+    let mut esc = false;
+    for ch in s.chars() {
+        if in_str {
+            if esc {
+                esc = false;
+            } else if ch == '\\' {
+                esc = true;
+            } else if ch == '"' {
+                in_str = false;
+            }
+        } else if ch == '"' {
+            in_str = true;
+        } else if ch == ':' {
+            return true;
+        }
+    }
+    false
 }
 
 fn preview_err(s: &str) -> String {

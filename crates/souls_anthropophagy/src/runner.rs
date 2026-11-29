@@ -7,9 +7,10 @@ use std::sync::Arc;
 use chrono::Utc;
 use souls_protocol::{
     AnthropophagyRepoSummaryDto, AnthropophagyRunRecordDto, AnthropophagySseEvent,
-    AnthropophagyStage, BatchCostEstimateDto, BatchRunRequestDto, PipelineStatus,
-    PromptOverridesDto, RunTargetStage, ScoringWeightsDto, StageModelBindingDto,
-    StageModelMatrixDto, StageModelSlot, StagePreset, StrategicFocusConfigDto,
+    AnthropophagyStage, BatchCostEstimateDto, BatchRunRequestDto, HumanDecision, PipelineStatus,
+    PromptOverridesDto, RunTargetStage, ScoringWeightsDto, StageExecutionMode,
+    StageModelBindingDto, StageModelMatrixDto, StageModelSlot, StagePreset,
+    StrategicFocusConfigDto,
 };
 use tokio::sync::Semaphore;
 
@@ -143,6 +144,10 @@ impl AnthropophagyOrchestrator {
             .max_batch_cost_usd
             .unwrap_or(matrix.default_max_batch_cost_usd)
             .max(0.0);
+        let strict_zero_budget = match req.max_batch_cost_usd {
+            Some(v) => v <= 0.0,
+            None => matrix.default_max_batch_cost_usd <= 0.0,
+        };
         let concurrency = req
             .max_concurrency
             .unwrap_or(matrix.default_concurrency)
@@ -185,7 +190,20 @@ impl AnthropophagyOrchestrator {
         // Store cost as micro-dollars (1e-6 USD) atomically
         let spent_micro_usd = Arc::new(AtomicU64::new(0));
 
-        let mut handles = Vec::with_capacity(repos.len());
+        let accounting = RunAccounting {
+            run_id: run_id.clone(),
+            max_budget_usd,
+            strict_zero_budget,
+            in_tokens: Arc::clone(&in_tokens),
+            cached_tokens: Arc::clone(&cached_tokens),
+            out_tokens: Arc::clone(&out_tokens),
+            spent_micro_usd: Arc::clone(&spent_micro_usd),
+            budget_exceeded: Arc::clone(&budget_exceeded),
+            events: Arc::clone(&self.events),
+        };
+
+        let mut handles: Vec<(String, tokio::task::JoinHandle<()>)> =
+            Vec::with_capacity(repos.len());
 
         for repo in repos {
             if cancel_flag.load(Ordering::SeqCst) || budget_exceeded.load(Ordering::SeqCst) {
@@ -202,50 +220,27 @@ impl AnthropophagyOrchestrator {
                 drop(permit);
                 break;
             }
-            let current_spent = spent_micro_usd.load(Ordering::SeqCst) as f64 / 1_000_000.0;
-            if max_budget_usd > 0.0 && current_spent >= max_budget_usd {
-                if !budget_exceeded.swap(true, Ordering::SeqCst) {
-                    self.events.emit(AnthropophagySseEvent::BudgetCapReached {
-                        run_id: run_id.clone(),
-                        spent_usd: round_4(current_spent),
-                        max_budget_usd,
-                    });
-                }
+            if accounting.check_repo_budget_exceeded() {
                 drop(permit);
                 break;
             }
 
             let orch = self.clone();
             let run_id_cloned = run_id.clone();
+            let project_name_cloned = repo.project_name.clone();
             let matrix_c = matrix.clone();
             let weights_c = weights.clone();
             let focus_c = focus.clone();
             let overrides_c = overrides.clone();
             let cancel_c = Arc::clone(&cancel_flag);
-            let budget_c = Arc::clone(&budget_exceeded);
             let completed_c = Arc::clone(&completed_count);
             let failed_c = Arc::clone(&failed_count);
-            let in_tok_c = Arc::clone(&in_tokens);
-            let cached_tok_c = Arc::clone(&cached_tokens);
-            let out_tok_c = Arc::clone(&out_tokens);
-            let spent_c = Arc::clone(&spent_micro_usd);
+            let acc_c = accounting.clone();
             let target_stage = req.target_stage;
 
             let handle = tokio::spawn(async move {
                 let _permit = permit;
-                // Re-check inside task after acquiring semaphore permit
-                if cancel_c.load(Ordering::SeqCst) || budget_c.load(Ordering::SeqCst) {
-                    return;
-                }
-                let spent_now = spent_c.load(Ordering::SeqCst) as f64 / 1_000_000.0;
-                if max_budget_usd > 0.0 && spent_now >= max_budget_usd {
-                    if !budget_c.swap(true, Ordering::SeqCst) {
-                        orch.events.emit(AnthropophagySseEvent::BudgetCapReached {
-                            run_id: run_id_cloned.clone(),
-                            spent_usd: round_4(spent_now),
-                            max_budget_usd,
-                        });
-                    }
+                if cancel_c.load(Ordering::SeqCst) || acc_c.check_repo_budget_exceeded() {
                     return;
                 }
 
@@ -261,31 +256,17 @@ impl AnthropophagyOrchestrator {
                         &focus_c,
                         &overrides_c,
                         &cancel_c,
+                        &acc_c,
                     )
                     .await;
 
                 match res {
-                    Ok(usage) => {
+                    Ok(_) => {
                         completed_c.fetch_add(1, Ordering::SeqCst);
-                        in_tok_c.fetch_add(usage.input_tokens, Ordering::SeqCst);
-                        cached_tok_c.fetch_add(usage.cached_input_tokens, Ordering::SeqCst);
-                        out_tok_c.fetch_add(usage.output_tokens, Ordering::SeqCst);
-                        let add_micro = (usage.cost_usd.max(0.0) * 1_000_000.0).round() as u64;
-                        let new_micro = spent_c.fetch_add(add_micro, Ordering::SeqCst) + add_micro;
-                        let total_spent = new_micro as f64 / 1_000_000.0;
-                        if max_budget_usd > 0.0
-                            && total_spent >= max_budget_usd
-                            && !budget_c.swap(true, Ordering::SeqCst)
-                        {
-                            orch.events.emit(AnthropophagySseEvent::BudgetCapReached {
-                                run_id: run_id_cloned.clone(),
-                                spent_usd: round_4(total_spent),
-                                max_budget_usd,
-                            });
-                        }
                     }
-                    Err((_, AnthropophagyError::Cancelled)) => {
-                        // Cooperative cancellation preserves repository status without failing or counting retries.
+                    Err((_, AnthropophagyError::Cancelled))
+                    | Err((_, AnthropophagyError::BudgetExceeded { .. })) => {
+                        // Cooperative cancellation or strict budget cap preserves status without failing.
                     }
                     Err((stage, err)) => {
                         failed_c.fetch_add(1, Ordering::SeqCst);
@@ -314,18 +295,37 @@ impl AnthropophagyOrchestrator {
                         &run_id_cloned,
                         completed_c.load(Ordering::SeqCst),
                         failed_c.load(Ordering::SeqCst),
-                        in_tok_c.load(Ordering::SeqCst),
-                        cached_tok_c.load(Ordering::SeqCst),
-                        out_tok_c.load(Ordering::SeqCst),
-                        round_4(spent_c.load(Ordering::SeqCst) as f64 / 1_000_000.0),
+                        acc_c.in_tokens.load(Ordering::SeqCst),
+                        acc_c.cached_tokens.load(Ordering::SeqCst),
+                        acc_c.out_tokens.load(Ordering::SeqCst),
+                        round_4(acc_c.spent_micro_usd.load(Ordering::SeqCst) as f64 / 1_000_000.0),
                     )
                     .await;
             });
-            handles.push(handle);
+            handles.push((project_name_cloned, handle));
         }
 
-        for h in handles {
-            let _ = h.await;
+        for (project_name, h) in handles {
+            if let Err(join_err) = h.await {
+                failed_count.fetch_add(1, Ordering::SeqCst);
+                let msg = format!("Worker task panicked for '{project_name}': {join_err}");
+                let _ = self
+                    .store
+                    .update_repo_status(
+                        &project_name,
+                        PipelineStatus::StageError,
+                        None,
+                        Some(&msg),
+                        true,
+                    )
+                    .await;
+                self.events.emit(AnthropophagySseEvent::RepoFailed {
+                    run_id: run_id.clone(),
+                    project_name,
+                    stage: AnthropophagyStage::IntakeRadar,
+                    error: msg,
+                });
+            }
         }
 
         let final_completed = completed_count.load(Ordering::SeqCst);
@@ -343,6 +343,12 @@ impl AnthropophagyOrchestrator {
             });
             "cancelled".to_string()
         } else if budget_exceeded.load(Ordering::SeqCst) {
+            self.events.emit(AnthropophagySseEvent::RunCompleted {
+                run_id: run_id.clone(),
+                repos_completed: final_completed,
+                repos_failed: final_failed,
+                total_cost_usd: final_cost,
+            });
             "budget_capped".to_string()
         } else {
             self.events.emit(AnthropophagySseEvent::RunCompleted {
@@ -398,6 +404,7 @@ impl AnthropophagyOrchestrator {
         focus: &StrategicFocusConfigDto,
         overrides: &PromptOverridesDto,
         cancel_flag: &AtomicBool,
+        accounting: &RunAccounting,
     ) -> Result<StageUsageTotals, (AnthropophagyStage, AnthropophagyError)> {
         let mut status = initial_status;
         if status == PipelineStatus::StageError {
@@ -406,7 +413,10 @@ impl AnthropophagyOrchestrator {
                 .get_dossier(project_name, weights)
                 .await
                 .map_err(|e| (AnthropophagyStage::IntakeRadar, e))?;
-            status = resumable_status_for_stage(err_dossier.solution.last_completed_stage);
+            status = resumable_status_for_stage(
+                err_dossier.solution.last_completed_stage,
+                err_dossier.solution.human_decision,
+            );
         }
         let mut total_usage = StageUsageTotals::default();
 
@@ -425,6 +435,8 @@ impl AnthropophagyOrchestrator {
                     weights,
                     focus,
                     overrides,
+                    cancel_flag,
+                    accounting,
                 )
                 .await?;
             total_usage.merge(stage);
@@ -457,8 +469,11 @@ impl AnthropophagyOrchestrator {
             return Err((AnthropophagyStage::ScoutTriage, AnthropophagyError::Cancelled));
         }
 
-        // 2. Stage 2: Scout Triage
+        // 2. Stage 2: Scout Triage -> MUST pause at HITL Gate 1 (`TriagedAwaitingHitl`)
         if status == PipelineStatus::QueuedForTriage {
+            accounting
+                .ensure_paid_allowed()
+                .map_err(|e| (AnthropophagyStage::ScoutTriage, e))?;
             self.emit_stage_start(run_id, project_name, AnthropophagyStage::ScoutTriage);
             let binding = binding_or_default(matrix, StageModelSlot::Scout);
             let outcome = run_scout_for_repo(
@@ -472,6 +487,7 @@ impl AnthropophagyOrchestrator {
             .await
             .map_err(|e| (AnthropophagyStage::ScoutTriage, e))?;
             total_usage.merge(outcome.usage);
+            accounting.record_stage(outcome.usage);
             status = PipelineStatus::TriagedAwaitingHitl;
             self.emit_stage_done(
                 run_id,
@@ -480,9 +496,8 @@ impl AnthropophagyOrchestrator {
                 status,
                 outcome.usage,
             );
-            if target_stage == RunTargetStage::UpToTriage {
-                return Ok(total_usage);
-            }
+            // Enforce HITL Gate 1: wait for human approval before Stage 3 Harvester
+            return Ok(total_usage);
         } else if target_stage == RunTargetStage::UpToTriage {
             return Ok(total_usage);
         }
@@ -491,11 +506,8 @@ impl AnthropophagyOrchestrator {
             return Err((AnthropophagyStage::HarvesterStatic, AnthropophagyError::Cancelled));
         }
 
-        // 3. Stage 3: Static Harvester (if ApprovedForHarvest or FullToVerdict from TriagedAwaitingHitl)
-        if matches!(
-            status,
-            PipelineStatus::ApprovedForHarvest | PipelineStatus::TriagedAwaitingHitl
-        ) {
+        // 3. Stage 3: Static Harvester (strictly gated on HITL Gate 1 `ApprovedForHarvest`)
+        if status == PipelineStatus::ApprovedForHarvest {
             self.emit_stage_start(run_id, project_name, AnthropophagyStage::HarvesterStatic);
             let summary = self
                 .harvester
@@ -544,6 +556,9 @@ impl AnthropophagyOrchestrator {
         {
             let essences_exist = !dossier_now.essences.is_empty();
             if !essences_exist || matches!(last_stage, Some(AnthropophagyStage::HarvesterStatic)) {
+                accounting
+                    .ensure_paid_allowed()
+                    .map_err(|e| (AnthropophagyStage::Distillation, e))?;
                 self.emit_stage_start(run_id, project_name, AnthropophagyStage::Distillation);
                 let dist_binding = binding_or_default(matrix, StageModelSlot::Distiller);
                 let dist_out = run_distillation_for_repo(
@@ -556,6 +571,7 @@ impl AnthropophagyOrchestrator {
                 .await
                 .map_err(|e| (AnthropophagyStage::Distillation, e))?;
                 total_usage.merge(dist_out.usage);
+                accounting.record_stage(dist_out.usage);
                 self.emit_stage_done(
                     run_id,
                     project_name,
@@ -569,6 +585,9 @@ impl AnthropophagyOrchestrator {
                 return Err((AnthropophagyStage::SwarmDebate, AnthropophagyError::Cancelled));
             }
 
+            accounting
+                .ensure_paid_allowed()
+                .map_err(|e| (AnthropophagyStage::SwarmDebate, e))?;
             self.emit_stage_start(run_id, project_name, AnthropophagyStage::SwarmDebate);
             let (_debate, swarm_usage) = run_swarm_for_repo(
                 &self.store,
@@ -580,6 +599,7 @@ impl AnthropophagyOrchestrator {
             .await
             .map_err(|e| (AnthropophagyStage::SwarmDebate, e))?;
             total_usage.merge(swarm_usage);
+            accounting.record_stage(swarm_usage);
             self.emit_stage_done(
                 run_id,
                 project_name,
@@ -617,6 +637,9 @@ impl AnthropophagyOrchestrator {
             );
 
         if can_run_synth {
+            accounting
+                .ensure_paid_allowed()
+                .map_err(|e| (AnthropophagyStage::Synthesis, e))?;
             self.emit_stage_start(run_id, project_name, AnthropophagyStage::Synthesis);
             let (_sol, synth_usage) = run_synthesizer_for_repo(
                 &self.store,
@@ -629,6 +652,7 @@ impl AnthropophagyOrchestrator {
             .await
             .map_err(|e| (AnthropophagyStage::Synthesis, e))?;
             total_usage.merge(synth_usage);
+            accounting.record_stage(synth_usage);
             self.emit_stage_done(
                 run_id,
                 project_name,
@@ -652,7 +676,12 @@ impl AnthropophagyOrchestrator {
         weights: &ScoringWeightsDto,
         focus: &StrategicFocusConfigDto,
         overrides: &PromptOverridesDto,
+        cancel_flag: &AtomicBool,
+        accounting: &RunAccounting,
     ) -> Result<StageUsageTotals, (AnthropophagyStage, AnthropophagyError)> {
+        if cancel_flag.load(Ordering::SeqCst) {
+            return Err((AnthropophagyStage::IntakeRadar, AnthropophagyError::Cancelled));
+        }
         let mut usage = StageUsageTotals::default();
         match status {
             PipelineStatus::IntakePending => {
@@ -671,6 +700,9 @@ impl AnthropophagyOrchestrator {
                 );
             }
             PipelineStatus::QueuedForTriage | PipelineStatus::TriagedAwaitingHitl => {
+                accounting
+                    .ensure_paid_allowed()
+                    .map_err(|e| (AnthropophagyStage::ScoutTriage, e))?;
                 self.emit_stage_start(run_id, project_name, AnthropophagyStage::ScoutTriage);
                 let binding = binding_or_default(matrix, StageModelSlot::Scout);
                 let out = run_scout_for_repo(
@@ -684,6 +716,7 @@ impl AnthropophagyOrchestrator {
                 .await
                 .map_err(|e| (AnthropophagyStage::ScoutTriage, e))?;
                 usage.merge(out.usage);
+                accounting.record_stage(out.usage);
                 self.emit_stage_done(
                     run_id,
                     project_name,
@@ -718,6 +751,9 @@ impl AnthropophagyOrchestrator {
                 );
             }
             PipelineStatus::Harvested => {
+                accounting
+                    .ensure_paid_allowed()
+                    .map_err(|e| (AnthropophagyStage::Distillation, e))?;
                 self.emit_stage_start(run_id, project_name, AnthropophagyStage::Distillation);
                 let dist_binding = binding_or_default(matrix, StageModelSlot::Distiller);
                 let d_out = run_distillation_for_repo(
@@ -730,6 +766,7 @@ impl AnthropophagyOrchestrator {
                 .await
                 .map_err(|e| (AnthropophagyStage::Distillation, e))?;
                 usage.merge(d_out.usage);
+                accounting.record_stage(d_out.usage);
                 self.emit_stage_done(
                     run_id,
                     project_name,
@@ -738,6 +775,13 @@ impl AnthropophagyOrchestrator {
                     d_out.usage,
                 );
 
+                if cancel_flag.load(Ordering::SeqCst) {
+                    return Err((AnthropophagyStage::SwarmDebate, AnthropophagyError::Cancelled));
+                }
+
+                accounting
+                    .ensure_paid_allowed()
+                    .map_err(|e| (AnthropophagyStage::SwarmDebate, e))?;
                 self.emit_stage_start(run_id, project_name, AnthropophagyStage::SwarmDebate);
                 let (_deb, s_out) = run_swarm_for_repo(
                     &self.store,
@@ -749,6 +793,7 @@ impl AnthropophagyOrchestrator {
                 .await
                 .map_err(|e| (AnthropophagyStage::SwarmDebate, e))?;
                 usage.merge(s_out);
+                accounting.record_stage(s_out);
                 self.emit_stage_done(
                     run_id,
                     project_name,
@@ -757,7 +802,13 @@ impl AnthropophagyOrchestrator {
                     s_out,
                 );
             }
-            _ => {
+            PipelineStatus::ReadyForHitlDecision
+            | PipelineStatus::ApprovedForDeepAnalysis
+            | PipelineStatus::InspirationReference
+            | PipelineStatus::Watchlist => {
+                accounting
+                    .ensure_paid_allowed()
+                    .map_err(|e| (AnthropophagyStage::Synthesis, e))?;
                 self.emit_stage_start(run_id, project_name, AnthropophagyStage::Synthesis);
                 self.store
                     .reset_sgr_checkpoint(project_name)
@@ -774,6 +825,7 @@ impl AnthropophagyOrchestrator {
                 .await
                 .map_err(|e| (AnthropophagyStage::Synthesis, e))?;
                 usage.merge(s_out);
+                accounting.record_stage(s_out);
                 self.emit_stage_done(
                     run_id,
                     project_name,
@@ -781,6 +833,14 @@ impl AnthropophagyOrchestrator {
                     PipelineStatus::ReadyForHitlDecision,
                     s_out,
                 );
+            }
+            other => {
+                return Err((
+                    AnthropophagyStage::Synthesis,
+                    AnthropophagyError::Validation(format!(
+                        "Repository '{project_name}' with status '{other:?}' is not eligible for single-stage re-run"
+                    )),
+                ));
             }
         }
         Ok(usage)
@@ -813,12 +873,92 @@ impl AnthropophagyOrchestrator {
     }
 }
 
+#[derive(Clone)]
+struct RunAccounting {
+    run_id: String,
+    max_budget_usd: f64,
+    strict_zero_budget: bool,
+    in_tokens: Arc<AtomicU64>,
+    cached_tokens: Arc<AtomicU64>,
+    out_tokens: Arc<AtomicU64>,
+    spent_micro_usd: Arc<AtomicU64>,
+    budget_exceeded: Arc<AtomicBool>,
+    events: Arc<dyn AnthropophagyEventSink>,
+}
+
+impl RunAccounting {
+    fn check_repo_budget_exceeded(&self) -> bool {
+        if self.budget_exceeded.load(Ordering::SeqCst) {
+            return true;
+        }
+        let spent_now = self.spent_micro_usd.load(Ordering::SeqCst) as f64 / 1_000_000.0;
+        if self.max_budget_usd > 0.0 && spent_now >= self.max_budget_usd {
+            if !self.budget_exceeded.swap(true, Ordering::SeqCst) {
+                self.events.emit(AnthropophagySseEvent::BudgetCapReached {
+                    run_id: self.run_id.clone(),
+                    spent_usd: round_4(spent_now),
+                    max_budget_usd: self.max_budget_usd,
+                });
+            }
+            return true;
+        }
+        false
+    }
+
+    fn ensure_paid_allowed(&self) -> Result<(), AnthropophagyError> {
+        let spent_now = self.spent_micro_usd.load(Ordering::SeqCst) as f64 / 1_000_000.0;
+        if self.strict_zero_budget {
+            if !self.budget_exceeded.swap(true, Ordering::SeqCst) {
+                self.events.emit(AnthropophagySseEvent::BudgetCapReached {
+                    run_id: self.run_id.clone(),
+                    spent_usd: round_4(spent_now),
+                    max_budget_usd: 0.0,
+                });
+            }
+            return Err(AnthropophagyError::BudgetExceeded {
+                spent_usd: round_4(spent_now),
+                max_budget_usd: 0.0,
+            });
+        }
+        Ok(())
+    }
+
+    fn record_stage(&self, usage: StageUsageTotals) {
+        self.in_tokens.fetch_add(usage.input_tokens, Ordering::SeqCst);
+        self.cached_tokens
+            .fetch_add(usage.cached_input_tokens, Ordering::SeqCst);
+        self.out_tokens.fetch_add(usage.output_tokens, Ordering::SeqCst);
+        let add_micro = (usage.cost_usd.max(0.0) * 1_000_000.0).round() as u64;
+        let new_micro = self.spent_micro_usd.fetch_add(add_micro, Ordering::SeqCst) + add_micro;
+        let total_spent = new_micro as f64 / 1_000_000.0;
+        if ((self.strict_zero_budget && total_spent > 0.0)
+            || (self.max_budget_usd > 0.0 && total_spent >= self.max_budget_usd))
+            && !self.budget_exceeded.swap(true, Ordering::SeqCst)
+        {
+            self.events.emit(AnthropophagySseEvent::BudgetCapReached {
+                run_id: self.run_id.clone(),
+                spent_usd: round_4(total_spent),
+                max_budget_usd: self.max_budget_usd,
+            });
+        }
+    }
+}
+
 fn binding_or_default(matrix: &StageModelMatrixDto, slot: StageModelSlot) -> StageModelBindingDto {
     matrix.binding_for(slot).cloned().unwrap_or_else(|| {
         StageModelMatrixDto::default()
             .binding_for(slot)
             .cloned()
-            .expect("default matrix has all 7 slots")
+            .unwrap_or(StageModelBindingDto {
+                slot,
+                mode: StageExecutionMode::AutoPareto,
+                provider_id: None,
+                model_id: None,
+                fallback_models: Vec::new(),
+                temperature: 0.2,
+                max_tokens: 4_096,
+                timeout_secs: 180,
+            })
     })
 }
 
@@ -850,11 +990,20 @@ fn is_eligible_for_target(status: PipelineStatus, target: RunTargetStage) -> boo
     }
 }
 
-fn resumable_status_for_stage(last_completed: Option<AnthropophagyStage>) -> PipelineStatus {
+fn resumable_status_for_stage(
+    last_completed: Option<AnthropophagyStage>,
+    human_decision: HumanDecision,
+) -> PipelineStatus {
     match last_completed {
         None => PipelineStatus::IntakePending,
         Some(AnthropophagyStage::IntakeRadar) => PipelineStatus::QueuedForTriage,
-        Some(AnthropophagyStage::ScoutTriage) => PipelineStatus::ApprovedForHarvest,
+        Some(AnthropophagyStage::ScoutTriage) => {
+            if human_decision == HumanDecision::ApprovedForHarvest {
+                PipelineStatus::ApprovedForHarvest
+            } else {
+                PipelineStatus::TriagedAwaitingHitl
+            }
+        }
         Some(
             AnthropophagyStage::HarvesterStatic
             | AnthropophagyStage::Distillation
@@ -871,21 +1020,75 @@ fn estimate_repo_cost_for_target(
     target: RunTargetStage,
     preset: Option<StagePreset>,
 ) -> (u64, u64, f64, f64) {
+    if matches!(
+        status,
+        PipelineStatus::Rejected | PipelineStatus::ShortCircuited
+    ) {
+        return (0, 0, 0.0, 0.0);
+    }
+
     let needs_scout = matches!(
         status,
         PipelineStatus::IntakePending | PipelineStatus::QueuedForTriage
-    ) && !matches!(target, RunTargetStage::RadarOnly);
-    let needs_deep_cognitive = matches!(
-        target,
-        RunTargetStage::UpToSwarm | RunTargetStage::FullToVerdict | RunTargetStage::ReRunStageOnly
-    );
+    ) && !matches!(target, RunTargetStage::RadarOnly | RunTargetStage::ReRunStageOnly);
+
+    let (deep_in, deep_out, needs_deep_cognitive) = match target {
+        RunTargetStage::RadarOnly | RunTargetStage::UpToTriage | RunTargetStage::UpToHarvest => {
+            (0u64, 0u64, false)
+        }
+        RunTargetStage::UpToSwarm => {
+            if matches!(
+                status,
+                PipelineStatus::IntakePending
+                    | PipelineStatus::QueuedForTriage
+                    | PipelineStatus::ApprovedForHarvest
+                    | PipelineStatus::Harvested
+                    | PipelineStatus::StageError
+            ) {
+                (40_000, 7_500, true)
+            } else {
+                (0, 0, false)
+            }
+        }
+        RunTargetStage::FullToVerdict => {
+            if matches!(
+                status,
+                PipelineStatus::IntakePending
+                    | PipelineStatus::QueuedForTriage
+                    | PipelineStatus::ApprovedForHarvest
+                    | PipelineStatus::Harvested
+                    | PipelineStatus::StageError
+            ) {
+                (65_500, 13_500, true)
+            } else {
+                (0, 0, false)
+            }
+        }
+        RunTargetStage::ReRunStageOnly => match status {
+            PipelineStatus::IntakePending | PipelineStatus::ApprovedForHarvest => (0, 0, false),
+            PipelineStatus::QueuedForTriage | PipelineStatus::TriagedAwaitingHitl => {
+                (2_500, 500, false)
+            }
+            PipelineStatus::Harvested => (40_000, 7_500, true),
+            PipelineStatus::ReadyForHitlDecision
+            | PipelineStatus::ApprovedForDeepAnalysis
+            | PipelineStatus::InspirationReference
+            | PipelineStatus::Watchlist => (25_500, 6_000, true),
+            _ => (0, 0, false),
+        },
+    };
 
     let mut in_tok = 0u64;
     let mut out_tok = 0u64;
     let mut min_usd = 0.0f64;
     let mut max_usd = 0.0f64;
 
-    if needs_scout {
+    let rerun_scout = target == RunTargetStage::ReRunStageOnly
+        && matches!(
+            status,
+            PipelineStatus::QueuedForTriage | PipelineStatus::TriagedAwaitingHitl
+        );
+    if needs_scout || rerun_scout {
         in_tok = in_tok.saturating_add(2_500);
         out_tok = out_tok.saturating_add(500);
         match preset {
@@ -900,10 +1103,6 @@ fn estimate_repo_cost_for_target(
     }
 
     if needs_deep_cognitive {
-        let (deep_in, deep_out) = match target {
-            RunTargetStage::UpToSwarm => (40_000u64, 7_500u64),
-            _ => (65_500u64, 13_500u64),
-        };
         in_tok = in_tok.saturating_add(deep_in);
         out_tok = out_tok.saturating_add(deep_out);
         match preset {

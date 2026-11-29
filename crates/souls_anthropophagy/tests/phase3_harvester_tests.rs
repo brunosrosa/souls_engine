@@ -63,6 +63,22 @@ fn spdx_license_classifier_enforces_firewall() {
         classify_spdx_license("NOASSERTION"),
         LicensePolicyStatus::Unknown
     );
+    assert_eq!(
+        classify_spdx_license("UNLICENSED"),
+        LicensePolicyStatus::Restrictive
+    );
+    assert_eq!(
+        classify_spdx_license("Unlicense"),
+        LicensePolicyStatus::Permissive
+    );
+    assert_eq!(
+        classify_spdx_license("LIMITED"),
+        LicensePolicyStatus::Unknown
+    );
+    assert_eq!(
+        classify_spdx_license("PERMITTED"),
+        LicensePolicyStatus::Unknown
+    );
 }
 
 #[test]

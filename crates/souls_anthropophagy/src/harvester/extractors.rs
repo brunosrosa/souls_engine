@@ -153,16 +153,19 @@ fn infer_spdx_from_manifest(fname: &str, text: &str) -> Option<String> {
         }
     } else if fname.starts_with("license") || fname.starts_with("copying") {
         let head: String = text.chars().take(600).collect();
-        if head.contains("MIT License") || head.contains("Permission is hereby granted, free of charge") {
+        let head_upper = head.to_ascii_uppercase();
+        if head_upper.contains("MIT LICENSE")
+            || head_upper.contains("PERMISSION IS HEREBY GRANTED, FREE OF CHARGE")
+        {
             return Some("MIT".to_string());
         }
-        if head.contains("Apache License") && head.contains("Version 2.0") {
+        if head_upper.contains("APACHE LICENSE") && head_upper.contains("VERSION 2.0") {
             return Some("Apache-2.0".to_string());
         }
-        if head.contains("GNU AFFERO GENERAL PUBLIC LICENSE") {
+        if head_upper.contains("GNU AFFERO GENERAL PUBLIC LICENSE") {
             return Some("AGPL-3.0".to_string());
         }
-        if head.contains("GNU GENERAL PUBLIC LICENSE") {
+        if head_upper.contains("GNU GENERAL PUBLIC LICENSE") {
             return Some("GPL-3.0".to_string());
         }
     }
@@ -172,13 +175,18 @@ fn infer_spdx_from_manifest(fname: &str, text: &str) -> Option<String> {
 /// `blob_03_test_intent`: Static test discovery across test suites without executing runners (cap 150 KB).
 pub fn extract_blob_03_test_intent(repo: &ScannedRepo) -> String {
     const CAP: usize = 150 * 1024;
-    static TEST_RE: OnceLock<Regex> = OnceLock::new();
-    let re = TEST_RE.get_or_init(|| {
-        Regex::new(
-            r"(?m)^(?:\s*#\[(?:tokio::)?test\]|\s*(?:pub\s+)?(?:async\s+)?fn\s+test_\w+|\s*(?:async\s+)?def\s+test_\w+|\s*(?:describe|it|test)\s*\(|\s*func\s+Test\w+)",
-        )
-        .unwrap()
-    });
+    static TEST_RE: OnceLock<Option<Regex>> = OnceLock::new();
+    let Some(re) = TEST_RE
+        .get_or_init(|| {
+            Regex::new(
+                r"(?m)^(?:\s*#\[(?:tokio::)?test\]|\s*(?:pub\s+)?(?:async\s+)?fn\s+test_\w+|\s*(?:async\s+)?def\s+test_\w+|\s*(?:describe|it|test)\s*\(|\s*func\s+Test\w+)",
+            )
+            .ok()
+        })
+        .as_ref()
+    else {
+        return String::new();
+    };
 
     let mut out = String::new();
     for f in &repo.clean_files {

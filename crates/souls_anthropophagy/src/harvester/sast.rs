@@ -55,51 +55,64 @@ fn resolve_sidecar_binary(assets_root: &Path, name: &str) -> Option<PathBuf> {
     candidates.into_iter().find(|p| p.is_file())
 }
 
-/// Probes the 4 static SAST sidecars (`opengrep`, `biome`, `ruff`, `oxlint`) with `--version`.
+/// Probes the 4 static SAST sidecars (`opengrep`, `biome`, `ruff`, `oxlint`) with `--version` concurrently.
 pub async fn check_sidecars_health(assets_root: Option<&Path>) -> Vec<SidecarHealthDto> {
     let root = resolve_assets_root(assets_root);
-    let mut results = Vec::with_capacity(SIDECAR_NAMES.len());
+    let mut handles = Vec::with_capacity(SIDECAR_NAMES.len());
 
     for name in SIDECAR_NAMES {
-        let Some(bin_path) = resolve_sidecar_binary(&root, name) else {
-            results.push(SidecarHealthDto {
-                name: name.to_string(),
-                available: false,
-                resolved_path: None,
-                version_banner: None,
-            });
-            continue;
-        };
-
-        let args = vec!["--version".to_string()];
-        let probe = run_bounded_command(&bin_path, &args, None, Duration::from_secs(5), true).await;
-        match probe {
-            Ok(out) if !out.timed_out && out.status_code == Some(0) => {
-                let banner = out
-                    .stdout
-                    .lines()
-                    .next()
-                    .or_else(|| out.stderr.lines().next())
-                    .map(|s| s.trim().to_string())
-                    .filter(|s| !s.is_empty());
-                results.push(SidecarHealthDto {
+        let root_c = root.clone();
+        handles.push(tokio::spawn(async move {
+            let Some(bin_path) = resolve_sidecar_binary(&root_c, name) else {
+                return SidecarHealthDto {
                     name: name.to_string(),
-                    available: true,
-                    resolved_path: Some(bin_path.to_string_lossy().to_string()),
-                    version_banner: banner,
-                });
-            }
-            _ => {
-                results.push(SidecarHealthDto {
+                    available: false,
+                    resolved_path: None,
+                    version_banner: None,
+                };
+            };
+
+            let args = vec!["--version".to_string()];
+            let probe =
+                run_bounded_command(&bin_path, &args, None, Duration::from_secs(15), true).await;
+            match probe {
+                Ok(out) if !out.timed_out && out.status_code == Some(0) => {
+                    let banner = out
+                        .stdout
+                        .lines()
+                        .next()
+                        .or_else(|| out.stderr.lines().next())
+                        .map(|s| s.trim().to_string())
+                        .filter(|s| !s.is_empty());
+                    SidecarHealthDto {
+                        name: name.to_string(),
+                        available: true,
+                        resolved_path: Some(bin_path.to_string_lossy().to_string()),
+                        version_banner: banner,
+                    }
+                }
+                _ => SidecarHealthDto {
                     name: name.to_string(),
                     available: false,
                     resolved_path: Some(bin_path.to_string_lossy().to_string()),
                     version_banner: None,
-                });
+                },
             }
-        }
+        }));
     }
 
+    let mut results = Vec::with_capacity(SIDECAR_NAMES.len());
+    for (idx, h) in handles.into_iter().enumerate() {
+        match h.await {
+            Ok(dto) => results.push(dto),
+            Err(_) => results.push(SidecarHealthDto {
+                name: SIDECAR_NAMES[idx].to_string(),
+                available: false,
+                resolved_path: None,
+                version_banner: None,
+            }),
+        }
+    }
     results
 }
 
@@ -114,8 +127,18 @@ pub async fn run_static_sast(
     let mut security_lines = Vec::new();
     let mut health_lines = Vec::new();
 
-    // 1. Complementary deterministic pure-Rust static scan
-    scan_native_static_patterns(repo, &mut security_lines, &mut health_lines);
+    // 1. Complementary deterministic pure-Rust static scan offloaded to blocking pool
+    let repo_for_native = repo.clone();
+    let (native_sec, native_health) = tokio::task::spawn_blocking(move || {
+        let mut sec = Vec::new();
+        let mut health = Vec::new();
+        scan_native_static_patterns(&repo_for_native, &mut sec, &mut health);
+        (sec, health)
+    })
+    .await
+    .map_err(|e| AnthropophagyError::Subprocess(format!("Native SAST scan join error: {e}")))?;
+    security_lines.extend(native_sec);
+    health_lines.extend(native_health);
 
     // 2. Opengrep (Semgrep YAML rules) if bundled binary & configs exist
     if let Some(opengrep_bin) = resolve_sidecar_binary(&root, "opengrep") {
@@ -130,6 +153,11 @@ pub async fn run_static_sast(
             )
             .await?;
             security_lines.extend(findings);
+        } else if strict_fail_closed {
+            return Err(AnthropophagyError::Subprocess(format!(
+                "Missing required Semgrep rule file: {}",
+                sec_yml.display()
+            )));
         }
 
         let health_yml = root.join("semgrep").join("blob_08_health.yml");
@@ -143,6 +171,11 @@ pub async fn run_static_sast(
             )
             .await?;
             health_lines.extend(findings);
+        } else if strict_fail_closed {
+            return Err(AnthropophagyError::Subprocess(format!(
+                "Missing required Semgrep rule file: {}",
+                health_yml.display()
+            )));
         }
     } else if strict_fail_closed {
         return Err(AnthropophagyError::Subprocess(
@@ -158,10 +191,12 @@ pub async fn run_static_sast(
                 "json".to_string(),
                 repo.root.to_string_lossy().to_string(),
             ];
-            if let Ok(out) = run_bounded_command(&oxlint_bin, &args, None, timeout, true).await {
-                if !out.timed_out {
-                    parse_oxlint_json(&out.stdout, &mut health_lines);
+            match run_bounded_command(&oxlint_bin, &args, None, timeout, true).await {
+                Ok(out) if !out.timed_out => {
+                    parse_oxlint_json(&out.stdout, &repo.root, &mut health_lines);
                 }
+                Ok(_) => tracing::warn!("oxlint timed out during static harvest"),
+                Err(e) => tracing::warn!("oxlint invocation failed: {e}"),
             }
         }
         if let Some(biome_bin) = resolve_sidecar_binary(&root, "biome") {
@@ -170,10 +205,12 @@ pub async fn run_static_sast(
                 "--reporter=json".to_string(),
                 repo.root.to_string_lossy().to_string(),
             ];
-            if let Ok(out) = run_bounded_command(&biome_bin, &args, None, timeout, true).await {
-                if !out.timed_out {
-                    parse_biome_json(&out.stdout, &mut health_lines);
+            match run_bounded_command(&biome_bin, &args, None, timeout, true).await {
+                Ok(out) if !out.timed_out => {
+                    parse_biome_json(&out.stdout, &repo.root, &mut health_lines);
                 }
+                Ok(_) => tracing::warn!("biome timed out during static harvest"),
+                Err(e) => tracing::warn!("biome invocation failed: {e}"),
             }
         }
     }
@@ -186,10 +223,12 @@ pub async fn run_static_sast(
                 "json".to_string(),
                 repo.root.to_string_lossy().to_string(),
             ];
-            if let Ok(out) = run_bounded_command(&ruff_bin, &args, None, timeout, true).await {
-                if !out.timed_out {
-                    parse_ruff_json(&out.stdout, &mut health_lines);
+            match run_bounded_command(&ruff_bin, &args, None, timeout, true).await {
+                Ok(out) if !out.timed_out => {
+                    parse_ruff_json(&out.stdout, &repo.root, &mut health_lines);
                 }
+                Ok(_) => tracing::warn!("ruff timed out during static harvest"),
+                Err(e) => tracing::warn!("ruff invocation failed: {e}"),
             }
         }
     }
@@ -276,17 +315,23 @@ async fn run_opengrep_config(
         return Ok(Vec::new());
     }
 
-    let Ok(val) = serde_json::from_str::<Value>(trimmed) else {
-        return Ok(Vec::new());
+    let val = match serde_json::from_str::<Value>(trimmed) {
+        Ok(v) => v,
+        Err(e) => {
+            if strict_fail_closed {
+                return Err(AnthropophagyError::Subprocess(format!(
+                    "opengrep returned invalid JSON: {e}"
+                )));
+            }
+            tracing::warn!("opengrep returned invalid JSON: {e}");
+            return Ok(Vec::new());
+        }
     };
     let mut lines = Vec::new();
     if let Some(results) = val.get("results").and_then(|r| r.as_array()) {
         for item in results.iter().take(200) {
             let path = item.get("path").and_then(|v| v.as_str()).unwrap_or("unknown");
-            let rel = Path::new(path)
-                .strip_prefix(repo_root)
-                .map(|p| p.to_string_lossy().replace('\\', "/"))
-                .unwrap_or_else(|_| path.replace('\\', "/"));
+            let rel = normalize_rel_path(path, repo_root);
             let line = item
                 .get("start")
                 .and_then(|s| s.get("line"))
@@ -315,7 +360,25 @@ async fn run_opengrep_config(
     Ok(lines)
 }
 
-fn parse_oxlint_json(stdout: &str, out_lines: &mut Vec<String>) {
+fn normalize_rel_path(raw_path: &str, repo_root: &Path) -> String {
+    let clean_raw = raw_path.replace('\\', "/");
+    let root_norm = repo_root.to_string_lossy().replace('\\', "/");
+    let root_trimmed = root_norm.trim_end_matches('/');
+    if !root_trimmed.is_empty() {
+        let with_slash = format!("{root_trimmed}/");
+        if clean_raw.len() >= with_slash.len()
+            && clean_raw[..with_slash.len()].eq_ignore_ascii_case(&with_slash)
+        {
+            return clean_raw[with_slash.len()..].to_string();
+        }
+    }
+    Path::new(raw_path)
+        .strip_prefix(repo_root)
+        .map(|p| p.to_string_lossy().replace('\\', "/"))
+        .unwrap_or(clean_raw)
+}
+
+fn parse_oxlint_json(stdout: &str, repo_root: &Path, out_lines: &mut Vec<String>) {
     let Ok(val) = serde_json::from_str::<Value>(stdout.trim()) else {
         return;
     };
@@ -327,10 +390,20 @@ fn parse_oxlint_json(stdout: &str, out_lines: &mut Vec<String>) {
         return;
     };
     for item in arr.iter().take(120) {
-        let file = item
+        let raw_file = item
             .get("filename")
             .and_then(|v| v.as_str())
             .unwrap_or("unknown");
+        let file = normalize_rel_path(raw_file, repo_root);
+        let line = item
+            .get("labels")
+            .and_then(Value::as_array)
+            .and_then(|lbls| lbls.first())
+            .and_then(|lbl| lbl.get("span"))
+            .and_then(|sp| sp.get("line"))
+            .and_then(Value::as_u64)
+            .or_else(|| item.get("line").and_then(Value::as_u64))
+            .unwrap_or(1);
         let msg = item
             .get("message")
             .and_then(|v| v.as_str())
@@ -340,19 +413,20 @@ fn parse_oxlint_json(stdout: &str, out_lines: &mut Vec<String>) {
             .get("code")
             .and_then(|v| v.as_str())
             .unwrap_or("oxlint");
-        out_lines.push(format!("- [WARNING] [oxlint] {file}::L1 ({code}): {msg}"));
+        out_lines.push(format!("- [WARNING] [oxlint] {file}::L{line} ({code}): {msg}"));
     }
 }
 
-fn parse_ruff_json(stdout: &str, out_lines: &mut Vec<String>) {
+fn parse_ruff_json(stdout: &str, repo_root: &Path, out_lines: &mut Vec<String>) {
     let Ok(arr) = serde_json::from_str::<Vec<Value>>(stdout.trim()) else {
         return;
     };
     for item in arr.iter().take(120) {
-        let file = item
+        let raw_file = item
             .get("filename")
             .and_then(|v| v.as_str())
             .unwrap_or("unknown");
+        let file = normalize_rel_path(raw_file, repo_root);
         let line = item
             .get("location")
             .and_then(|l| l.get("row"))
@@ -368,7 +442,7 @@ fn parse_ruff_json(stdout: &str, out_lines: &mut Vec<String>) {
     }
 }
 
-fn parse_biome_json(stdout: &str, out_lines: &mut Vec<String>) {
+fn parse_biome_json(stdout: &str, repo_root: &Path, out_lines: &mut Vec<String>) {
     let Ok(val) = serde_json::from_str::<Value>(stdout.trim()) else {
         return;
     };
@@ -376,12 +450,25 @@ fn parse_biome_json(stdout: &str, out_lines: &mut Vec<String>) {
         return;
     };
     for item in arr.iter().take(120) {
-        let file = item
+        let raw_file = item
             .get("location")
             .and_then(|l| l.get("path"))
             .and_then(|p| p.get("file").or(Some(p)))
             .and_then(|v| v.as_str())
             .unwrap_or("unknown");
+        let file = normalize_rel_path(raw_file, repo_root);
+        let line = item
+            .get("location")
+            .and_then(|l| l.get("span"))
+            .and_then(|sp| sp.get("start"))
+            .and_then(|st| st.get("line"))
+            .and_then(Value::as_u64)
+            .or_else(|| {
+                item.get("location")
+                    .and_then(|l| l.get("line"))
+                    .and_then(Value::as_u64)
+            })
+            .unwrap_or(1);
         let code = item
             .get("category")
             .and_then(|v| v.as_str())
@@ -392,7 +479,7 @@ fn parse_biome_json(stdout: &str, out_lines: &mut Vec<String>) {
             .and_then(|v| v.as_str())
             .unwrap_or("")
             .replace('\n', " ");
-        out_lines.push(format!("- [WARNING] [biome] {file}::L1 ({code}): {msg}"));
+        out_lines.push(format!("- [WARNING] [biome] {file}::L{line} ({code}): {msg}"));
     }
 }
 
@@ -421,23 +508,27 @@ fn scan_native_static_patterns(
             if trimmed.starts_with("//") || trimmed.starts_with('#') {
                 continue;
             }
-            if trimmed.contains("unsafe {") || trimmed.contains("unsafe fn ") {
+            if security_lines.len() < 150
+                && (trimmed.contains("unsafe {") || trimmed.contains("unsafe fn "))
+            {
                 security_lines.push(format!(
                     "- [WARNING] [native_ast] {}::L{line_no} (unsafe-block): Unsafe block/fn requires SAFETY review",
                     f.rel_path
                 ));
             }
-            if trimmed.contains("eval(")
-                || trimmed.contains("exec(")
-                || trimmed.contains("child_process")
-                || trimmed.contains("subprocess.Popen(")
+            if security_lines.len() < 150
+                && (trimmed.contains("eval(")
+                    || trimmed.contains("exec(")
+                    || trimmed.contains("child_process")
+                    || trimmed.contains("subprocess.Popen("))
             {
                 security_lines.push(format!(
                     "- [ERROR] [native_ast] {}::L{line_no} (dynamic-exec): Dynamic command/code execution sink",
                     f.rel_path
                 ));
             }
-            if f.extension == "rs"
+            if health_lines.len() < 150
+                && f.extension == "rs"
                 && !f.rel_path.contains("test")
                 && (trimmed.contains(".unwrap()") || trimmed.contains("panic!("))
             {

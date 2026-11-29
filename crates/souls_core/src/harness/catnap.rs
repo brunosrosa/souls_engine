@@ -14,7 +14,9 @@ use std::sync::{Arc, RwLock};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use sha2::{Digest, Sha256};
-use souls_protocol::{CatnapConfigDto, CatnapStateDto, HarnessComponentSlot};
+use souls_protocol::{
+    CatnapConfigDto, CatnapStateDto, HarnessComponentSlot, CATNAP_SLICE_ANTHROPOPHAGY_DRIFT,
+};
 
 fn current_epoch_ms() -> u64 {
     SystemTime::now()
@@ -77,6 +79,7 @@ const ROUND_ROBIN_SLICES: &[&str] = &[
     "langevin_micro_batch",
     "diary_distillation",
     "ralph_crystallize",
+    CATNAP_SLICE_ANTHROPOPHAGY_DRIFT,
 ];
 
 /// Returns `true` for purely CPU/SQLite/RAM slices that allocate `0 MB` GPU VRAM.
@@ -88,6 +91,7 @@ pub fn is_lightweight_zero_vram_slice(slice_kind: &str) -> bool {
             | "obsidian_wiki_sync"
             | "langevin_micro_batch"
             | "diary_distillation"
+            | CATNAP_SLICE_ANTHROPOPHAGY_DRIFT
     )
 }
 
@@ -96,6 +100,7 @@ pub fn is_lightweight_zero_vram_slice(slice_kind: &str) -> bool {
 pub struct CatnapMonitor {
     last_activity_epoch_ms: Arc<AtomicU64>,
     preempt_flag: Arc<AtomicBool>,
+    preempt_notify: Arc<tokio::sync::Notify>,
     last_preemption_latency_bits: AtomicU64,
     active_utc_day: AtomicU64,
     slice_running: AtomicBool,
@@ -122,6 +127,7 @@ impl CatnapMonitor {
         Self {
             last_activity_epoch_ms: Arc::new(AtomicU64::new(current_epoch_ms())),
             preempt_flag: Arc::new(AtomicBool::new(false)),
+            preempt_notify: Arc::new(tokio::sync::Notify::new()),
             last_preemption_latency_bits: AtomicU64::new(0.0_f64.to_bits()),
             active_utc_day: AtomicU64::new(current_epoch_secs() / 86_400),
             slice_running: AtomicBool::new(false),
@@ -177,6 +183,12 @@ impl CatnapMonitor {
         Arc::clone(&self.preempt_flag)
     }
 
+    /// Returns a shared async notifier awakened immediately (`< 1 ms`) by `notify_activity()`.
+    #[must_use]
+    pub fn preempt_notify(&self) -> Arc<tokio::sync::Notify> {
+        Arc::clone(&self.preempt_notify)
+    }
+
     /// Clears active slice execution flag when a slice exits without completing (skipped/preempted/error).
     pub fn finish_slice_idle(&self) {
         self.slice_running.store(false, Ordering::SeqCst);
@@ -189,6 +201,7 @@ impl CatnapMonitor {
         let now_ms = current_epoch_ms();
         self.last_activity_epoch_ms.store(now_ms, Ordering::Release);
         self.preempt_flag.store(true, Ordering::SeqCst);
+        self.preempt_notify.notify_waiters();
     }
 
     /// Marks the start of a micro-slice, clearing the preemption flag before entering work.
@@ -308,7 +321,7 @@ impl CatnapMonitor {
             .unwrap_or_default()
     }
 
-    /// Cycles deterministically through the 5 canonical Catnap slice kinds (round-robin).
+    /// Cycles deterministically through the 7 canonical Catnap slice kinds (round-robin).
     pub fn next_round_robin_slice_kind(&self) -> &'static str {
         let idx = self.next_rr_index.fetch_add(1, Ordering::Relaxed) as usize;
         ROUND_ROBIN_SLICES[idx % ROUND_ROBIN_SLICES.len()]
@@ -349,7 +362,7 @@ impl CatnapMonitor {
 
         let is_light = slice_kind.map(is_lightweight_zero_vram_slice).unwrap_or(false);
         let effective_max_gpu = if is_light {
-            cfg.max_gpu_temp_c.max(CATNAP_LIGHT_SLICE_MAX_TEMP_C).min(71.0)
+            cfg.max_gpu_temp_c.clamp(CATNAP_LIGHT_SLICE_MAX_TEMP_C, 71.0)
         } else {
             cfg.max_gpu_temp_c
         };

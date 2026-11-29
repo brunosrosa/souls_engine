@@ -8,10 +8,11 @@ use serde::de::DeserializeOwned;
 use serde_json::{json, Map, Value};
 use souls_protocol::{
     compute_derived_scores, AnthropophagyLlmRequest, AnthropophagySolutionDto, AnthropophagyStage,
-    Block3JustificationDto, BurdenLevel, DegradationBehavior, DisciplineDependency, FitLevel4,
-    PipelineStatus, PromptOverridesDto, RiskLevel4, Scale5, ScoringWeightsDto,
-    StageExecutionMode, StageModelBindingDto, StageModelMatrixDto, StageModelSlot,
-    TemporalStability,
+    Block3JustificationDto, BurdenLevel, CannibalizationAction, CategoryMacro,
+    DegradationBehavior, DisciplineDependency, FitLevel4, LicensePolicyStatus, PipelineStatus,
+    PromptOverridesDto, RiskLevel4, Scale5, ScoringWeightsDto, StageExecutionMode,
+    StageModelBindingDto, StageModelMatrixDto, StageModelSlot, TemporalStability,
+    TerminalClassification,
 };
 
 use crate::error::AnthropophagyError;
@@ -140,7 +141,11 @@ async fn run_synthesizer_inner(
 ) -> Result<(AnthropophagySolutionDto, StageUsageTotals), AnthropophagyError> {
     let dossier = store.get_dossier(project_name, weights).await?;
     let mut sol = dossier.solution;
-    let debate = dossier.debate.unwrap_or_default();
+    let Some(debate) = dossier.debate.as_ref() else {
+        return Err(AnthropophagyError::Validation(format!(
+            "Missing Stage 4b Swarm debate for '{project_name}'. Run Swarm before Synthesis."
+        )));
+    };
     let canon_blob = dossier
         .blobs
         .iter()
@@ -276,6 +281,18 @@ async fn run_synthesizer_inner(
 
         sol.sgr_checkpoint_block = 4;
         store.upsert_solution(&sol).await?;
+    } else if sol.sgr_checkpoint_block == 4 {
+        if let Some(b3_just) = dossier
+            .justifications
+            .iter()
+            .find(|j| j.block_name == "block_3")
+        {
+            if let Ok(Value::Object(just_map)) =
+                serde_json::from_str::<Value>(&b3_just.justifications_json)
+            {
+                block3_still_homogenized = is_block3_homogenized(&sol, &just_map);
+            }
+        }
     }
 
     // --- Block 4 (11 Base Scores + Block 3x4 Cross-Check) ---
@@ -309,6 +326,7 @@ async fn run_synthesizer_inner(
                 let mut fb_binding = block3_binding.clone();
                 if fb_model.contains('/') {
                     fb_binding.mode = StageExecutionMode::ExplicitCloud;
+                    fb_binding.provider_id = None;
                 }
                 fb_binding.model_id = Some(fb_model.clone());
                 let cross_ctx = json!({
@@ -343,7 +361,43 @@ async fn run_synthesizer_inner(
         }
     }
 
-    // --- Block 5 (Deterministic Scoring, Validity & Embargo) ---
+    // --- Block 5 (Deterministic Scoring, SPDX Firewall, Validity & Embargo) ---
+    if sol.license_policy_status == LicensePolicyStatus::CopyleftViral {
+        if matches!(
+            sol.terminal_classification,
+            TerminalClassification::StackCorePlanA1
+                | TerminalClassification::StackCorePlanA2
+                | TerminalClassification::StackCorePlanB
+                | TerminalClassification::IntegrateAsComponent
+                | TerminalClassification::AbsorbPartially
+        ) {
+            sol.terminal_classification = TerminalClassification::AbsorbConcept;
+        }
+        if matches!(
+            sol.cannibalization_action,
+            CannibalizationAction::RustCrateModule
+                | CannibalizationAction::McpTool
+                | CannibalizationAction::ProceduralSkill
+                | CannibalizationAction::DashboardSpaSurface
+                | CannibalizationAction::MemoryDdlGraphSchema
+                | CannibalizationAction::EvolutiveHarnessFiber
+                | CannibalizationAction::LifeAutomationWorkflow
+                | CannibalizationAction::DataModelSchema
+                | CannibalizationAction::SandboxMechanism
+        ) {
+            sol.cannibalization_action = CannibalizationAction::Concept;
+        }
+        let lower_rl = sol.red_line_constraint.to_ascii_lowercase();
+        if !lower_rl.contains("copyleft") && !lower_rl.contains("licen") {
+            let suffix = "PROIBIDO copiar código por licença copyleft viral (estudo clean-room apenas).";
+            if sol.red_line_constraint.trim().is_empty() {
+                sol.red_line_constraint = format!("NUNCA FAZER {suffix}");
+            } else {
+                sol.red_line_constraint = format!("{} | {suffix}", sol.red_line_constraint.trim());
+            }
+        }
+    }
+
     let now = Utc::now().timestamp();
     let derived = compute_derived_scores(&sol.base_scores(), weights);
     sol.apply_derived_scores(&derived);
@@ -379,6 +433,7 @@ async fn run_block3_with_anti_homog(
         let mut alt = binding.clone();
         if fb.contains('/') {
             alt.mode = StageExecutionMode::ExplicitCloud;
+            alt.provider_id = None;
         }
         alt.model_id = Some(fb.clone());
         candidate_bindings.push(alt);
@@ -512,10 +567,17 @@ fn validate_block_2b(obj: &Map<String, Value>) -> Result<(), String> {
 }
 
 fn validate_block_3(obj: &Map<String, Value>) -> Result<(), String> {
-    for req in ["terminal_classification", "cannibalization_action", "category_macro"] {
-        if get_str(obj, req).is_empty() {
-            return Err(format!("Missing Block 3 enum '{req}'"));
-        }
+    let term: TerminalClassification = parse_enum_lossy(obj, "terminal_classification");
+    if matches!(term, TerminalClassification::Unknown) {
+        return Err("Missing or invalid Block 3 enum 'terminal_classification'".to_string());
+    }
+    let act: CannibalizationAction = parse_enum_lossy(obj, "cannibalization_action");
+    if matches!(act, CannibalizationAction::Unknown) {
+        return Err("Missing or invalid Block 3 enum 'cannibalization_action'".to_string());
+    }
+    let macro_cat: CategoryMacro = parse_enum_lossy(obj, "category_macro");
+    if matches!(macro_cat, CategoryMacro::Unknown) {
+        return Err("Missing or invalid Block 3 enum 'category_macro'".to_string());
     }
     Ok(())
 }
@@ -524,10 +586,23 @@ fn validate_block_4(obj: &Map<String, Value>) -> Result<(), String> {
     for req in [
         "score_human_flow_value",
         "score_novelty_delta",
+        "score_philosophical_fit",
+        "score_bare_metal_fit",
+        "score_architectural_extractability",
+        "score_operability",
+        "score_runtime_sovereignty",
         "score_model_logic_value",
+        "score_ethics_safety",
+        "score_creep_risk",
+        "score_intrinsic_risk",
     ] {
-        if !obj.contains_key(req) {
+        let Some(raw) = obj.get(req) else {
             return Err(format!("Missing Block 4 integer score '{req}'"));
+        };
+        if parse_score_value_0_10(raw).is_none() {
+            return Err(format!(
+                "Block 4 score '{req}' must be numeric in 0..=10"
+            ));
         }
     }
     Ok(())
@@ -687,12 +762,30 @@ fn get_str_vec(obj: &Map<String, Value>, key: &str) -> Vec<String> {
         .unwrap_or_default()
 }
 
+fn parse_score_value_0_10(v: &Value) -> Option<u8> {
+    if let Some(u) = v.as_u64() {
+        return Some(u.min(10) as u8);
+    }
+    if let Some(i) = v.as_i64() {
+        return Some(i.clamp(0, 10) as u8);
+    }
+    if let Some(f) = v.as_f64().filter(|f| f.is_finite()) {
+        return Some(f.round().clamp(0.0, 10.0) as u8);
+    }
+    if let Some(s) = v.as_str() {
+        if let Ok(f) = s.trim().parse::<f64>() {
+            if f.is_finite() {
+                return Some(f.round().clamp(0.0, 10.0) as u8);
+            }
+        }
+    }
+    None
+}
+
 fn get_score_u8(obj: &Map<String, Value>, key: &str) -> u8 {
-    let val = obj.get(key).and_then(|v| {
-        v.as_u64()
-            .or_else(|| v.as_f64().map(|f| f.round().max(0.0) as u64))
-    });
-    val.unwrap_or(0).min(10) as u8
+    obj.get(key)
+        .and_then(parse_score_value_0_10)
+        .unwrap_or(0)
 }
 
 fn parse_enum_lossy<T: DeserializeOwned + Default>(obj: &Map<String, Value>, key: &str) -> T {
@@ -715,17 +808,20 @@ fn parse_enum_lossy<T: DeserializeOwned + Default>(obj: &Map<String, Value>, key
     T::default()
 }
 
-fn parse_enum_vec<T: DeserializeOwned>(obj: &Map<String, Value>, key: &str) -> Vec<T> {
+fn parse_enum_vec<T: DeserializeOwned + PartialEq>(obj: &Map<String, Value>, key: &str) -> Vec<T> {
     let Some(arr) = obj.get(key).and_then(Value::as_array) else {
         return Vec::new();
     };
     let mut out = Vec::new();
     for item in arr {
-        if let Ok(parsed) = serde_json::from_value::<T>(item.clone()) {
-            out.push(parsed);
-        } else if let Some(s) = item.as_str() {
-            let lower = s.trim().to_ascii_lowercase().replace([' ', '-'], "_");
-            if let Ok(parsed) = serde_json::from_value::<T>(Value::String(lower)) {
+        let parsed_opt = serde_json::from_value::<T>(item.clone()).ok().or_else(|| {
+            item.as_str().and_then(|s| {
+                let lower = s.trim().to_ascii_lowercase().replace([' ', '-'], "_");
+                serde_json::from_value::<T>(Value::String(lower)).ok()
+            })
+        });
+        if let Some(parsed) = parsed_opt {
+            if !out.contains(&parsed) {
                 out.push(parsed);
             }
         }

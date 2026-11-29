@@ -4,8 +4,7 @@ use chrono::Utc;
 use serde_json::json;
 use souls_protocol::{
     AnthropophagyLlmRequest, AnthropophagyLlmResponse, AnthropophagyStage, PipelineStatus,
-    PromptOverridesDto, ScoringWeightsDto, StageModelBindingDto, StageModelMatrixDto,
-    StageModelSlot, SwarmDebateDto,
+    PromptOverridesDto, StageModelBindingDto, StageModelMatrixDto, StageModelSlot, SwarmDebateDto,
 };
 
 use crate::error::AnthropophagyError;
@@ -34,6 +33,30 @@ pub async fn run_swarm_for_repo(
         )
         .await?;
 
+    match run_swarm_inner(store, llm, matrix, overrides, project_name).await {
+        Ok(res) => Ok(res),
+        Err(err) => {
+            let _ = store
+                .update_repo_status(
+                    project_name,
+                    PipelineStatus::StageError,
+                    None,
+                    Some(&err.to_string()),
+                    true,
+                )
+                .await;
+            Err(err)
+        }
+    }
+}
+
+async fn run_swarm_inner(
+    store: &AnthropophagyStore,
+    llm: &dyn AnthropophagyLlmPort,
+    matrix: &StageModelMatrixDto,
+    overrides: &PromptOverridesDto,
+    project_name: &str,
+) -> Result<(SwarmDebateDto, StageUsageTotals), AnthropophagyError> {
     let blobs = store.list_blobs(project_name).await?;
     let canon_blob = blobs
         .into_iter()
@@ -41,23 +64,19 @@ pub async fn run_swarm_for_repo(
         .map(|b| b.payload_text)
         .filter(|s| !s.trim().is_empty());
 
-    let pkg_a = store
-        .get_package(project_name, "A")
-        .await?
-        .unwrap_or_else(|| "[Package A missing]".to_string());
-    let pkg_b = store
-        .get_package(project_name, "B")
-        .await?
-        .unwrap_or_else(|| "[Package B missing]".to_string());
-    let pkg_c = store
-        .get_package(project_name, "C")
-        .await?
-        .unwrap_or_else(|| "[Package C missing]".to_string());
+    let opt_pkg_a = store.get_package(project_name, "A").await?;
+    let opt_pkg_b = store.get_package(project_name, "B").await?;
+    let opt_pkg_c = store.get_package(project_name, "C").await?;
+    if opt_pkg_a.is_none() && opt_pkg_b.is_none() && opt_pkg_c.is_none() {
+        return Err(AnthropophagyError::NotFound(format!(
+            "No distilled packages (A/B/C) found for '{project_name}'. Run Distillation first."
+        )));
+    }
+    let pkg_a = opt_pkg_a.unwrap_or_else(|| "[Package A missing]".to_string());
+    let pkg_b = opt_pkg_b.unwrap_or_else(|| "[Package B missing]".to_string());
+    let pkg_c = opt_pkg_c.unwrap_or_else(|| "[Package C missing]".to_string());
 
-    let dossier = store
-        .get_dossier(project_name, &ScoringWeightsDto::default())
-        .await?;
-    let intake_note = dossier.solution.intake_context_note.clone();
+    let (_repo_kind, intake_note) = store.get_repo_distill_context(project_name).await?;
 
     let binding_a = matrix
         .binding_for(StageModelSlot::LensProductUx)
@@ -118,19 +137,9 @@ pub async fn run_swarm_for_repo(
     let (lens_c_json, model_c) = unpack_lens_result(res_c, &mut usage, &mut ok_count);
 
     if ok_count == 0 {
-        let err = AnthropophagyError::Llm(format!(
+        return Err(AnthropophagyError::Llm(format!(
             "All 3 Swarm lenses failed for '{project_name}': A={lens_a_json}; B={lens_b_json}; C={lens_c_json}"
-        ));
-        let _ = store
-            .update_repo_status(
-                project_name,
-                PipelineStatus::StageError,
-                None,
-                Some(&err.to_string()),
-                false,
-            )
-            .await;
-        return Err(err);
+        )));
     }
 
     let phase_status = if ok_count == 3 { "ok" } else { "partial" };
@@ -173,9 +182,16 @@ fn unpack_lens_result(
     match res {
         Ok(resp) => {
             usage.add_response(&resp);
-            let normalized = match extract_json_object(&resp.content) {
+            let trimmed = resp.content.trim();
+            if trimmed.is_empty() {
+                return (
+                    json!({ "error": "Empty LLM lens response" }).to_string(),
+                    "failed".to_string(),
+                );
+            }
+            let normalized = match extract_json_object(trimmed) {
                 Ok(val) => val.to_string(),
-                Err(_) => json!({ "lens_summary": resp.content.trim() }).to_string(),
+                Err(_) => json!({ "lens_summary": trimmed }).to_string(),
             };
             *ok_count += 1;
             (normalized, resp.model_used)

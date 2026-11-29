@@ -101,55 +101,65 @@ struct CompiledPatterns {
     slop_patterns: Vec<Regex>,
     rebrand_forbidden: Vec<(&'static str, Regex)>,
     source_markers: Vec<(&'static str, Regex)>,
-    refs_pattern: Regex,
-    report_line_pattern: Regex,
+    refs_pattern: Option<Regex>,
+    report_line_pattern: Option<Regex>,
+}
+
+fn compile_named_regexes(entries: &[(&'static str, &str)]) -> Vec<(&'static str, Regex)> {
+    entries
+        .iter()
+        .filter_map(|(name, pat)| Regex::new(pat).ok().map(|re| (*name, re)))
+        .collect()
+}
+
+fn compile_regexes(pats: &[&str]) -> Vec<Regex> {
+    pats.iter().filter_map(|pat| Regex::new(pat).ok()).collect()
 }
 
 fn patterns() -> &'static CompiledPatterns {
     static PATTERNS: OnceLock<CompiledPatterns> = OnceLock::new();
     PATTERNS.get_or_init(|| {
-        let compile = |pat: &str| Regex::new(pat).expect("static regex must compile");
         CompiledPatterns {
-            fail_patterns: vec![
-                ("Warning: Timeout", compile(r"(?i)Warning:\s*Timeout")),
-                ("Erro: 0 matches", compile(r"(?i)Erro:\s*0 matches")),
-                ("ERROR: Timeout", compile(r"(?i)ERROR:\s*Timeout")),
-                ("Failed: timeout", compile(r"(?i)Failed:\s*timeout")),
-            ],
-            slop_patterns: vec![
-                compile(r"\bTODO\b"),
-                compile(r"\bFIXME\b"),
-                compile(r"\bPLACEHOLDER\b"),
-                compile(r"\bXXX\b"),
-                compile(r"<empty>"),
-                compile(r"\bHACK\b"),
-                compile(r"\bWIP\b"),
-            ],
-            rebrand_forbidden: vec![
-                ("genesis_mc", compile(r"\bgenesis_mc\b")),
-                ("genesis-mc", compile(r"\bgenesis-mc\b")),
-                ("Genesis MC", compile(r"Genesis\s+MC\b")),
-                ("GenesisMC", compile(r"GenesisMC\b")),
-            ],
-            source_markers: vec![
-                ("opengrep", compile(r"(?i)\bopengrep\b")),
-                ("govulncheck", compile(r"(?i)\bgovulncheck\b")),
-                ("clippy", compile(r"(?i)\bclippy\b")),
-                ("biome", compile(r"(?i)\bbiome\b")),
-                ("oxc", compile(r"(?i)\boxc\b")),
-                ("oxlint", compile(r"(?i)\boxlint\b")),
-                ("rustc", compile(r"(?i)\brustc\b")),
-                ("eslint", compile(r"(?i)\beslint\b")),
-                ("tsc", compile(r"(?i)\btsc\b")),
-                ("mypy", compile(r"(?i)\bmypy\b")),
-                ("ruff", compile(r"(?i)\bruff\b")),
-                ("gopls", compile(r"(?i)\bgopls\b")),
-                ("golangci", compile(r"(?i)\bgolangci\b")),
-                ("reqwest", compile(r"(?i)\breqwest\b")),
-                ("github", compile(r"(?i)\bgithub\b")),
-            ],
-            refs_pattern: compile(r"(?:\w[\w./_-]+\.\w+)\s*::\s*L?\d+|\b\w+\.\w+:\d+"),
-            report_line_pattern: compile(r"(?im)^\s*-\s*\[(?:info|warning|error)"),
+            fail_patterns: compile_named_regexes(&[
+                ("Warning: Timeout", r"(?i)Warning:\s*Timeout"),
+                ("Erro: 0 matches", r"(?i)Erro:\s*0 matches"),
+                ("ERROR: Timeout", r"(?i)ERROR:\s*Timeout"),
+                ("Failed: timeout", r"(?i)Failed:\s*timeout"),
+            ]),
+            slop_patterns: compile_regexes(&[
+                r"\bTODO\b",
+                r"\bFIXME\b",
+                r"\bPLACEHOLDER\b",
+                r"\bXXX\b",
+                r"<empty>",
+                r"\bHACK\b",
+                r"\bWIP\b",
+            ]),
+            rebrand_forbidden: compile_named_regexes(&[
+                ("genesis_mc", r"\bgenesis_mc\b"),
+                ("genesis-mc", r"\bgenesis-mc\b"),
+                ("Genesis MC", r"Genesis\s+MC\b"),
+                ("GenesisMC", r"GenesisMC\b"),
+            ]),
+            source_markers: compile_named_regexes(&[
+                ("opengrep", r"(?i)\bopengrep\b"),
+                ("govulncheck", r"(?i)\bgovulncheck\b"),
+                ("clippy", r"(?i)\bclippy\b"),
+                ("biome", r"(?i)\bbiome\b"),
+                ("oxc", r"(?i)\boxc\b"),
+                ("oxlint", r"(?i)\boxlint\b"),
+                ("rustc", r"(?i)\brustc\b"),
+                ("eslint", r"(?i)\beslint\b"),
+                ("tsc", r"(?i)\btsc\b"),
+                ("mypy", r"(?i)\bmypy\b"),
+                ("ruff", r"(?i)\bruff\b"),
+                ("gopls", r"(?i)\bgopls\b"),
+                ("golangci", r"(?i)\bgolangci\b"),
+                ("reqwest", r"(?i)\breqwest\b"),
+                ("github", r"(?i)\bgithub\b"),
+            ]),
+            refs_pattern: Regex::new(r"(?:\w[\w./_-]+\.\w+)\s*::\s*L?\d+|\b\w+\.\w+:\d+").ok(),
+            report_line_pattern: Regex::new(r"(?im)^\s*-\s*\[(?:info|warning|error)").ok(),
         }
     })
 }
@@ -158,104 +168,90 @@ fn structure_regexes_for(blob: &str) -> &'static [Regex] {
     match blob {
         "blob_01_promessa_readme" => {
             static RE: OnceLock<Vec<Regex>> = OnceLock::new();
-            RE.get_or_init(|| {
-                vec![
-                    Regex::new(r"(?m)^#\s+\S").unwrap(),
-                    Regex::new(r"```").unwrap(),
-                    Regex::new(r"\n##\s+").unwrap(),
-                ]
-            })
+            RE.get_or_init(|| compile_regexes(&[r"(?m)^#\s+\S", r"```", r"\n##\s+"]))
         }
         "blob_02_dependency_manifest" => {
             static RE: OnceLock<Vec<Regex>> = OnceLock::new();
             RE.get_or_init(|| {
-                vec![
-                    Regex::new(r#"(?:\[(?:dependencies|dev-dependencies|package)\]|"(?:dependencies|devDependencies|name)"|(?m)^\s*module\s+\S)"#).unwrap(),
-                    Regex::new(r#"(?:=\s*["\d]|:\s*"[^"]+"|(?:==|>=|~=)\s*\d)"#).unwrap(),
-                    Regex::new(r"(?m)(?:^\s*\[|^\s*\{|^\s*require\s*\(|^\s*module\s+)").unwrap(),
-                    Regex::new(r#"(?:version\s*=|"version"\s*:|(?m)^\s*go\s+\d)"#).unwrap(),
-                ]
+                compile_regexes(&[
+                    r#"(?:\[(?:dependencies|dev-dependencies|package)\]|"(?:dependencies|devDependencies|name)"|(?m)^\s*module\s+\S)"#,
+                    r#"(?:=\s*["\d]|:\s*"[^"]+"|(?:==|>=|~=)\s*\d)"#,
+                    r"(?m)(?:^\s*\[|^\s*\{|^\s*require\s*\(|^\s*module\s+)",
+                    r#"(?:version\s*=|"version"\s*:|(?m)^\s*go\s+\d)"#,
+                ])
             })
         }
         "blob_03_test_intent" => {
             static RE: OnceLock<Vec<Regex>> = OnceLock::new();
             RE.get_or_init(|| {
-                vec![
-                    Regex::new(r"#\[(?:test|case)\]").unwrap(),
-                    Regex::new(r"fn\s+\w+").unwrap(),
-                    Regex::new(r"async\s+fn").unwrap(),
-                    Regex::new(r"describe\(|it\(").unwrap(),
-                ]
+                compile_regexes(&[
+                    r"#\[(?:test|case)\]",
+                    r"fn\s+\w+",
+                    r"async\s+fn",
+                    r"describe\(|it\(",
+                ])
             })
         }
         "blob_04_repo_outline" => {
             static RE: OnceLock<Vec<Regex>> = OnceLock::new();
             RE.get_or_init(|| {
-                vec![
-                    Regex::new(r"(?m)^\s*(?:pub\s+)?(?:fn|struct|enum|trait|impl|class|def|interface)\s+\w+").unwrap(),
-                    Regex::new(r"(?m)^\s*pub\s+(?:use|mod|fn|struct|enum)").unwrap(),
-                ]
+                compile_regexes(&[
+                    r"(?m)^\s*(?:pub\s+)?(?:fn|struct|enum|trait|impl|class|def|interface)\s+\w+",
+                    r"(?m)^\s*pub\s+(?:use|mod|fn|struct|enum)",
+                ])
             })
         }
         "blob_05_architecture_map" => {
             static RE: OnceLock<Vec<Regex>> = OnceLock::new();
-            RE.get_or_init(|| vec![Regex::new(r"->|=>|import|require|from|use\s+").unwrap()])
+            RE.get_or_init(|| compile_regexes(&[r"->|=>|import|require|from|use\s+"]))
         }
         "blob_06_unsafe_hotspots" => {
             static RE: OnceLock<Vec<Regex>> = OnceLock::new();
             RE.get_or_init(|| {
-                vec![
-                    Regex::new(r"\[DOMAIN:\s*[^\]]+\]").unwrap(),
-                    Regex::new(r"::\s*L?\d+").unwrap(),
-                    Regex::new(r"(?i)(?:unsafe|eval|exec|hardcoded|key|injection)").unwrap(),
-                ]
+                compile_regexes(&[
+                    r"\[DOMAIN:\s*[^\]]+\]",
+                    r"::\s*L?\d+",
+                    r"(?i)(?:unsafe|eval|exec|hardcoded|key|injection)",
+                ])
             })
         }
         "blob_07_ops_blueprint" => {
             static RE: OnceLock<Vec<Regex>> = OnceLock::new();
             RE.get_or_init(|| {
-                vec![
-                    Regex::new(r"(?i)(?:FROM|RUN|COPY|WORKDIR|ENTRYPOINT|CMD|name:|on:|jobs:|steps:)").unwrap(),
-                    Regex::new(r"Dockerfile|Makefile|workflow").unwrap(),
-                ]
+                compile_regexes(&[
+                    r"(?i)(?:FROM|RUN|COPY|WORKDIR|ENTRYPOINT|CMD|name:|on:|jobs:|steps:)",
+                    r"Dockerfile|Makefile|workflow",
+                ])
             })
         }
         "blob_08_health_report" => {
             static RE: OnceLock<Vec<Regex>> = OnceLock::new();
             RE.get_or_init(|| {
-                vec![
-                    Regex::new(r"\[DOMAIN:\s*[^\]]+\]").unwrap(),
-                    Regex::new(r"::\s*L?\d+").unwrap(),
-                    Regex::new(r"(?i)(?:WARNING|ERROR|INFO|complexity|cyclomatic|dead)").unwrap(),
-                ]
+                compile_regexes(&[
+                    r"\[DOMAIN:\s*[^\]]+\]",
+                    r"::\s*L?\d+",
+                    r"(?i)(?:WARNING|ERROR|INFO|complexity|cyclomatic|dead)",
+                ])
             })
         }
         "blob_09_community_meta" => {
             static RE: OnceLock<Vec<Regex>> = OnceLock::new();
             RE.get_or_init(|| {
-                vec![Regex::new(
+                compile_regexes(&[
                     r#""(?:stargazers_count|forks_count|open_issues_count|pushed_at|updated_at|html_url|stars|forks|watchers)"\s*:\s*"#,
-                )
-                .unwrap()]
+                ])
             })
         }
         "blob_10_souls_canon_context" => {
             static RE: OnceLock<Vec<Regex>> = OnceLock::new();
-            RE.get_or_init(|| {
-                vec![
-                    Regex::new(r"(?m)^#\s+\S").unwrap(),
-                    Regex::new(r"(?m)^##\s+").unwrap(),
-                    Regex::new(r"SOULS|Souls").unwrap(),
-                ]
-            })
+            RE.get_or_init(|| compile_regexes(&[r"(?m)^#\s+\S", r"(?m)^##\s+", r"SOULS|Souls"]))
         }
         "blob_11_ux_contracts" => {
             static RE: OnceLock<Vec<Regex>> = OnceLock::new();
             RE.get_or_init(|| {
-                vec![Regex::new(
+                compile_regexes(&[
                     r"(?i)(?:Props|Events|Dispatch|emits|defineProps|defineEmits|interface\s+\w+Props|component\s+|export\s+(?:function|const)|use\w+|\$props|backend_only_blob)",
-                )
-                .unwrap()]
+                ])
             })
         }
         _ => &[],
@@ -378,7 +374,10 @@ fn score_source_diversity(sample: &str) -> (f64, String) {
 }
 
 fn score_refs_file_line(sample: &str) -> (f64, String) {
-    let n = patterns().refs_pattern.find_iter(sample).count();
+    let n = patterns()
+        .refs_pattern
+        .as_ref()
+        .map_or(0, |r| r.find_iter(sample).count());
     if n == 0 {
         (30.0, "no_refs".to_string())
     } else if n < 5 {
@@ -427,7 +426,10 @@ fn score_retrocompat_schema(sample: &str, full_payload: &str, blob: &str) -> (f6
     if blob == "blob_06_unsafe_hotspots" || blob == "blob_08_health_report" {
         if sample.contains("[DOMAIN:")
             || sample.contains("summary: findings=0")
-            || patterns().report_line_pattern.is_match(sample)
+            || patterns()
+                .report_line_pattern
+                .as_ref()
+                .is_some_and(|r| r.is_match(sample))
         {
             return (100.0, "report_format".to_string());
         }

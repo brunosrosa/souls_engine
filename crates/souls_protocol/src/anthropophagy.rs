@@ -171,9 +171,15 @@ impl PipelineStatus {
                 | (Self::QueuedForTriage, Self::TriagedAwaitingHitl)
                 | (
                     Self::TriagedAwaitingHitl,
-                    Self::ApprovedForHarvest | Self::Rejected
+                    Self::ApprovedForHarvest
+                        | Self::InspirationReference
+                        | Self::Watchlist
+                        | Self::Rejected
                 )
-                | (Self::ApprovedForHarvest, Self::Harvesting | Self::Harvested)
+                | (
+                    Self::ApprovedForHarvest,
+                    Self::Harvesting | Self::Harvested | Self::TriagedAwaitingHitl
+                )
                 | (Self::Harvested, Self::Distilling | Self::SwarmDebating)
                 | (
                     Self::ReadyForHitlDecision,
@@ -183,15 +189,21 @@ impl PipelineStatus {
                         | Self::Rejected
                 )
                 | (
-                    Self::ApprovedForDeepAnalysis
-                        | Self::InspirationReference
-                        | Self::Watchlist
-                        | Self::Rejected,
+                    Self::ApprovedForDeepAnalysis,
                     Self::ApprovedForDeepAnalysis
                         | Self::InspirationReference
                         | Self::Watchlist
                         | Self::Rejected
                         | Self::ReadyForHitlDecision
+                )
+                | (
+                    Self::InspirationReference | Self::Watchlist | Self::Rejected,
+                    Self::ApprovedForDeepAnalysis
+                        | Self::InspirationReference
+                        | Self::Watchlist
+                        | Self::Rejected
+                        | Self::ReadyForHitlDecision
+                        | Self::TriagedAwaitingHitl
                 )
         )
     }
@@ -905,8 +917,11 @@ impl ScoringWeightsDto {
 /// Editable strategic priorities injected into `blob_10_souls_canon_context`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub struct StrategicFocusConfigDto {
+    #[serde(default)]
     pub priorities_markdown: String,
+    #[serde(default)]
     pub deprioritize_markdown: String,
+    #[serde(default)]
     pub updated_at: i64,
 }
 
@@ -925,6 +940,7 @@ pub struct PromptOverridesDto {
     pub lens_c_criteria: Option<String>,
     #[serde(default)]
     pub synthesizer_criteria: Option<String>,
+    #[serde(default)]
     pub updated_at: i64,
 }
 
@@ -1077,7 +1093,7 @@ pub fn compute_derived_scores(
     let breakdown = vec![
         ScoreBreakdownItemDto {
             axis_key: "human_flow_value".to_string(),
-            label_pt: "Valor Humano & Anti-Flow-Debt".to_string(),
+            label_pt: "Valor Humano & Fluxo Diário".to_string(),
             raw_score: hf,
             weight: weights.human_flow_value,
             contribution: round_2(c_hf),
@@ -1109,7 +1125,7 @@ pub fn compute_derived_scores(
         },
         ScoreBreakdownItemDto {
             axis_key: "bare_metal_fit".to_string(),
-            label_pt: "Fit Bare-Metal & Zero VRAM".to_string(),
+            label_pt: "Eficiência Nativa & Zero VRAM".to_string(),
             raw_score: bm,
             weight: weights.bare_metal_fit,
             contribution: round_2(c_bm),
@@ -1141,7 +1157,7 @@ pub fn compute_derived_scores(
         },
         ScoreBreakdownItemDto {
             axis_key: "creep_risk".to_string(),
-            label_pt: "Penalidade: Feature Creep".to_string(),
+            label_pt: "Penalidade: Complexidade Excessiva".to_string(),
             raw_score: cr,
             weight: weights.creep_risk_penalty,
             contribution: -round_2(p_cr),
@@ -1747,6 +1763,9 @@ pub enum AnthropophagySseEvent {
         analyzed_version: String,
         latest_online_version: String,
     },
+    StreamResyncRequired {
+        skipped: u64,
+    },
 }
 
 /// Request payload dispatched through `AnthropophagyLlmPort` by `souls_anthropophagy`.
@@ -1975,5 +1994,54 @@ mod tests {
         let ev_parsed: AnthropophagySseEvent =
             serde_json::from_str(&ev_json).expect("deserialize sse event");
         assert_eq!(ev_parsed, event);
+
+        let resync = AnthropophagySseEvent::StreamResyncRequired { skipped: 7 };
+        let resync_json = serde_json::to_string(&resync).expect("serialize resync event");
+        assert!(resync_json.contains("\"event\":\"stream_resync_required\""));
+        let resync_parsed: AnthropophagySseEvent =
+            serde_json::from_str(&resync_json).expect("deserialize resync event");
+        assert_eq!(resync_parsed, resync);
+    }
+
+    #[test]
+    fn pipeline_status_gate1_copyleft_watchlist_and_undo_transitions() {
+        assert!(PipelineStatus::TriagedAwaitingHitl.can_transition_to(PipelineStatus::ApprovedForHarvest));
+        assert!(PipelineStatus::TriagedAwaitingHitl.can_transition_to(PipelineStatus::InspirationReference));
+        assert!(PipelineStatus::TriagedAwaitingHitl.can_transition_to(PipelineStatus::Watchlist));
+        assert!(PipelineStatus::TriagedAwaitingHitl.can_transition_to(PipelineStatus::Rejected));
+
+        assert!(PipelineStatus::ApprovedForHarvest.can_transition_to(PipelineStatus::TriagedAwaitingHitl));
+
+        for reversible in [
+            PipelineStatus::InspirationReference,
+            PipelineStatus::Watchlist,
+            PipelineStatus::Rejected,
+        ] {
+            assert!(reversible.can_transition_to(PipelineStatus::TriagedAwaitingHitl));
+            assert!(reversible.can_transition_to(PipelineStatus::ReadyForHitlDecision));
+        }
+
+        assert!(!PipelineStatus::ApprovedForDeepAnalysis.can_transition_to(PipelineStatus::TriagedAwaitingHitl));
+        assert!(PipelineStatus::ApprovedForDeepAnalysis.can_transition_to(PipelineStatus::ReadyForHitlDecision));
+        assert!(!PipelineStatus::IntakePending.can_transition_to(PipelineStatus::ApprovedForDeepAnalysis));
+    }
+
+    #[test]
+    fn config_dtos_deserialize_without_updated_at() {
+        let prompts_empty: PromptOverridesDto =
+            serde_json::from_str("{}").expect("empty prompt overrides");
+        assert_eq!(prompts_empty.updated_at, 0);
+        assert_eq!(prompts_empty.scout_criteria, None);
+
+        let prompts_partial: PromptOverridesDto =
+            serde_json::from_str(r#"{"scout_criteria":"Foco"}"#).expect("partial prompt overrides");
+        assert_eq!(prompts_partial.scout_criteria.as_deref(), Some("Foco"));
+        assert_eq!(prompts_partial.updated_at, 0);
+
+        let canon_empty: StrategicFocusConfigDto =
+            serde_json::from_str("{}").expect("empty strategic focus config");
+        assert_eq!(canon_empty.updated_at, 0);
+        assert!(canon_empty.priorities_markdown.is_empty());
+        assert!(canon_empty.deprioritize_markdown.is_empty());
     }
 }

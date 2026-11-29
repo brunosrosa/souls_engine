@@ -194,6 +194,7 @@ CREATE VIRTUAL TABLE IF NOT EXISTS anthropophagy_solutions_fts USING fts5 (
 CREATE TRIGGER IF NOT EXISTS trg_anthro_sol_ai
 AFTER INSERT ON anthropophagy_solutions BEGIN
     INSERT INTO anthropophagy_solutions_fts (
+        rowid,
         project_name,
         declared_description,
         original_proposal_summary,
@@ -204,6 +205,7 @@ AFTER INSERT ON anthropophagy_solutions BEGIN
         executive_verdict,
         existing_engine_overlap
     ) VALUES (
+        new.rowid,
         new.project_name,
         new.declared_description,
         new.original_proposal_summary,
@@ -218,13 +220,23 @@ END;
 
 CREATE TRIGGER IF NOT EXISTS trg_anthro_sol_ad
 AFTER DELETE ON anthropophagy_solutions BEGIN
-    DELETE FROM anthropophagy_solutions_fts WHERE project_name = old.project_name;
+    DELETE FROM anthropophagy_solutions_fts WHERE rowid = old.rowid;
 END;
 
 CREATE TRIGGER IF NOT EXISTS trg_anthro_sol_au
-AFTER UPDATE ON anthropophagy_solutions BEGIN
-    DELETE FROM anthropophagy_solutions_fts WHERE project_name = old.project_name;
+AFTER UPDATE OF
+    declared_description,
+    original_proposal_summary,
+    gold_to_extract,
+    deep_pattern,
+    transplantable_core,
+    logic_math_heuristic,
+    executive_verdict,
+    existing_engine_overlap
+ON anthropophagy_solutions BEGIN
+    DELETE FROM anthropophagy_solutions_fts WHERE rowid = old.rowid;
     INSERT INTO anthropophagy_solutions_fts (
+        rowid,
         project_name,
         declared_description,
         original_proposal_summary,
@@ -235,6 +247,7 @@ AFTER UPDATE ON anthropophagy_solutions BEGIN
         executive_verdict,
         existing_engine_overlap
     ) VALUES (
+        new.rowid,
         new.project_name,
         new.declared_description,
         new.original_proposal_summary,

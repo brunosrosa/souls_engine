@@ -748,3 +748,160 @@ async fn hardening_stage_error_resume_prefix_normalization_fallback_mode_and_est
     // 5 SGR blocks (Block 1, 2A, 2B, 3, 4) -> 5 calls
     assert_eq!(rerun_llm.calls.load(Ordering::SeqCst), 5);
 }
+
+#[tokio::test]
+async fn alfandega_gate1_zero_budget_and_copyleft_block5_firewall() {
+    use souls_protocol::{CannibalizationAction, LicensePolicyStatus};
+    let dir = tempdir().unwrap();
+    let store = AnthropophagyStore::open(&dir.path().join("anthro.db"))
+        .await
+        .unwrap();
+    let cfg = AnthropophagyConfigStore::new(dir.path().join("cfg"));
+    let harvester = HarvesterEngine::new(HarvesterConfig::new(dir.path().join("workspaces")));
+    let radar = GitHubRadarClient::new(None);
+
+    // 1. Gate 1 pause: QueuedForTriage under FullToVerdict MUST stop at TriagedAwaitingHitl
+    store
+        .upsert_repo_intake(
+            "acme/gate1",
+            "https://github.com/acme/gate1",
+            "batch_g1",
+            &[],
+            None,
+        )
+        .await
+        .unwrap();
+    store
+        .update_repo_status(
+            "acme/gate1",
+            PipelineStatus::QueuedForTriage,
+            Some(AnthropophagyStage::IntakeRadar),
+            None,
+            false,
+        )
+        .await
+        .unwrap();
+    store
+        .upsert_blob(
+            "acme/gate1",
+            "blob_01_promessa_readme",
+            "# Gate1 Repo\nClean README.",
+        )
+        .await
+        .unwrap();
+
+    let gate1_llm = Arc::new(MockLlmPort::default());
+    let sink = Arc::new(RecordingEventSink::default());
+    let orch = AnthropophagyOrchestrator::new(
+        store.clone(),
+        cfg.clone(),
+        harvester.clone(),
+        radar.clone(),
+        gate1_llm.clone(),
+        sink.clone(),
+    );
+
+    let run_g1 = orch
+        .execute_run(
+            "run_gate1".to_string(),
+            BatchRunRequestDto {
+                project_names: vec!["acme/gate1".to_string()],
+                target_stage: RunTargetStage::FullToVerdict,
+                ..Default::default()
+            },
+            Arc::new(AtomicBool::new(false)),
+        )
+        .await
+        .unwrap();
+    assert_eq!(run_g1.status, "completed");
+    assert_eq!(gate1_llm.calls.load(Ordering::SeqCst), 1); // Only Scout called!
+    let d_g1 = store
+        .get_dossier("acme/gate1", &ScoringWeightsDto::default())
+        .await
+        .unwrap();
+    assert_eq!(d_g1.solution.pipeline_status, PipelineStatus::TriagedAwaitingHitl);
+
+    // 2. Strict $0.00 budget blocks paid stages without any LLM call
+    let zero_llm = Arc::new(MockLlmPort::default());
+    let zero_sink = Arc::new(RecordingEventSink::default());
+    seed_harvested_repo(&store, "acme/zero-budget").await;
+    let orch_zero = AnthropophagyOrchestrator::new(
+        store.clone(),
+        cfg,
+        harvester,
+        radar,
+        zero_llm.clone(),
+        zero_sink.clone(),
+    );
+    let run_zero = orch_zero
+        .execute_run(
+            "run_zero".to_string(),
+            BatchRunRequestDto {
+                project_names: vec!["acme/zero-budget".to_string()],
+                target_stage: RunTargetStage::FullToVerdict,
+                max_batch_cost_usd: Some(0.0),
+                ..Default::default()
+            },
+            Arc::new(AtomicBool::new(false)),
+        )
+        .await
+        .unwrap();
+    assert_eq!(run_zero.status, "budget_capped");
+    assert_eq!(zero_llm.calls.load(Ordering::SeqCst), 0);
+    assert!(zero_sink
+        .snapshot()
+        .iter()
+        .any(|e| matches!(e, AnthropophagySseEvent::BudgetCapReached { .. })));
+
+    // 3. CopyleftViral firewall in Stage 5 Block 5 downgrades code absorption to ConceptOnly
+    seed_harvested_repo(&store, "acme/agpl-repo").await;
+    store
+        .update_repo_radar_meta(
+            "acme/agpl-repo",
+            None,
+            None,
+            false,
+            500,
+            "AGPL-3.0-only",
+            LicensePolicyStatus::CopyleftViral,
+        )
+        .await
+        .unwrap();
+    let matrix = StageModelMatrixDto::default();
+    let ov = PromptOverridesDto::default();
+    let prep_llm = MockLlmPort::default();
+    run_distillation_for_repo(
+        &store,
+        &prep_llm,
+        matrix.binding_for(StageModelSlot::Distiller).unwrap(),
+        &ov,
+        "acme/agpl-repo",
+    )
+    .await
+    .unwrap();
+    run_swarm_for_repo(&store, &prep_llm, &matrix, &ov, "acme/agpl-repo")
+        .await
+        .unwrap();
+    let (agpl_sol, _) = run_synthesizer_for_repo(
+        &store,
+        &prep_llm,
+        &matrix,
+        &ScoringWeightsDto::default(),
+        &ov,
+        "acme/agpl-repo",
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        agpl_sol.terminal_classification,
+        TerminalClassification::AbsorbConcept
+    );
+    assert_eq!(
+        agpl_sol.cannibalization_action,
+        CannibalizationAction::Concept
+    );
+    assert!(agpl_sol
+        .red_line_constraint
+        .to_ascii_lowercase()
+        .contains("copyleft"));
+}

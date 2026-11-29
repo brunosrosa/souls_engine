@@ -73,6 +73,17 @@ pub async fn run_bounded_command(
             cmd.env_clear().envs(env_map);
         }
 
+        let exe_stem = program_buf
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .map(str::to_ascii_lowercase)
+            .unwrap_or_default();
+        if exe_stem == "git" {
+            cmd.env("GIT_TERMINAL_PROMPT", "0")
+                .env("GCM_INTERACTIVE", "never")
+                .env("GIT_ASKPASS", "echo");
+        }
+
         let mut child = cmd.spawn().map_err(|e| {
             AnthropophagyError::Subprocess(format!(
                 "Failed to spawn '{}': {e}",
@@ -102,6 +113,16 @@ pub async fn run_bounded_command(
                 Ok(None) => {
                     if started.elapsed() >= timeout {
                         timed_out = true;
+                        #[cfg(windows)]
+                        {
+                            let pid = child.id();
+                            let _ = Command::new("taskkill")
+                                .args(["/F", "/T", "/PID", &pid.to_string()])
+                                .stdin(Stdio::null())
+                                .stdout(Stdio::null())
+                                .stderr(Stdio::null())
+                                .status();
+                        }
                         let _ = child.kill();
                         let _ = child.wait();
                         break;
@@ -109,6 +130,16 @@ pub async fn run_bounded_command(
                     std::thread::sleep(Duration::from_millis(25));
                 }
                 Err(e) => {
+                    #[cfg(windows)]
+                    {
+                        let pid = child.id();
+                        let _ = Command::new("taskkill")
+                            .args(["/F", "/T", "/PID", &pid.to_string()])
+                            .stdin(Stdio::null())
+                            .stdout(Stdio::null())
+                            .stderr(Stdio::null())
+                            .status();
+                    }
                     let _ = child.kill();
                     let _ = child.wait();
                     return Err(AnthropophagyError::Subprocess(format!(
@@ -119,12 +150,18 @@ pub async fn run_bounded_command(
             }
         }
 
-        let stdout = stdout_handle
-            .and_then(|h| h.join().ok())
-            .unwrap_or_default();
-        let stderr = stderr_handle
-            .and_then(|h| h.join().ok())
-            .unwrap_or_default();
+        let (stdout, stderr) = if timed_out {
+            (String::new(), String::new())
+        } else {
+            (
+                stdout_handle
+                    .and_then(|h| h.join().ok())
+                    .unwrap_or_default(),
+                stderr_handle
+                    .and_then(|h| h.join().ok())
+                    .unwrap_or_default(),
+            )
+        };
 
         Ok(BoundedCommandOutput {
             status_code: exit_status.and_then(|s| s.code()),

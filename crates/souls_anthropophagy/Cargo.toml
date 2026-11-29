@@ -9,7 +9,6 @@ license.workspace = true
 souls_protocol = { path = "../souls_protocol" }
 souls_core = { path = "../souls_core" }
 souls_ast = { path = "../souls_ast" }
-souls_memory = { path = "../souls_memory" }
 tokio = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

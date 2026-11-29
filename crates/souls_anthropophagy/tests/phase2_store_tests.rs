@@ -515,11 +515,137 @@ async fn history_skips_partial_checkpoints_and_blob_quality_calibrates_clean_art
     assert_eq!(hist.len(), 1);
     assert_eq!(hist[0].analyzed_version, "v1.0.0");
 
-    // Reset SGR checkpoint works
+    // Reset SGR checkpoint works and snapshots v2 before clearing sgr_checkpoint_block = 0
     store.reset_sgr_checkpoint("acme/hist-test").await.unwrap();
     let after_reset = store
         .get_dossier("acme/hist-test", &ScoringWeightsDto::default())
         .await
         .unwrap();
     assert_eq!(after_reset.solution.sgr_checkpoint_block, 0);
+    let hist_after_reset = store.list_history("acme/hist-test").await.unwrap();
+    assert_eq!(hist_after_reset.len(), 2);
+    assert_eq!(hist_after_reset[0].analyzed_version, "v2.0.0");
+
+    // Partial checkpoint overwrite after reset leaves v2 history intact
+    let mut overwrite_b1 = v2.clone();
+    overwrite_b1.executive_verdict = "Partial rewrite".to_string();
+    overwrite_b1.sgr_checkpoint_block = 1;
+    overwrite_b1.analyzed_at = None;
+    store.upsert_solution(&overwrite_b1).await.unwrap();
+    let hist_stable = store.list_history("acme/hist-test").await.unwrap();
+    assert_eq!(hist_stable.len(), 2);
+    let restored_v2: AnthropophagySolutionDto =
+        serde_json::from_str(&hist_stable[0].snapshot_json).unwrap();
+    assert_ne!(restored_v2.executive_verdict, "Partial rewrite");
+}
+
+#[tokio::test]
+async fn radar_meta_preserves_copyleft_and_undo_restores_hitl_queue() {
+    use souls_protocol::{AnthropophagyStage, LicensePolicyStatus};
+    let dir = tempdir().unwrap();
+    let store = AnthropophagyStore::open(&dir.path().join("anthro.db"))
+        .await
+        .unwrap();
+
+    store
+        .upsert_repo_intake(
+            "acme/gpl-lib",
+            "https://github.com/acme/gpl-lib",
+            "batch_sec",
+            &[],
+            None,
+        )
+        .await
+        .unwrap();
+    store
+        .update_repo_radar_meta(
+            "acme/gpl-lib",
+            Some("\"etag1\""),
+            Some("v1.0"),
+            false,
+            1500,
+            "GPL-3.0",
+            LicensePolicyStatus::CopyleftViral,
+        )
+        .await
+        .unwrap();
+
+    // Fallback with stars=0 and Unknown policy must NOT erase stars or CopyleftViral
+    store
+        .update_repo_radar_meta(
+            "acme/gpl-lib",
+            None,
+            Some("v1.1"),
+            true,
+            0,
+            "",
+            LicensePolicyStatus::Unknown,
+        )
+        .await
+        .unwrap();
+    let snap = store
+        .get_repo_radar_snapshot("acme/gpl-lib")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(snap.stars_count, 1500);
+    assert_eq!(snap.license_policy, LicensePolicyStatus::CopyleftViral);
+
+    // Undo (Undecided) restores TriagedAwaitingHitl after ScoutTriage
+    store
+        .update_repo_status(
+            "acme/gpl-lib",
+            PipelineStatus::TriagedAwaitingHitl,
+            Some(AnthropophagyStage::ScoutTriage),
+            None,
+            false,
+        )
+        .await
+        .unwrap();
+    store
+        .set_human_decision(&HumanDecisionUpdateDto {
+            project_name: "acme/gpl-lib".to_string(),
+            decision: HumanDecision::Rejected,
+            priority: None,
+            notes: None,
+            user_tags: None,
+        })
+        .await
+        .unwrap();
+    let undone_gate1 = store
+        .set_human_decision(&HumanDecisionUpdateDto {
+            project_name: "acme/gpl-lib".to_string(),
+            decision: HumanDecision::Undecided,
+            priority: None,
+            notes: None,
+            user_tags: None,
+        })
+        .await
+        .unwrap();
+    assert_eq!(undone_gate1, PipelineStatus::TriagedAwaitingHitl);
+
+    // Undo (Undecided) restores ReadyForHitlDecision after Stage 5 Synthesis
+    let sol = make_sample_solution("acme/gpl-lib", "v1.1");
+    store.upsert_solution(&sol).await.unwrap();
+    store
+        .set_human_decision(&HumanDecisionUpdateDto {
+            project_name: "acme/gpl-lib".to_string(),
+            decision: HumanDecision::Watchlist,
+            priority: None,
+            notes: None,
+            user_tags: None,
+        })
+        .await
+        .unwrap();
+    let undone_gate2 = store
+        .set_human_decision(&HumanDecisionUpdateDto {
+            project_name: "acme/gpl-lib".to_string(),
+            decision: HumanDecision::Undecided,
+            priority: None,
+            notes: None,
+            user_tags: None,
+        })
+        .await
+        .unwrap();
+    assert_eq!(undone_gate2, PipelineStatus::ReadyForHitlDecision);
 }

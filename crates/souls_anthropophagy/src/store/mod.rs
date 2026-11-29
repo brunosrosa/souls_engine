@@ -98,6 +98,68 @@ impl AnthropophagyStore {
             .execute(&pool)
             .await?;
 
+        // Migrate legacy FTS5 triggers (which lacked `rowid` keying) without dropping user data.
+        let trigger_sql: Option<String> = sqlx::query_scalar(
+            "SELECT sql FROM sqlite_master WHERE type = 'trigger' AND name = 'trg_anthro_sol_au'",
+        )
+        .fetch_optional(&pool)
+        .await?;
+        if trigger_sql
+            .as_deref()
+            .is_some_and(|s| !s.to_ascii_lowercase().contains("rowid"))
+        {
+            sqlx::raw_sql(
+                "DROP TRIGGER IF EXISTS trg_anthro_sol_ai;
+                 DROP TRIGGER IF EXISTS trg_anthro_sol_ad;
+                 DROP TRIGGER IF EXISTS trg_anthro_sol_au;
+                 CREATE TRIGGER IF NOT EXISTS trg_anthro_sol_ai
+                 AFTER INSERT ON anthropophagy_solutions BEGIN
+                     INSERT INTO anthropophagy_solutions_fts (
+                         rowid, project_name, declared_description, original_proposal_summary,
+                         gold_to_extract, deep_pattern, transplantable_core,
+                         logic_math_heuristic, executive_verdict, existing_engine_overlap
+                     ) VALUES (
+                         new.rowid, new.project_name, new.declared_description, new.original_proposal_summary,
+                         new.gold_to_extract, new.deep_pattern, new.transplantable_core,
+                         new.logic_math_heuristic, new.executive_verdict, new.existing_engine_overlap
+                     );
+                 END;
+                 CREATE TRIGGER IF NOT EXISTS trg_anthro_sol_ad
+                 AFTER DELETE ON anthropophagy_solutions BEGIN
+                     DELETE FROM anthropophagy_solutions_fts WHERE rowid = old.rowid;
+                 END;
+                 CREATE TRIGGER IF NOT EXISTS trg_anthro_sol_au
+                 AFTER UPDATE OF
+                     declared_description, original_proposal_summary, gold_to_extract,
+                     deep_pattern, transplantable_core, logic_math_heuristic,
+                     executive_verdict, existing_engine_overlap
+                 ON anthropophagy_solutions BEGIN
+                     DELETE FROM anthropophagy_solutions_fts WHERE rowid = old.rowid;
+                     INSERT INTO anthropophagy_solutions_fts (
+                         rowid, project_name, declared_description, original_proposal_summary,
+                         gold_to_extract, deep_pattern, transplantable_core,
+                         logic_math_heuristic, executive_verdict, existing_engine_overlap
+                     ) VALUES (
+                         new.rowid, new.project_name, new.declared_description, new.original_proposal_summary,
+                         new.gold_to_extract, new.deep_pattern, new.transplantable_core,
+                         new.logic_math_heuristic, new.executive_verdict, new.existing_engine_overlap
+                     );
+                 END;
+                 DELETE FROM anthropophagy_solutions_fts;
+                 INSERT INTO anthropophagy_solutions_fts (
+                     rowid, project_name, declared_description, original_proposal_summary,
+                     gold_to_extract, deep_pattern, transplantable_core,
+                     logic_math_heuristic, executive_verdict, existing_engine_overlap
+                 )
+                 SELECT rowid, project_name, declared_description, original_proposal_summary,
+                        gold_to_extract, deep_pattern, transplantable_core,
+                        logic_math_heuristic, executive_verdict, existing_engine_overlap
+                 FROM anthropophagy_solutions;",
+            )
+            .execute(&pool)
+            .await?;
+        }
+
         Ok(Self {
             pool,
             db_path: db_path.to_path_buf(),
@@ -116,9 +178,15 @@ impl AnthropophagyStore {
 
     /// Flushes and truncates the WAL journal cleanly (called on graceful shutdown and `Flush WAL`).
     pub async fn checkpoint_wal_truncate(&self) -> Result<(), AnthropophagyError> {
-        sqlx::query("PRAGMA wal_checkpoint(TRUNCATE)")
-            .execute(&self.pool)
+        let row = sqlx::query("PRAGMA wal_checkpoint(TRUNCATE)")
+            .fetch_optional(&self.pool)
             .await?;
+        if let Some(r) = row {
+            let busy: i64 = r.try_get(0).unwrap_or(0);
+            if busy != 0 {
+                tracing::warn!("PRAGMA wal_checkpoint(TRUNCATE) reported busy={busy}");
+            }
+        }
         Ok(())
     }
 
@@ -127,9 +195,11 @@ impl AnthropophagyStore {
     pub async fn recover_interrupted_runs(&self) -> Result<usize, AnthropophagyError> {
         let now = Utc::now().timestamp();
         let rows = sqlx::query(
-            "SELECT project_name, pipeline_status, last_completed_stage \
-             FROM anthropophagy_repos \
-             WHERE pipeline_status IN ('harvesting', 'distilling', 'swarm_debating', 'synthesizing')",
+            "SELECT r.project_name, r.pipeline_status, r.last_completed_stage, \
+                    COALESCE(s.sgr_checkpoint_block, 0) AS sgr_checkpoint_block \
+             FROM anthropophagy_repos r \
+             LEFT JOIN anthropophagy_solutions s ON s.project_name = r.project_name \
+             WHERE r.pipeline_status IN ('harvesting', 'distilling', 'swarm_debating', 'synthesizing')",
         )
         .fetch_all(&self.pool)
         .await?;
@@ -140,6 +210,7 @@ impl AnthropophagyStore {
             let project_name: String = row.try_get("project_name")?;
             let current_raw: String = row.try_get("pipeline_status")?;
             let last_stage_raw: Option<String> = row.try_get("last_completed_stage")?;
+            let checkpoint: i64 = row.try_get("sgr_checkpoint_block")?;
             let current = PipelineStatus::from_str_lossy(&current_raw);
 
             let (fallback_status, error_note): (PipelineStatus, Option<&str>) = match current {
@@ -151,7 +222,9 @@ impl AnthropophagyStore {
                     (PipelineStatus::Harvested, None)
                 }
                 PipelineStatus::Synthesizing => match last_stage_raw.as_deref() {
-                    Some("synthesis") => (PipelineStatus::ReadyForHitlDecision, None),
+                    Some("synthesis") if checkpoint == 5 => {
+                        (PipelineStatus::ReadyForHitlDecision, None)
+                    }
                     _ => (
                         PipelineStatus::StageError,
                         Some("Interrupted during synthesis; ready to resume from checkpoint"),
@@ -200,52 +273,37 @@ impl AnthropophagyStore {
     ) -> Result<bool, AnthropophagyError> {
         let now = Utc::now().timestamp();
         let tags_json = serde_json::to_string(user_tags)?;
+        let mut tx = self.pool.begin().await?;
         let existing: Option<String> = sqlx::query_scalar(
             "SELECT project_name FROM anthropophagy_repos WHERE project_name = ?",
         )
         .bind(project_name)
-        .fetch_optional(&self.pool)
+        .fetch_optional(&mut *tx)
         .await?;
 
-        if existing.is_none() {
-            sqlx::query(
-                "INSERT INTO anthropophagy_repos (
-                    project_name, repo_url, batch_id, user_tags_json, intake_context_note,
-                    pipeline_status, created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, 'intake_pending', ?, ?)",
-            )
-            .bind(project_name)
-            .bind(repo_url)
-            .bind(batch_id)
-            .bind(&tags_json)
-            .bind(intake_context_note)
-            .bind(now)
-            .bind(now)
-            .execute(&self.pool)
-            .await?;
-            Ok(true)
-        } else {
-            sqlx::query(
-                "UPDATE anthropophagy_repos SET
-                    repo_url = ?,
-                    batch_id = CASE WHEN ? != '' THEN ? ELSE batch_id END,
-                    user_tags_json = CASE WHEN ? != '[]' THEN ? ELSE user_tags_json END,
-                    intake_context_note = COALESCE(?, intake_context_note),
-                    updated_at = ?
-                 WHERE project_name = ?",
-            )
-            .bind(repo_url)
-            .bind(batch_id)
-            .bind(batch_id)
-            .bind(&tags_json)
-            .bind(&tags_json)
-            .bind(intake_context_note)
-            .bind(now)
-            .bind(project_name)
-            .execute(&self.pool)
-            .await?;
-            Ok(false)
-        }
+        sqlx::query(
+            "INSERT INTO anthropophagy_repos (
+                project_name, repo_url, batch_id, user_tags_json, intake_context_note,
+                pipeline_status, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, 'intake_pending', ?, ?)
+            ON CONFLICT(project_name) DO UPDATE SET
+                repo_url = excluded.repo_url,
+                batch_id = CASE WHEN excluded.batch_id != '' THEN excluded.batch_id ELSE anthropophagy_repos.batch_id END,
+                user_tags_json = CASE WHEN excluded.user_tags_json != '[]' THEN excluded.user_tags_json ELSE anthropophagy_repos.user_tags_json END,
+                intake_context_note = COALESCE(excluded.intake_context_note, anthropophagy_repos.intake_context_note),
+                updated_at = excluded.updated_at",
+        )
+        .bind(project_name)
+        .bind(repo_url)
+        .bind(batch_id)
+        .bind(&tags_json)
+        .bind(intake_context_note)
+        .bind(now)
+        .bind(now)
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(existing.is_none())
     }
 
     /// Updates pipeline status, last completed stage, error message, and retry count.
@@ -307,9 +365,9 @@ impl AnthropophagyStore {
                 etag = COALESCE(?, etag),
                 latest_online_version = COALESCE(?, latest_online_version),
                 version_drift_detected = ?,
-                stars_count = ?,
+                stars_count = CASE WHEN ? > 0 THEN ? ELSE stars_count END,
                 spdx_license = CASE WHEN ? != '' THEN ? ELSE spdx_license END,
-                license_policy_status = ?,
+                license_policy_status = CASE WHEN ? != 'unknown' THEN ? ELSE license_policy_status END,
                 updated_at = ?
              WHERE project_name = ?",
         )
@@ -317,8 +375,10 @@ impl AnthropophagyStore {
         .bind(latest_online_version)
         .bind(drift_int)
         .bind(stars_count as i64)
+        .bind(stars_count as i64)
         .bind(spdx_license)
         .bind(spdx_license)
+        .bind(&policy_str)
         .bind(&policy_str)
         .bind(now)
         .bind(project_name)
@@ -621,23 +681,39 @@ impl AnthropophagyStore {
                 && (prev_dto.analyzed_at != solution.analyzed_at
                     || prev_dto.analyzed_version != solution.analyzed_version);
             if is_completed_replacement {
-                let snapshot_json = serde_json::to_string(&prev_dto)?;
-                let prev_term = enum_to_db(&prev_dto.terminal_classification);
-                sqlx::query(
-                    "INSERT INTO anthropophagy_solution_history (
-                        project_name, analyzed_version, score_overall_fit, terminal_classification,
-                        spdx_license, snapshot_json, captured_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                let latest_snap_json: Option<String> = sqlx::query_scalar(
+                    "SELECT snapshot_json FROM anthropophagy_solution_history \
+                     WHERE project_name = ? ORDER BY snapshot_id DESC LIMIT 1",
                 )
                 .bind(&prev_dto.project_name)
-                .bind(&prev_dto.analyzed_version)
-                .bind(prev_dto.score_overall_fit)
-                .bind(&prev_term)
-                .bind(&prev_dto.spdx_license)
-                .bind(&snapshot_json)
-                .bind(now)
-                .execute(&mut *tx)
+                .fetch_optional(&mut *tx)
                 .await?;
+                let already_captured = latest_snap_json
+                    .as_deref()
+                    .and_then(|s| serde_json::from_str::<AnthropophagySolutionDto>(s).ok())
+                    .is_some_and(|last| {
+                        last.analyzed_at == prev_dto.analyzed_at
+                            && last.analyzed_version == prev_dto.analyzed_version
+                    });
+                if !already_captured {
+                    let snapshot_json = serde_json::to_string(&prev_dto)?;
+                    let prev_term = enum_to_db(&prev_dto.terminal_classification);
+                    sqlx::query(
+                        "INSERT INTO anthropophagy_solution_history (
+                            project_name, analyzed_version, score_overall_fit, terminal_classification,
+                            spdx_license, snapshot_json, captured_at
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    )
+                    .bind(&prev_dto.project_name)
+                    .bind(&prev_dto.analyzed_version)
+                    .bind(prev_dto.score_overall_fit)
+                    .bind(&prev_term)
+                    .bind(&prev_dto.spdx_license)
+                    .bind(&snapshot_json)
+                    .bind(now)
+                    .execute(&mut *tx)
+                    .await?;
+                }
             }
         }
 
@@ -660,7 +736,7 @@ impl AnthropophagyStore {
                 license_policy_status = CASE WHEN ? != 'unknown' THEN ? ELSE license_policy_status END,
                 stack_base_json = ?,
                 repo_kind = ?,
-                pipeline_status = ?,
+                pipeline_status = CASE WHEN pipeline_status = 'rejected' THEN pipeline_status ELSE ? END,
                 last_completed_stage = COALESCE(?, last_completed_stage),
                 last_error = ?,
                 updated_at = ?
@@ -922,12 +998,218 @@ impl AnthropophagyStore {
     }
 
     /// Resets `sgr_checkpoint_block = 0` so all 5 Synthesis blocks re-run on fresh blobs.
+    /// Resets the SGR checkpoint to block `0` before re-running Stage 5 Synthesis,
+    /// preserving any completed `sgr_checkpoint_block == 5` snapshot into `anthropophagy_solution_history`
+    /// before partial Block 1..4 writes can overwrite `anthropophagy_solutions`.
     pub async fn reset_sgr_checkpoint(&self, project_name: &str) -> Result<(), AnthropophagyError> {
+        let now = Utc::now().timestamp();
+        let mut tx = self.pool.begin().await?;
+        let prev_sql = format!(
+            "SELECT {SOLUTION_SELECT_COLUMNS}
+             FROM anthropophagy_repos r
+             JOIN anthropophagy_solutions s ON s.project_name = r.project_name
+             WHERE r.project_name = ? AND s.analyzed_at IS NOT NULL AND s.sgr_checkpoint_block = 5"
+        );
+        if let Some(prev) = sqlx::query(&prev_sql)
+            .bind(project_name)
+            .fetch_optional(&mut *tx)
+            .await?
+        {
+            let prev_dto = row_to_solution(&prev)?;
+            let latest_snap_json: Option<String> = sqlx::query_scalar(
+                "SELECT snapshot_json FROM anthropophagy_solution_history \
+                 WHERE project_name = ? ORDER BY snapshot_id DESC LIMIT 1",
+            )
+            .bind(&prev_dto.project_name)
+            .fetch_optional(&mut *tx)
+            .await?;
+            let already_captured = latest_snap_json
+                .as_deref()
+                .and_then(|s| serde_json::from_str::<AnthropophagySolutionDto>(s).ok())
+                .is_some_and(|last| last.analyzed_at == prev_dto.analyzed_at);
+            if !already_captured {
+                let snapshot_json = serde_json::to_string(&prev_dto)?;
+                let prev_term = enum_to_db(&prev_dto.terminal_classification);
+                sqlx::query(
+                    "INSERT INTO anthropophagy_solution_history (
+                        project_name, analyzed_version, score_overall_fit, terminal_classification,
+                        spdx_license, snapshot_json, captured_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                )
+                .bind(&prev_dto.project_name)
+                .bind(&prev_dto.analyzed_version)
+                .bind(prev_dto.score_overall_fit)
+                .bind(&prev_term)
+                .bind(&prev_dto.spdx_license)
+                .bind(&snapshot_json)
+                .bind(now)
+                .execute(&mut *tx)
+                .await?;
+            }
+        }
         sqlx::query("UPDATE anthropophagy_solutions SET sgr_checkpoint_block = 0 WHERE project_name = ?")
             .bind(project_name)
-            .execute(&self.pool)
+            .execute(&mut *tx)
             .await?;
+        tx.commit().await?;
         Ok(())
+    }
+
+    /// Lightweight metadata query used by Stage 4a/4b without hydrating full 8-table dossiers.
+    pub async fn get_repo_distill_context(
+        &self,
+        project_name: &str,
+    ) -> Result<(RepoKind, Option<String>), AnthropophagyError> {
+        let row = sqlx::query(
+            "SELECT repo_kind, intake_context_note FROM anthropophagy_repos WHERE project_name = ?",
+        )
+        .bind(project_name)
+        .fetch_optional(&self.pool)
+        .await?;
+        let Some(row) = row else {
+            return Err(AnthropophagyError::NotFound(format!(
+                "Repository '{project_name}' not found"
+            )));
+        };
+        let rk_raw: String = row.try_get("repo_kind")?;
+        let note: Option<String> = row.try_get("intake_context_note")?;
+        Ok((db_to_enum(&rk_raw), note))
+    }
+
+    /// Atomically persists all 11 harvested blobs, updates repo stack/version/license metadata
+    /// (clearing `version_drift_detected` when matching `latest_online_version`), snapshots any
+    /// previous SGR solution before resetting `sgr_checkpoint_block`, and marks `Harvested`.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn persist_harvest_results(
+        &self,
+        project_name: &str,
+        blobs: &[(&str, String)],
+        analyzed_version: &str,
+        stack_json: &str,
+        repo_kind_str: &str,
+        effective_spdx: &str,
+        license_policy_str: &str,
+    ) -> Result<Vec<BlobArtifactDto>, AnthropophagyError> {
+        let now = Utc::now().timestamp();
+        let mut persisted = Vec::with_capacity(blobs.len());
+        let mut tx = self.pool.begin().await?;
+
+        for (artifact_type, payload_text) in blobs {
+            let sha256 = sha256_hex(payload_text);
+            let quality = evaluate_blob_quality(artifact_type, payload_text);
+            let quality_detail_json = serde_json::to_string(&quality)?;
+            let byte_size = payload_text.len();
+
+            sqlx::query(
+                "INSERT INTO anthropophagy_blobs (
+                    repo_id, artifact_type, payload_text, byte_size, quality_score,
+                    quality_detail_json, sha256, extracted_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(repo_id, artifact_type) DO UPDATE SET
+                    payload_text = excluded.payload_text,
+                    byte_size = excluded.byte_size,
+                    quality_score = excluded.quality_score,
+                    quality_detail_json = excluded.quality_detail_json,
+                    sha256 = excluded.sha256,
+                    extracted_at = excluded.extracted_at",
+            )
+            .bind(project_name)
+            .bind(*artifact_type)
+            .bind(payload_text)
+            .bind(byte_size as i64)
+            .bind(quality.total_score)
+            .bind(&quality_detail_json)
+            .bind(&sha256)
+            .bind(now)
+            .execute(&mut *tx)
+            .await?;
+
+            persisted.push(BlobArtifactDto {
+                repo_id: project_name.to_string(),
+                artifact_type: (*artifact_type).to_string(),
+                payload_text: payload_text.clone(),
+                byte_size,
+                sha256,
+                quality,
+                extracted_at: now,
+            });
+        }
+
+        let res = sqlx::query(
+            "UPDATE anthropophagy_repos SET
+                analyzed_version = CASE WHEN ? != '' THEN ? ELSE analyzed_version END,
+                version_drift_detected = CASE WHEN latest_online_version IS NOT NULL AND ? != '' AND ? = latest_online_version THEN 0 ELSE version_drift_detected END,
+                stack_base_json = ?,
+                repo_kind = ?,
+                spdx_license = CASE WHEN spdx_license = '' AND ? != '' THEN ? ELSE spdx_license END,
+                license_policy_status = CASE WHEN license_policy_status = 'unknown' AND ? != 'unknown' THEN ? ELSE license_policy_status END,
+                pipeline_status = ?,
+                last_completed_stage = ?,
+                last_error = NULL,
+                updated_at = ?
+             WHERE project_name = ?",
+        )
+        .bind(analyzed_version)
+        .bind(analyzed_version)
+        .bind(analyzed_version)
+        .bind(analyzed_version)
+        .bind(stack_json)
+        .bind(repo_kind_str)
+        .bind(effective_spdx)
+        .bind(effective_spdx)
+        .bind(license_policy_str)
+        .bind(license_policy_str)
+        .bind(PipelineStatus::Harvested.as_str())
+        .bind(AnthropophagyStage::HarvesterStatic.as_str())
+        .bind(now)
+        .bind(project_name)
+        .execute(&mut *tx)
+        .await?;
+
+        if res.rows_affected() == 0 {
+            return Err(AnthropophagyError::NotFound(format!(
+                "Repository '{project_name}' not found"
+            )));
+        }
+
+        // Preserve any prior completed SGR snapshot before resetting checkpoint for re-synthesis.
+        let prev_sql = format!(
+            "SELECT {SOLUTION_SELECT_COLUMNS}
+             FROM anthropophagy_repos r
+             JOIN anthropophagy_solutions s ON s.project_name = r.project_name
+             WHERE r.project_name = ? AND s.analyzed_at IS NOT NULL AND s.sgr_checkpoint_block = 5"
+        );
+        if let Some(prev) = sqlx::query(&prev_sql)
+            .bind(project_name)
+            .fetch_optional(&mut *tx)
+            .await?
+        {
+            let prev_dto = row_to_solution(&prev)?;
+            let snapshot_json = serde_json::to_string(&prev_dto)?;
+            let prev_term = enum_to_db(&prev_dto.terminal_classification);
+            sqlx::query(
+                "INSERT INTO anthropophagy_solution_history (
+                    project_name, analyzed_version, score_overall_fit, terminal_classification,
+                    spdx_license, snapshot_json, captured_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            )
+            .bind(&prev_dto.project_name)
+            .bind(&prev_dto.analyzed_version)
+            .bind(prev_dto.score_overall_fit)
+            .bind(&prev_term)
+            .bind(&prev_dto.spdx_license)
+            .bind(&snapshot_json)
+            .bind(now)
+            .execute(&mut *tx)
+            .await?;
+        }
+        sqlx::query("UPDATE anthropophagy_solutions SET sgr_checkpoint_block = 0 WHERE project_name = ?")
+            .bind(project_name)
+            .execute(&mut *tx)
+            .await?;
+
+        tx.commit().await?;
+        Ok(persisted)
     }
 
     /// Reads previously persisted Radar metadata so Harvester can hydrate `blob_09` and version when `radar` is `None`.
@@ -1050,7 +1332,7 @@ impl AnthropophagyStore {
         let rows = sqlx::query(
             "SELECT snapshot_id, project_name, analyzed_version, score_overall_fit, \
                     terminal_classification, spdx_license, snapshot_json, captured_at \
-             FROM anthropophagy_solution_history WHERE project_name = ? ORDER BY captured_at DESC",
+             FROM anthropophagy_solution_history WHERE project_name = ? ORDER BY captured_at DESC, snapshot_id DESC",
         )
         .bind(project_name)
         .fetch_all(&self.pool)
@@ -1119,12 +1401,12 @@ impl AnthropophagyStore {
     ) -> Result<(), AnthropophagyError> {
         sqlx::query(
             "UPDATE anthropophagy_runs SET
-                repos_completed = ?,
-                repos_failed = ?,
-                input_tokens = ?,
-                cached_input_tokens = ?,
-                output_tokens = ?,
-                total_cost_usd = ?
+                repos_completed = MAX(repos_completed, ?),
+                repos_failed = MAX(repos_failed, ?),
+                input_tokens = MAX(input_tokens, ?),
+                cached_input_tokens = MAX(cached_input_tokens, ?),
+                output_tokens = MAX(output_tokens, ?),
+                total_cost_usd = MAX(total_cost_usd, ?)
              WHERE run_id = ?",
         )
         .bind(repos_completed as i64)
@@ -1223,22 +1505,40 @@ impl AnthropophagyStore {
         update: &HumanDecisionUpdateDto,
     ) -> Result<PipelineStatus, AnthropophagyError> {
         let now = Utc::now().timestamp();
-        let current_raw: Option<String> = sqlx::query_scalar(
-            "SELECT pipeline_status FROM anthropophagy_repos WHERE project_name = ?",
+        let row = sqlx::query(
+            "SELECT r.pipeline_status, r.last_completed_stage, \
+                    COALESCE(s.sgr_checkpoint_block, 0) AS sgr_checkpoint_block \
+             FROM anthropophagy_repos r \
+             LEFT JOIN anthropophagy_solutions s ON s.project_name = r.project_name \
+             WHERE r.project_name = ?",
         )
         .bind(&update.project_name)
         .fetch_optional(&self.pool)
         .await?;
 
-        let Some(current_raw) = current_raw else {
+        let Some(row) = row else {
             return Err(AnthropophagyError::NotFound(format!(
                 "Repository '{}' not found",
                 update.project_name
             )));
         };
 
+        let current_raw: String = row.try_get("pipeline_status")?;
+        let last_stage_raw: Option<String> = row.try_get("last_completed_stage")?;
+        let checkpoint: i64 = row.try_get("sgr_checkpoint_block")?;
         let current_status = PipelineStatus::from_str_lossy(&current_raw);
-        let next_status = map_decision_to_status(update.decision, current_status);
+        if current_status.is_transient() && update.decision != HumanDecision::Rejected {
+            return Err(AnthropophagyError::Validation(format!(
+                "Cannot set decision while '{}' is actively processing",
+                update.project_name
+            )));
+        }
+        let next_status = map_decision_to_status(
+            update.decision,
+            current_status,
+            last_stage_raw.as_deref(),
+            checkpoint,
+        );
         let decision_str = enum_to_db(&update.decision);
         let priority_str = update.priority.map(|p| enum_to_db(&p));
         let tags_json = update
@@ -1284,18 +1584,33 @@ impl AnthropophagyStore {
 
         let mut tx = self.pool.begin().await?;
         for project_name in &batch.project_names {
-            let current_raw: Option<String> = sqlx::query_scalar(
-                "SELECT pipeline_status FROM anthropophagy_repos WHERE project_name = ?",
+            let row = sqlx::query(
+                "SELECT r.pipeline_status, r.last_completed_stage, \
+                        COALESCE(s.sgr_checkpoint_block, 0) AS sgr_checkpoint_block \
+                 FROM anthropophagy_repos r \
+                 LEFT JOIN anthropophagy_solutions s ON s.project_name = r.project_name \
+                 WHERE r.project_name = ?",
             )
             .bind(project_name)
             .fetch_optional(&mut *tx)
             .await?;
 
-            let Some(current_raw) = current_raw else {
+            let Some(row) = row else {
                 continue;
             };
-            let next_status =
-                map_decision_to_status(batch.decision, PipelineStatus::from_str_lossy(&current_raw));
+            let current_raw: String = row.try_get("pipeline_status")?;
+            let last_stage_raw: Option<String> = row.try_get("last_completed_stage")?;
+            let checkpoint: i64 = row.try_get("sgr_checkpoint_block")?;
+            let current_status = PipelineStatus::from_str_lossy(&current_raw);
+            if current_status.is_transient() && batch.decision != HumanDecision::Rejected {
+                continue;
+            }
+            let next_status = map_decision_to_status(
+                batch.decision,
+                current_status,
+                last_stage_raw.as_deref(),
+                checkpoint,
+            );
 
             let res = sqlx::query(
                 "UPDATE anthropophagy_repos SET
@@ -1478,10 +1793,11 @@ impl AnthropophagyStore {
             .map(str::trim)
             .filter(|s| !s.is_empty())
         {
-            let like_pat = format!("%{raw_q}%");
+            let escaped = escape_like_pattern(raw_q);
+            let like_pat = format!("%{escaped}%");
             if let Some(fts_query) = sanitize_fts5_query(raw_q) {
                 conditions.push(
-                    "(r.project_name LIKE ? OR r.batch_id LIKE ? OR r.user_tags_json LIKE ? OR COALESCE(r.human_notes, '') LIKE ? \
+                    "(r.project_name LIKE ? ESCAPE '\\' OR r.batch_id LIKE ? ESCAPE '\\' OR r.user_tags_json LIKE ? ESCAPE '\\' OR COALESCE(r.human_notes, '') LIKE ? ESCAPE '\\' \
                      OR r.project_name IN (SELECT project_name FROM anthropophagy_solutions_fts WHERE anthropophagy_solutions_fts MATCH ?))"
                         .to_string(),
                 );
@@ -1492,7 +1808,7 @@ impl AnthropophagyStore {
                 binds.push(fts_query);
             } else {
                 conditions.push(
-                    "(r.project_name LIKE ? OR r.batch_id LIKE ? OR r.user_tags_json LIKE ? OR COALESCE(r.human_notes, '') LIKE ?)"
+                    "(r.project_name LIKE ? ESCAPE '\\' OR r.batch_id LIKE ? ESCAPE '\\' OR r.user_tags_json LIKE ? ESCAPE '\\' OR COALESCE(r.human_notes, '') LIKE ? ESCAPE '\\')"
                         .to_string(),
                 );
                 binds.push(like_pat.clone());
@@ -1843,12 +2159,40 @@ fn parse_stage_opt(raw: Option<String>) -> Option<AnthropophagyStage> {
     }
 }
 
+fn escape_like_pattern(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    for ch in raw.chars() {
+        if matches!(ch, '\\' | '%' | '_') {
+            out.push('\\');
+        }
+        out.push(ch);
+    }
+    out
+}
+
 fn map_decision_to_status(
     decision: HumanDecision,
     current: PipelineStatus,
+    last_stage: Option<&str>,
+    checkpoint: i64,
 ) -> PipelineStatus {
     match decision {
-        HumanDecision::Undecided => current,
+        HumanDecision::Undecided => {
+            if checkpoint == 5 || last_stage == Some("synthesis") {
+                PipelineStatus::ReadyForHitlDecision
+            } else if last_stage == Some("scout_triage") {
+                PipelineStatus::TriagedAwaitingHitl
+            } else if matches!(
+                last_stage,
+                Some("harvester_static" | "distillation" | "swarm_debate")
+            ) {
+                PipelineStatus::Harvested
+            } else if last_stage == Some("intake_radar") {
+                PipelineStatus::QueuedForTriage
+            } else {
+                current
+            }
+        }
         HumanDecision::ApprovedForHarvest => PipelineStatus::ApprovedForHarvest,
         HumanDecision::ApprovedForDeepAnalysis => PipelineStatus::ApprovedForDeepAnalysis,
         HumanDecision::InspirationReference => PipelineStatus::InspirationReference,

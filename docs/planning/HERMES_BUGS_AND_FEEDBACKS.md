@@ -921,6 +921,25 @@ Nenhum commit/push foi feito por mim — fica com Bruno.
 - **Validacao:** `cargo check --lib` + `--bin` OK, **`cargo test --lib` 28/28**, build release OK, `souls_arena.exe` reimplantado. Engine `healthy` (`v0.9.4+8`).
 - **HEURISTICA — 1ª tentativa de VQA falhou sob carga de download** (`VQA_FAILED`); com GPU livre qualificou em 11 s. **Regra:** nunca rodar benchmark de GPU concorrentemente com download/ingestao pesada.
 
+---
+
+## BACKLOG PARA O ANTIGRAVITY — itens percebidos pelo Hermes e ainda NAO corrigidos (2026-11-29)
+
+> Secao append-only. Nenhuma destas correcoes foi aplicada por mim: sao mudancas de codigo/estrutura, nao operacao. Dono sugerido: Antigravity (com cota). Sem PII. O operador estava atuando no IDE em paralelo; nao houve commit destes itens.
+
+| # | Item | Evidencia (FATO) | Correcao sugerida | Prioridade |
+|---|---|---|---|---|
+| A1 | **`tier1_passed` nunca e marcado pelo `record_hardware_profile`** | `discovery/vault.rs:259`; apos 17 `Type 1` + 3 novos, apenas **18 de 28** linhas de `model_registry` tem `tier1_passed=1`. O valor 18 veio de `UPDATE` manual na limpeza, nao do codigo | Fazer `record_hardware_profile` executar `UPDATE model_registry SET tier1_passed=1 WHERE model_id=?` no mesmo caminho de persistencia | Media (telemetria, nao funcional) |
+| A2 | **`module_type` classifica drafters e classificador como `PRIMARY_LLM`** | Antes da limpeza, os 25 registros tinham `module_type='PRIMARY_LLM'`, inclusive `gliclass_multilang` (ONNX) e `*-dflash`/`*-dspark`. Corrigi os **dados** no banco (1 `CLASSIFIER`, 3 `DRAFTER`), mas o codigo que insere continua errado | Inferir `DRAFTER`/`CLASSIFIER`/`PROJECTOR` no `sync_models` via `manifest_spec_type`, `architecture` e extensao | Media |
+| A3 | **`silicon_cost = 6.000` no `spark-x2-6-4b-dspark-32k`** | `model_task_profiles`: outlier ~20x acima dos pares (0,2–0,3). Reflexo do load que falhou no `llama.cpp` b12144 | Tratar falha de carregamento como `NULL`/`N/A`, nao como custo calculado | Baixa |
+| A4 | **`Type 2` pouco discriminatorio para modelos 4B** | `score_coding` 96,3 / 96,1 / 96,3 e `score_agentic` 57,8 / 57,6 / 57,8 em tres Qwen/Nemotron 4B distintos; Aion HardEval 60,0% `PROVISIONAL_HARD…` | Revisar o conjunto de prompts do HardEval (10 trilhas) para separar modelos equivalentes | Media |
+| A5 | **Filtro de categoria exclui encoder/reranker/audio do inventario** | `crates/souls_llm_cloud_arena/src/domain.rs:114-126` e `crates/souls_llm_inventory/src/registry.rs:1514-1539` filtram `embed`, `bge-`, `rerank`, `whisper`, `kokoro`, `piper`, `minilm` como *non-conversational utility repos* | **Decisao de produto, nao bug.** Se adotar recuperacao semantica local para o cofre, separar o filtro do *model router* do filtro do *inventario* | Baixa / HIPOTESE |
+| A6 | **Crate `souls_anthropophagy` nunca examinado** | Commit `5ccf1ac` entrou com `.agents/skills/souls-anthropophagy` + `crates/souls_anthropophagy`, sem leitura nem teste deste orquestrador | Revisar integracao no `AppState` e cobrir com testes antes do `v1.0.0` | Media |
+| A7 | **A/B de KV cache inconclusiva** | `ledger.jsonl`: `ctl_1` 106,41 / `cand(--long 16384)` 106,06 / `ctl_2` 97,46 → **drift 9,2%** entre controles (timeout separou o ultimo bloco). `-ctk/-ctv` e do `ManagedLlamaServer`, nao do config do `bench.py` | (a) rerodar a triade em bloco contiguo; (b) implementar a variacao de KV no servidor para A/B real | Alta (medicao) / Media (codigo) |
+| A8 | **Placares `Type 1` de Aion/Dory sob host ocupado** | Aion **16,5 tok/s** (18,9% do teto), Dory **18,5** (49,3%) vs parallax 47,7 (80,4%) e LFM3 ~97–108. Havia 24 processos graficos (YouTube/Chrome) na GPU | **Nao e bug.** Rerodar com host ocioso antes de confiar no ROI; registrar `% GPU`/`temp` junto do placar | Operacional |
+
+**Ja resolvidos (fora desta fila):** VQA real no `Type 3`, chave `mmproj_filename`, limpeza do vault, `rc=0` em aborto termico, tabela do Type 3, os 3 downloads, as 9 ondas curtas. Ver secoes anteriores deste arquivo.
+
 
 
 

@@ -3,10 +3,13 @@
 //! Never touches `%TEMP%` or `%APPDATA%` (`AGENTS.md` §1.4) and cleans up deterministically on Drop.
 
 use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
 
 use crate::error::AnthropophagyError;
 use crate::harvester::process::run_bounded_command;
+
+static WS_ALLOC_SEQ: AtomicU64 = AtomicU64::new(1);
 
 /// Ephemeral workspace directory with RAII cleanup.
 pub struct EphemeralWorkspace {
@@ -21,14 +24,19 @@ impl EphemeralWorkspace {
         let safe_slug: String = slug
             .chars()
             .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+            .take(16)
             .collect();
-        let nanos = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_nanos())
-            .unwrap_or(0);
-        let dir_name = format!("{safe_slug}_{nanos}");
+        let short_slug = safe_slug.trim_matches('_');
+        let prefix = if short_slug.is_empty() {
+            "repo"
+        } else {
+            short_slug
+        };
+        let pid = std::process::id();
+        let seq = WS_ALLOC_SEQ.fetch_add(1, Ordering::Relaxed);
+        let dir_name = format!("{prefix}_{pid}_{seq}");
         let path = workspaces_root.join(dir_name);
-        std::fs::create_dir_all(&path)?;
+        std::fs::create_dir(&path)?;
         Ok(Self {
             path,
             auto_cleanup: true,
@@ -48,20 +56,35 @@ impl EphemeralWorkspace {
         &self.path
     }
 
-    /// Performs a shallow blobless clone into this workspace and returns the short HEAD SHA.
+    /// Performs a shallow blobless clone into this workspace and returns the 10-char HEAD SHA.
     pub async fn clone_shallow(
         &self,
         repo_url: &str,
         timeout: Duration,
     ) -> Result<String, AnthropophagyError> {
+        let trimmed_url = repo_url.trim();
+        if trimmed_url.is_empty() || trimmed_url.starts_with('-') {
+            return Err(AnthropophagyError::Validation(
+                "Invalid repository URL for git clone".to_string(),
+            ));
+        }
         let target = self.path.to_string_lossy().to_string();
         let blobless_args = vec![
+            "-c".to_string(),
+            "protocol.ext.allow=never".to_string(),
+            "-c".to_string(),
+            "core.symlinks=false".to_string(),
+            "-c".to_string(),
+            "core.fsmonitor=false".to_string(),
+            "-c".to_string(),
+            "core.hooksPath=NUL".to_string(),
             "clone".to_string(),
             "--depth".to_string(),
             "1".to_string(),
             "--filter=blob:none".to_string(),
             "--single-branch".to_string(),
-            repo_url.to_string(),
+            "--".to_string(),
+            trimmed_url.to_string(),
             target.clone(),
         ];
 
@@ -70,10 +93,19 @@ impl EphemeralWorkspace {
             // Clean partial dir before fallback clone (e.g., local file:// remote rejecting --filter)
             remove_dir_contents(&self.path);
             let fallback_args = vec![
+                "-c".to_string(),
+                "protocol.ext.allow=never".to_string(),
+                "-c".to_string(),
+                "core.symlinks=false".to_string(),
+                "-c".to_string(),
+                "core.fsmonitor=false".to_string(),
+                "-c".to_string(),
+                "core.hooksPath=NUL".to_string(),
                 "clone".to_string(),
                 "--depth".to_string(),
                 "1".to_string(),
-                repo_url.to_string(),
+                "--".to_string(),
+                trimmed_url.to_string(),
                 target,
             ];
             let fb = run_bounded_command(Path::new("git"), &fallback_args, None, timeout, false)
@@ -90,7 +122,7 @@ impl EphemeralWorkspace {
 
         let rev_args = vec![
             "rev-parse".to_string(),
-            "--short".to_string(),
+            "--short=10".to_string(),
             "HEAD".to_string(),
         ];
         let rev = run_bounded_command(
@@ -104,6 +136,38 @@ impl EphemeralWorkspace {
 
         Ok(rev.stdout.trim().to_string())
     }
+
+    /// Asynchronously cleans up the ephemeral workspace on a blocking thread with backoff.
+    pub async fn cleanup(mut self) {
+        if !self.auto_cleanup {
+            return;
+        }
+        self.auto_cleanup = false;
+        let path = self.path.clone();
+        let _ = tokio::task::spawn_blocking(move || {
+            cleanup_with_retries(&path, &[50, 100, 200]);
+        })
+        .await;
+    }
+}
+
+fn cleanup_with_retries(path: &Path, backoffs_ms: &[u64]) {
+    if !path.exists() {
+        return;
+    }
+    if remove_dir_all_force_writable(path).is_ok() {
+        return;
+    }
+    for ms in backoffs_ms {
+        std::thread::sleep(Duration::from_millis(*ms));
+        if remove_dir_all_force_writable(path).is_ok() {
+            return;
+        }
+    }
+    tracing::warn!(
+        "Failed to fully remove ephemeral Anthropophagy workspace '{}' after retries",
+        path.display()
+    );
 }
 
 impl Drop for EphemeralWorkspace {
@@ -111,12 +175,7 @@ impl Drop for EphemeralWorkspace {
         if !self.auto_cleanup || !self.path.exists() {
             return;
         }
-        for _ in 0..3 {
-            if remove_dir_all_force_writable(&self.path).is_ok() {
-                return;
-            }
-            std::thread::sleep(Duration::from_millis(40));
-        }
+        cleanup_with_retries(&self.path, &[40, 40]);
     }
 }
 

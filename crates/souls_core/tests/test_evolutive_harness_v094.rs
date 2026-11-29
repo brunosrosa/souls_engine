@@ -230,8 +230,8 @@ fn test_v094_cordis_lifo_coeffects_and_hemispheric_drift_rollback() {
     assert_eq!(cordis.select_query_aware_cues("Corrigir bug no arquivo .rs via cargo test").len(), 1);
 }
 
-#[test]
-fn test_v094_catnap_preemption_gates_backoff_and_runmark() {
+#[tokio::test]
+async fn test_v094_catnap_preemption_gates_backoff_and_runmark() {
     let monitor = CatnapMonitor::new(CatnapConfigDto::default());
     let (allowed_now, _) = monitor.evaluate_gate(0, 54.0, 5.0, 14);
     assert!(!allowed_now, "Should not catnap before min_idle_secs=180");
@@ -254,9 +254,14 @@ fn test_v094_catnap_preemption_gates_backoff_and_runmark() {
     assert!(!monitor.check_thermal_abort_in_flight(65.0));
     assert!(monitor.check_thermal_abort_in_flight(68.5));
 
-    // Round-robin cycling across all 6 canonical slice kinds (including obsidian_wiki_sync)
-    let rr: Vec<&str> = (0..6).map(|_| monitor.next_round_robin_slice_kind()).collect();
+    // Round-robin cycling across all 7 canonical slice kinds (including obsidian_wiki_sync & anthropophagy_drift_check)
+    let rr: Vec<&str> = (0..7).map(|_| monitor.next_round_robin_slice_kind()).collect();
     assert!(rr.contains(&"obsidian_wiki_sync"));
+    assert!(rr.contains(&"anthropophagy_drift_check"));
+    assert!(is_lightweight_zero_vram_slice("anthropophagy_drift_check"));
+    let (allowed_drift_hot, _) =
+        monitor.evaluate_gate_for_slice(0, 65.0, 6.0, 14, Some("anthropophagy_drift_check"));
+    assert!(allowed_drift_hot);
     assert_ne!(rr[0], rr[1]);
 
     let (blocked_active, _) = monitor.evaluate_gate(1, 54.0, 6.0, 14);
@@ -264,7 +269,12 @@ fn test_v094_catnap_preemption_gates_backoff_and_runmark() {
 
     monitor.begin_slice("cursor_1");
     assert!(!monitor.check_preempted());
+    let notify = monitor.preempt_notify();
+    let notified = notify.notified();
+    tokio::pin!(notified);
+    notified.as_mut().enable();
     monitor.notify_activity();
+    notified.await;
     assert!(monitor.check_preempted());
     let snap = monitor.snapshot_state();
     assert_eq!(snap.state, "preempted");

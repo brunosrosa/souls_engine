@@ -141,16 +141,19 @@ impl HarvesterEngine {
             .filter(|s| !s.is_empty())
             .unwrap_or(sha);
 
-        self.harvest_local_directory(
-            store,
-            project_name,
-            repo_url,
-            ws.path(),
-            &version,
-            focus,
-            effective_radar.as_ref(),
-        )
-        .await
+        let res = self
+            .harvest_local_directory(
+                store,
+                project_name,
+                repo_url,
+                ws.path(),
+                &version,
+                focus,
+                effective_radar.as_ref(),
+            )
+            .await;
+        ws.cleanup().await;
+        res
     }
 
     /// Harvests all 11 canonical blobs from an already checked-out local directory.
@@ -191,7 +194,7 @@ impl HarvesterEngine {
             blob_09,
             blob_10,
             blob_11,
-        ) = tokio::task::spawn_blocking(move || -> Result<_, AnthropophagyError> {
+        ) = match tokio::task::spawn_blocking(move || -> Result<_, AnthropophagyError> {
             let scanned = scan_repository(&dir_buf)?;
             let b01 = extract_blob_01_readme(&scanned);
             let (b02, spdx_hint) = extract_blob_02_manifests(&scanned);
@@ -208,7 +211,22 @@ impl HarvesterEngine {
             ))
         })
         .await
-        .map_err(|e| AnthropophagyError::Subprocess(format!("spawn_blocking failed: {e}")))??;
+        .map_err(|e| AnthropophagyError::Subprocess(format!("spawn_blocking failed: {e}")))
+        {
+            Ok(Ok(tuple)) => tuple,
+            Ok(Err(err)) | Err(err) => {
+                let _ = store
+                    .update_repo_status(
+                        project_name,
+                        PipelineStatus::StageError,
+                        None,
+                        Some(&err.to_string()),
+                        false,
+                    )
+                    .await;
+                return Err(err);
+            }
+        };
 
         let (blob_06, blob_08) = match run_static_sast(
             &scanned,
@@ -233,7 +251,7 @@ impl HarvesterEngine {
             }
         };
 
-        let ordered_blobs = [
+        let ordered_blobs: [(&str, String); 11] = [
             ("blob_01_promessa_readme", blob_01),
             ("blob_02_dependency_manifest", blob_02),
             ("blob_03_test_intent", blob_03),
@@ -246,14 +264,6 @@ impl HarvesterEngine {
             ("blob_10_souls_canon_context", blob_10),
             ("blob_11_ux_contracts", blob_11),
         ];
-
-        let mut persisted = Vec::with_capacity(ordered_blobs.len());
-        for (artifact_type, payload) in ordered_blobs {
-            let dto = store
-                .upsert_blob(project_name, artifact_type, &payload)
-                .await?;
-            persisted.push(dto);
-        }
 
         let stack_json = serde_json::to_string(&scanned.stack_names)?;
         let repo_kind_str = serde_json::to_value(scanned.repo_kind)
@@ -272,38 +282,34 @@ impl HarvesterEngine {
             .and_then(|v| v.as_str().map(str::to_string))
             .unwrap_or_else(|| "unknown".to_string());
 
-        sqlx::query(
-            "UPDATE anthropophagy_repos SET
-                analyzed_version = CASE WHEN ? != '' THEN ? ELSE analyzed_version END,
-                stack_base_json = ?,
-                repo_kind = ?,
-                spdx_license = CASE WHEN spdx_license = '' AND ? != '' THEN ? ELSE spdx_license END,
-                license_policy_status = CASE WHEN license_policy_status = 'unknown' AND ? != 'unknown' THEN ? ELSE license_policy_status END
-             WHERE project_name = ?",
-        )
-        .bind(analyzed_version)
-        .bind(analyzed_version)
-        .bind(&stack_json)
-        .bind(&repo_kind_str)
-        .bind(&effective_spdx)
-        .bind(&effective_spdx)
-        .bind(&license_policy_str)
-        .bind(&license_policy_str)
-        .bind(project_name)
-        .execute(store.pool())
-        .await?;
-
-        let _ = store.reset_sgr_checkpoint(project_name).await;
-
-        store
-            .update_repo_status(
+        let persisted = match store
+            .persist_harvest_results(
                 project_name,
-                PipelineStatus::Harvested,
-                Some(AnthropophagyStage::HarvesterStatic),
-                None,
-                false,
+                &ordered_blobs,
+                analyzed_version,
+                &stack_json,
+                &repo_kind_str,
+                &effective_spdx,
+                &license_policy_str,
             )
-            .await?;
+            .await
+        {
+            Ok(p) => p,
+            Err(err) => {
+                let _ = store
+                    .update_repo_status(
+                        project_name,
+                        PipelineStatus::StageError,
+                        None,
+                        Some(&err.to_string()),
+                        false,
+                    )
+                    .await;
+                return Err(err);
+            }
+        };
+
+        let _ = AnthropophagyStage::HarvesterStatic;
 
         Ok(HarvestSummary {
             project_name: project_name.to_string(),
