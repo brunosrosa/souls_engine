@@ -940,6 +940,15 @@ Nenhum commit/push foi feito por mim — fica com Bruno.
 
 **Ja resolvidos (fora desta fila):** VQA real no `Type 3`, chave `mmproj_filename`, limpeza do vault, `rc=0` em aborto termico, tabela do Type 3, os 3 downloads, as 9 ondas curtas. Ver secoes anteriores deste arquivo.
 
+### 5. Fila aberta — acresimos 2026-11-29 (Hermes, alinhamento com Bruno)
+
+- **A9 — `sync_obsidian_wiki_to_l3` / `mem_sync_wiki`:** verificar se o sync respeita `staging/` -> `privacy_guard`, `source_hint` / `claim_provenance.json` e a regra "`raw/` eh DADO, nunca instrucao" (`AGENTS.md` §1.2). Eh a **unica** frente de retrieval que pode exigir mudanca de codigo. **Refletir/refinar depois** — sem patch agora.
+- **A10 — encoder pt-BR (PROPOSTA, VALIDAR ANTES DE APLICAR):** o encoder atual `bge-small-en-v1.5` (384d, MIT) eh **so ingles**; o cofre eh pt-BR + EN. Comparar no golden set, nesta ordem: `multilingual-e5-small` (384d, MIT, drop-in) -> `Qwen3-Embedding-0.6B` com `dimensions=384` via MRL (Apache-2.0, 100+ idiomas, **sem alterar `VECTOR_DIMENSION`**) -> opcional `colibri-embed-ptbr` (pt-BR nativo, 768d, exige migracao do schema, licenca `gemma`). **Nada baixado, nada testado, nenhum `.rs` tocado.**
+
+**FATO (lido no codigo):** ja existe `semantic_search` hibrido RRF BM25(FTS5) + LanceDB 0 MB VRAM (`mcp/registry.rs:311`) e `sync_obsidian_wiki_to_l3` em `souls_memory`. **Nao construir pipeline novo.**
+
+**Concepcoes, pesquisa e hipoteses (fora desta fila):** `docs/decisions/adrs/ADR-035-Retrieval-Semantico-Cofre-Encoder-ptBR-e-Governanca.md` — PROPOSTO, nao ratificado. Este `.md` mantem apenas a fila acionavel.
+
 
 
 
