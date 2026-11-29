@@ -906,6 +906,21 @@ Nenhum commit/push foi feito por mim — fica com Bruno.
 - **VQA real no `Type 3` segue pendente** (feature nova, não bug): o Type 3 hoje declara honestamente `NO_INFERENCE`. Implementar exige pipeline multimodal, imagem de teste e validação nova.
 - **Publicação:** `5ccf1ac..a5df93a main -> main`; `git status` limpo. **Ressalva:** `f4f988f` saiu com mensagem `docs(...)` mas contém os 4 `.rs` do `souls_llm_local_arena` + o `.md` (o `git add` do commit de crate avisou sobre `src/bin/` e os arquivos ficaram *staged*). Histórico já publicado, **não reescrito**.
 
+---
+
+## Rodada `2026-11-29` (parte 2) — VQA real, limpeza do vault, 3 downloads e ondas curtas
+
+**Classificação:** FEATURE · BUG (metadado) · MELHORIA · HEURÍSTICA. Sem PII. Autorização explícita do operador (3 frentes).
+
+- **FEATURE — VQA real no `Type 3`.** `type3_vision.rs` passa a executar `llama-mtmd-cli.exe -m <modelo> --mmproj <sidecar> --image <fixture> -p <prompt> -n 24 -ngl 99` com watchdog de 120 s. Fixture: PNG de cor solida gerado em `.souls_data/fixtures/` (`vqa_red/green/blue.png` + `vqa_cases.json`). Novos campos `vqa_latency_ms` / `vqa_response` em `MultimodalVisionResult` (`#[serde(default)]`). **`multimodal_ttft_ms` permanece 0.0 — nao e TTFT por token e nao foi fabricado.** Status: `VQA_QUALIFIED` / `VQA_FAILED` / `SIDECAR_PAIRED_NO_INFERENCE` / `SKIPPED_NO_SIDECAR_NO_INFERENCE`. `vault.rs` so pontua `score_vision_vqa = 1.0` com `VQA_QUALIFIED`. **Evidencia:** `[i] VQA: QUALIFIED | 11015 ms | resp="vermelho"` no `qwen2-5-vl-3b-instruct-q4-k-m`.
+- **BUG (metadado) — chave errada no manifest.** O `model_manifest.json` do Qwen2.5-VL declarava `has_mmproj: true` com a chave **`mmproj_file`**, mas `scanner.rs:120` le **`mmproj_filename`**. Como o manifest existe, o fallback de siblings nao roda → `has_mmproj=true` com `mmproj_path=None` → `SKIPPED_NO_SIDECAR`. **Correcao pelo mecanismo nativo:** adicionada `mmproj_filename` aos 2 manifests. **FATO relevante:** o `mmproj-F16.gguf` (1.338.428.256 bytes, header GGUF valido) **ja existia** no diretorio do modelo — o download de 1,27 GB foi redundante e **foi removido**. Nao houve UPDATE manual no SQLite.
+- **MELHORIA — tabela do Type 3.** `reporters/terminal.rs` exibia `projection_latency_ms` (~0,2 ms, inspecao de metadados) rotulado como `Latency`, sugerindo inferencia instantanea. Passa a exibir **`vqa_latency_ms`** (latencia real da inferencia).
+- **MELHORIA — limpeza do vault** (backup `souls_heuristic_vault.db.bak-20261129`, 25 MB): 45 linhas fantasma removidas de `local_models` (46→1); `module_type` corrigido para 1 `CLASSIFIER`, 3 `DRAFTER`, 21 `PRIMARY_LLM`; `tier1_passed` 0→18. Os 5 registros `ativo=0` foram **mantidos** (historico de `deactivation_reason`).
+- **MELHORIA — 3 downloads** para `%LOCALAPPDATA%\hermes\models`: `NVIDIA-Nemotron-Labs-Dory1.0-4B-Q5_K_M.gguf` (3.503 MB), `parallax-2-mini.Q3_K_M.gguf` (2.211 MB), `Aion-1.0-Instruct-2.3B-Q4_K_M.gguf` (1.500 MB, repo `Xylolabs` — o repo oficial da Microsoft nao publica GGUF). Hard links em `llm_local_models/tier_1_master_dgpu/<slug>/` + `model_manifest.json` por modelo. `souls_arena sync`: **23 modelos**, 1 hard link criado, 0 obsoletos reintroduzidos.
+- **ONDAS CURTAS — 9/9 `ok`, todos `N=1`**, 1 job de GPU por vez, mediana de 6: `Type 1/2/5` em Dory1.0, parallax-2-mini e Aion. Destaques: Aion `Type 2` HardEval **60,0%** (`PROVISIONAL_HARD…`), `Type 5` `PASS_STABLE` (32k); nenhum aborto termico. O teto de 540 s cortou a 1ª passada antes das 2 ultimas do Aion, que foram completadas em seguida.
+- **Validacao:** `cargo check --lib` + `--bin` OK, **`cargo test --lib` 28/28**, build release OK, `souls_arena.exe` reimplantado. Engine `healthy` (`v0.9.4+8`).
+- **HEURISTICA — 1ª tentativa de VQA falhou sob carga de download** (`VQA_FAILED`); com GPU livre qualificou em 11 s. **Regra:** nunca rodar benchmark de GPU concorrentemente com download/ingestao pesada.
+
 
 
 
