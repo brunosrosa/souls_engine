@@ -2,16 +2,18 @@
 //! (`ParetoBanditRouter`, `CloudArenaCoordinator`, frontier Cloud APIs, warm `llama-server` /
 //! `InferenceRuntime`, `AgenticHarnessDispatcher`, SSE broadcast, Catnap drift scan, and exports).
 
+#![forbid(unsafe_code)]
+
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::sync::{Arc, OnceLock};
+use std::time::{Duration, Instant, SystemTime};
 
 use async_trait::async_trait;
 use serde_json::{json, Value};
 use souls_anthropophagy::{
-    cleanup_orphaned_workspaces, AnthropophagyConfigStore, AnthropophagyError,
+    cleanup_orphaned_workspaces, normalize_repo_url, AnthropophagyConfigStore, AnthropophagyError,
     AnthropophagyEventSink, AnthropophagyLlmPort, AnthropophagyOrchestrator, AnthropophagyStore,
     GitHubRadarClient, HarvesterConfig, HarvesterEngine,
 };
@@ -25,15 +27,120 @@ use souls_model_router::{
 use souls_protocol::{
     AnthropophagyLlmRequest, AnthropophagyLlmResponse, AnthropophagyQueryFilterDto,
     AnthropophagySolutionDto, AnthropophagySseEvent, BatchCostEstimateDto, BatchRunRequestDto,
-    PipelineStatus, StageExecutionMode, StagePreset,
+    GitHubRateLimitDto, PipelineStatus, SidecarHealthDto, StageExecutionMode, StagePreset,
 };
-use tokio::sync::{broadcast, RwLock};
+use tokio::sync::{broadcast, Notify, RwLock};
 use tracing::{info, warn};
 
 static TEST_ANTHRO_SEQ: AtomicU64 = AtomicU64::new(1);
 
-/// Reads an API key / token credential from process env first, then `.souls_data/credentials.env`
-/// and `%LOCALAPPDATA%/hermes/{.env,credentials.env}`.
+type EnvCacheMap = HashMap<PathBuf, (Instant, Option<SystemTime>, HashMap<String, String>)>;
+static ENV_FILE_CACHE: OnceLock<std::sync::Mutex<EnvCacheMap>> = OnceLock::new();
+const ENV_CACHE_TTL: Duration = Duration::from_secs(5);
+
+/// Canonicalizes a repository identifier (`owner/repo`, URL, `.git`, case) for lookup/write calls.
+pub fn normalize_project_name_arg(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return String::new();
+    }
+    normalize_repo_url(trimmed)
+        .map(|c| c.project_name)
+        .unwrap_or_else(|_| trimmed.to_ascii_lowercase())
+}
+
+/// Strict allowlist for `StageExecutionMode::AgenticCli` providers (forbids arbitrary `Custom` binaries).
+pub fn validate_agentic_cli_provider(
+    provider_id: Option<&str>,
+) -> Result<AgenticCliKind, AnthropophagyError> {
+    let raw = provider_id
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("claude");
+    match raw.to_ascii_lowercase().as_str() {
+        "agy" | "antigravity" => Ok(AgenticCliKind::Antigravity),
+        "claude" | "claudecode" | "claude-code" => Ok(AgenticCliKind::ClaudeCode),
+        "codex" => Ok(AgenticCliKind::Codex),
+        other => Err(AnthropophagyError::InvalidInput(format!(
+            "Provedor de CLI agêntico '{other}' não permitido pela allowlist (use 'claude', 'codex' ou 'agy')."
+        ))),
+    }
+}
+
+/// Validates budget, clamps concurrency, and normalizes project names on a batch run request.
+pub(crate) fn normalize_and_validate_run_request(
+    mut req: BatchRunRequestDto,
+) -> Result<BatchRunRequestDto, String> {
+    if let Some(cap) = req.max_batch_cost_usd {
+        if !cap.is_finite() || cap < 0.0 {
+            return Err(
+                "max_batch_cost_usd inválido: deve ser número finito >= 0.0.".to_string(),
+            );
+        }
+    }
+    req.max_concurrency = req.max_concurrency.map(|c| c.clamp(1, 8));
+    req.project_names = req
+        .project_names
+        .into_iter()
+        .map(|p| normalize_project_name_arg(&p))
+        .filter(|p| !p.is_empty())
+        .collect();
+    req.batch_id = req
+        .batch_id
+        .map(|b| b.trim().to_string())
+        .filter(|b| !b.is_empty());
+    Ok(req)
+}
+
+/// Enforces promotion readiness guardrails before writing a solution into L2 memory.
+pub(crate) fn check_promotion_eligibility(
+    sol: &AnthropophagySolutionDto,
+    force: bool,
+) -> Result<(), String> {
+    if force {
+        return Ok(());
+    }
+    if sol.analyzed_at.is_none() {
+        return Err(
+            "Repositório ainda não foi analisado completamente; execute a Síntese antes de promover (ou informe force=true)."
+                .to_string(),
+        );
+    }
+    if matches!(
+        sol.pipeline_status,
+        PipelineStatus::Rejected | PipelineStatus::ShortCircuited
+    ) || sol.embargo_status == souls_protocol::EmbargoStatus::Embargoed
+    {
+        return Err(
+            "Solução rejeitada, descartada ou embargada não pode ser promovida ao Hipocampo sem override explícito (force=true)."
+                .to_string(),
+        );
+    }
+    Ok(())
+}
+
+fn parse_env_map(raw: &str) -> HashMap<String, String> {
+    let mut map = HashMap::new();
+    for line in raw.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            continue;
+        }
+        let stripped = trimmed.strip_prefix("export ").unwrap_or(trimmed).trim();
+        let Some((k, v)) = stripped.split_once('=') else {
+            continue;
+        };
+        let key = k.trim();
+        let clean_v = v.trim().trim_matches(['"', '\'']).trim();
+        if !key.is_empty() && !clean_v.is_empty() {
+            map.insert(key.to_string(), clean_v.to_string());
+        }
+    }
+    map
+}
+
+/// Reads an API key / token credential from process env first, then cached `.souls_data/credentials.env`
+/// and `%LOCALAPPDATA%/hermes/{.env,credentials.env}` (5s TTL + mtime check).
 pub fn resolve_env_credential(env_key: &str) -> Option<String> {
     if env_key.trim().is_empty() {
         return None;
@@ -52,24 +159,33 @@ pub fn resolve_env_credential(env_key: &str) -> Option<String> {
         hermes_dir.join("credentials.env"),
     ];
 
+    let cache = ENV_FILE_CACHE.get_or_init(|| std::sync::Mutex::new(HashMap::new()));
+    let now = Instant::now();
+
     for file in candidate_files {
-        if let Ok(raw) = std::fs::read_to_string(&file) {
-            for line in raw.lines() {
-                let trimmed = line.trim();
-                if trimmed.is_empty() || trimmed.starts_with('#') {
-                    continue;
-                }
-                let stripped = trimmed.strip_prefix("export ").unwrap_or(trimmed).trim();
-                let Some((k, v)) = stripped.split_once('=') else {
-                    continue;
-                };
-                if k.trim() == env_key {
-                    let clean_v = v.trim().trim_matches(['"', '\'']).trim();
-                    if !clean_v.is_empty() {
-                        return Some(clean_v.to_string());
+        let current_mtime = std::fs::metadata(&file).ok().and_then(|m| m.modified().ok());
+        if let Ok(guard) = cache.lock() {
+            if let Some((cached_at, cached_mtime, map)) = guard.get(&file) {
+                if now.duration_since(*cached_at) < ENV_CACHE_TTL && *cached_mtime == current_mtime
+                {
+                    if let Some(found) = map.get(env_key) {
+                        return Some(found.clone());
                     }
+                    continue;
                 }
             }
+        }
+
+        let map = match std::fs::read_to_string(&file) {
+            Ok(raw) => parse_env_map(&raw),
+            Err(_) => HashMap::new(),
+        };
+        let found = map.get(env_key).cloned();
+        if let Ok(mut guard) = cache.lock() {
+            guard.insert(file, (now, current_mtime, map));
+        }
+        if found.is_some() {
+            return found;
         }
     }
     None
@@ -104,11 +220,10 @@ impl AnthropophagyEventSink for BroadcastAnthropophagySink {
 pub struct UnifiedAnthropophagyLlmGateway {
     http: reqwest::Client,
     runtime: Arc<InferenceRuntime>,
-    #[allow(dead_code)]
     router: Arc<ParetoBanditRouter>,
     cloud_arena: Arc<CloudArenaCoordinator>,
     cooldowns: Arc<CooldownManager>,
-    workspace_root: PathBuf,
+    workspaces_root: PathBuf,
 }
 
 impl UnifiedAnthropophagyLlmGateway {
@@ -116,7 +231,7 @@ impl UnifiedAnthropophagyLlmGateway {
         runtime: Arc<InferenceRuntime>,
         router: Arc<ParetoBanditRouter>,
         cloud_arena: Arc<CloudArenaCoordinator>,
-        workspace_root: PathBuf,
+        workspaces_root: PathBuf,
     ) -> Self {
         let http = reqwest::Client::builder()
             .timeout(Duration::from_secs(180))
@@ -128,8 +243,41 @@ impl UnifiedAnthropophagyLlmGateway {
             router,
             cloud_arena,
             cooldowns: Arc::new(CooldownManager::new()),
-            workspace_root,
+            workspaces_root,
         }
+    }
+
+    fn record_transport_incident(&self, cooldown_key: &str, err: &reqwest::Error) {
+        let kind = if err.is_timeout() {
+            IncidentKind::Timeout
+        } else {
+            IncidentKind::NetworkError
+        };
+        self.cooldowns.record_incident(cooldown_key, kind, None);
+        self.router.record_incident(cooldown_key, kind, None);
+    }
+
+    fn record_status_incident(
+        &self,
+        cooldown_key: &str,
+        status: reqwest::StatusCode,
+        headers: &[(String, String)],
+    ) {
+        let kind = if status.as_u16() == 429 {
+            IncidentKind::RateLimited429
+        } else {
+            IncidentKind::ServerUnavailable500
+        };
+        let now_sec = chrono::Utc::now().timestamp();
+        self.cooldowns
+            .record_incident_with_headers(cooldown_key, kind, headers.iter().map(|(k, v)| (k.as_str(), v.as_str())), now_sec);
+        self.router
+            .record_incident_with_headers(cooldown_key, kind, headers.iter().map(|(k, v)| (k.as_str(), v.as_str())));
+    }
+
+    fn record_provider_success(&self, cooldown_key: &str) {
+        self.cooldowns.record_success(cooldown_key);
+        self.router.record_success(cooldown_key);
     }
 
     async fn resolve_autopareto_candidates(&self, req: &AnthropophagyLlmRequest) -> Vec<String> {
@@ -189,6 +337,7 @@ impl UnifiedAnthropophagyLlmGateway {
             .unwrap_or_else(|| CloudProvider::from_model_id_and_type(raw_model_id, "CLOUD"));
 
         if direct_provider != CloudProvider::LocalSilicon
+            && direct_provider != CloudProvider::Bedrock
             && !matches!(direct_provider, CloudProvider::Custom(_))
         {
             let env_name = direct_provider.auth_header_env();
@@ -203,12 +352,13 @@ impl UnifiedAnthropophagyLlmGateway {
             }
         }
 
-        // Fall back to OpenRouter aggregator if available (supports provider/model slugs directly)
+        // Fall back to OpenRouter aggregator if available (supports vendor/model slugs directly)
         if let Some(or_key) = resolve_env_credential("OPENROUTER_API_KEY") {
             let model = if raw_model_id.contains('/') {
                 raw_model_id.to_string()
             } else {
-                format!("{}/{}", direct_provider.canonical_slug(), raw_model_id)
+                let vendor = openrouter_vendor_slug(&direct_provider);
+                format!("{vendor}/{raw_model_id}")
             };
             return Some((
                 CloudProvider::OpenRouter,
@@ -227,6 +377,7 @@ impl UnifiedAnthropophagyLlmGateway {
         base_url: &str,
         api_key: &str,
         model: &str,
+        cooldown_key: &str,
         req: &AnthropophagyLlmRequest,
     ) -> Result<AnthropophagyLlmResponse, AnthropophagyError> {
         let start = Instant::now();
@@ -234,16 +385,29 @@ impl UnifiedAnthropophagyLlmGateway {
 
         let result = match provider {
             CloudProvider::Anthropic => {
-                self.call_anthropic(base_url, api_key, model, req, timeout)
+                self.call_anthropic(base_url, api_key, model, cooldown_key, req, timeout)
                     .await
             }
             CloudProvider::Gemini => {
-                self.call_gemini(base_url, api_key, model, req, timeout)
+                self.call_gemini(base_url, api_key, model, cooldown_key, req, timeout)
                     .await
             }
+            CloudProvider::Bedrock => {
+                return Err(AnthropophagyError::Llm(
+                    "Provedor Bedrock direto não suporta API OpenAI/chat-completions; configure OpenRouter.".to_string(),
+                ));
+            }
             _ => {
-                self.call_openai_compatible(provider, base_url, api_key, model, req, timeout)
-                    .await
+                self.call_openai_compatible(
+                    provider,
+                    base_url,
+                    api_key,
+                    model,
+                    cooldown_key,
+                    req,
+                    timeout,
+                )
+                .await
             }
         };
 
@@ -260,12 +424,48 @@ impl UnifiedAnthropophagyLlmGateway {
         Ok(resp)
     }
 
+    async fn check_http_status(
+        &self,
+        provider_label: &str,
+        model: &str,
+        cooldown_key: &str,
+        resp: reqwest::Response,
+    ) -> Result<reqwest::Response, AnthropophagyError> {
+        let status = resp.status();
+        if status.is_success() {
+            return Ok(resp);
+        }
+        let headers: Vec<(String, String)> = resp
+            .headers()
+            .iter()
+            .filter_map(|(k, v)| {
+                v.to_str()
+                    .ok()
+                    .map(|val| (k.as_str().to_string(), val.to_string()))
+            })
+            .collect();
+        if status.as_u16() == 429 || status.is_server_error() {
+            self.record_status_incident(cooldown_key, status, &headers);
+            let txt = resp.text().await.unwrap_or_default();
+            return Err(AnthropophagyError::Llm(format!(
+                "{provider_label} HTTP {status} ({model}): {}",
+                truncate_preview(&txt, 240)
+            )));
+        }
+        let txt = resp.text().await.unwrap_or_default();
+        Err(AnthropophagyError::Llm(format!(
+            "{provider_label} rejected request ({status}) for {model}: {}",
+            truncate_preview(&txt, 240)
+        )))
+    }
+
     async fn call_openai_compatible(
         &self,
         provider: &CloudProvider,
         base_url: &str,
         api_key: &str,
         model: &str,
+        cooldown_key: &str,
         req: &AnthropophagyLlmRequest,
         timeout: Duration,
     ) -> Result<AnthropophagyLlmResponse, AnthropophagyError> {
@@ -277,7 +477,7 @@ impl UnifiedAnthropophagyLlmGateway {
 
         if let Some(ref cached) = req.cached_context {
             if !cached.trim().is_empty() {
-                if *provider == CloudProvider::OpenRouter || *provider == CloudProvider::OpenAI {
+                if *provider == CloudProvider::OpenRouter {
                     messages.push(json!({
                         "role": "system",
                         "content": [{
@@ -316,42 +516,14 @@ impl UnifiedAnthropophagyLlmGateway {
                 .header("X-Title", "Souls Engine Anthropophagy");
         }
 
-        let resp = http_req
-            .json(&body)
-            .send()
-            .await
-            .map_err(|e| {
-                let kind = if e.is_timeout() {
-                    IncidentKind::Timeout
-                } else {
-                    IncidentKind::NetworkError
-                };
-                self.cooldowns.record_incident(model, kind, None);
-                AnthropophagyError::Llm(format!("Cloud HTTP error ({model}): {e}"))
-            })?;
+        let resp = http_req.json(&body).send().await.map_err(|e| {
+            self.record_transport_incident(cooldown_key, &e);
+            AnthropophagyError::Llm(format!("Cloud HTTP error ({model}): {}", e.without_url()))
+        })?;
 
-        let status = resp.status();
-        if status.as_u16() == 429 || status.is_server_error() {
-            let kind = if status.as_u16() == 429 {
-                IncidentKind::RateLimited429
-            } else {
-                IncidentKind::ServerUnavailable500
-            };
-            self.cooldowns.record_incident(model, kind, None);
-            let txt = resp.text().await.unwrap_or_default();
-            return Err(AnthropophagyError::Llm(format!(
-                "Cloud API HTTP {status} for {model}: {}",
-                truncate_preview(&txt, 240)
-            )));
-        }
-
-        if !status.is_success() {
-            let txt = resp.text().await.unwrap_or_default();
-            return Err(AnthropophagyError::Llm(format!(
-                "Cloud API rejected request ({status}) for {model}: {}",
-                truncate_preview(&txt, 240)
-            )));
-        }
+        let resp = self
+            .check_http_status("Cloud API", model, cooldown_key, resp)
+            .await?;
 
         let val: Value = resp
             .json()
@@ -378,7 +550,8 @@ impl UnifiedAnthropophagyLlmGateway {
         let input_tokens = usage
             .and_then(|u| u.get("prompt_tokens"))
             .and_then(Value::as_u64)
-            .unwrap_or_else(|| estimate_tokens_u64(&req.system_prompt) + estimate_tokens_u64(&req.user_prompt));
+            .filter(|&n| n > 0)
+            .unwrap_or_else(|| estimate_request_input_tokens(req));
         let cached_input_tokens = usage
             .and_then(|u| u.get("prompt_tokens_details"))
             .and_then(|d| d.get("cached_tokens"))
@@ -392,9 +565,15 @@ impl UnifiedAnthropophagyLlmGateway {
         let output_tokens = usage
             .and_then(|u| u.get("completion_tokens"))
             .and_then(Value::as_u64)
+            .filter(|&n| n > 0)
             .unwrap_or_else(|| estimate_tokens_u64(&content));
+        let reported_cost_usd = usage
+            .and_then(|u| u.get("cost"))
+            .and_then(Value::as_f64)
+            .filter(|c| c.is_finite() && *c >= 0.0)
+            .unwrap_or(0.0);
 
-        self.cooldowns.record_success(model);
+        self.record_provider_success(cooldown_key);
 
         Ok(AnthropophagyLlmResponse {
             content,
@@ -403,7 +582,7 @@ impl UnifiedAnthropophagyLlmGateway {
             input_tokens,
             cached_input_tokens,
             output_tokens,
-            cost_usd: 0.0,
+            cost_usd: reported_cost_usd,
             latency_ms: 0,
             used_fallback: false,
         })
@@ -414,6 +593,7 @@ impl UnifiedAnthropophagyLlmGateway {
         base_url: &str,
         api_key: &str,
         model: &str,
+        cooldown_key: &str,
         req: &AnthropophagyLlmRequest,
         timeout: Duration,
     ) -> Result<AnthropophagyLlmResponse, AnthropophagyError> {
@@ -450,31 +630,13 @@ impl UnifiedAnthropophagyLlmGateway {
             .send()
             .await
             .map_err(|e| {
-                self.cooldowns.record_incident(model, IncidentKind::NetworkError, None);
-                AnthropophagyError::Llm(format!("Anthropic HTTP error ({model}): {e}"))
+                self.record_transport_incident(cooldown_key, &e);
+                AnthropophagyError::Llm(format!("Anthropic HTTP error ({model}): {}", e.without_url()))
             })?;
 
-        let status = resp.status();
-        if status.as_u16() == 429 || status.is_server_error() {
-            let kind = if status.as_u16() == 429 {
-                IncidentKind::RateLimited429
-            } else {
-                IncidentKind::ServerUnavailable500
-            };
-            self.cooldowns.record_incident(model, kind, None);
-            let txt = resp.text().await.unwrap_or_default();
-            return Err(AnthropophagyError::Llm(format!(
-                "Anthropic HTTP {status}: {}",
-                truncate_preview(&txt, 240)
-            )));
-        }
-        if !status.is_success() {
-            let txt = resp.text().await.unwrap_or_default();
-            return Err(AnthropophagyError::Llm(format!(
-                "Anthropic error {status}: {}",
-                truncate_preview(&txt, 240)
-            )));
-        }
+        let resp = self
+            .check_http_status("Anthropic", model, cooldown_key, resp)
+            .await?;
 
         let val: Value = resp
             .json()
@@ -483,11 +645,15 @@ impl UnifiedAnthropophagyLlmGateway {
         let content = val
             .get("content")
             .and_then(Value::as_array)
-            .and_then(|a| a.first())
-            .and_then(|c| c.get("text"))
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_string();
+            .map(|blocks| {
+                blocks
+                    .iter()
+                    .filter(|b| b.get("type").and_then(Value::as_str) == Some("text"))
+                    .filter_map(|b| b.get("text").and_then(Value::as_str))
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            })
+            .unwrap_or_default();
 
         if content.trim().is_empty() {
             return Err(AnthropophagyError::Llm(format!(
@@ -496,7 +662,7 @@ impl UnifiedAnthropophagyLlmGateway {
         }
 
         let usage = val.get("usage");
-        let input_tokens = usage
+        let raw_input_tokens = usage
             .and_then(|u| u.get("input_tokens"))
             .and_then(Value::as_u64)
             .unwrap_or(0);
@@ -504,12 +670,25 @@ impl UnifiedAnthropophagyLlmGateway {
             .and_then(|u| u.get("cache_read_input_tokens"))
             .and_then(Value::as_u64)
             .unwrap_or(0);
+        let cache_creation_tokens = usage
+            .and_then(|u| u.get("cache_creation_input_tokens"))
+            .and_then(Value::as_u64)
+            .unwrap_or(0);
+        let total_in = raw_input_tokens
+            .saturating_add(cached_input_tokens)
+            .saturating_add(cache_creation_tokens);
+        let input_tokens = if total_in > 0 {
+            total_in
+        } else {
+            estimate_request_input_tokens(req)
+        };
         let output_tokens = usage
             .and_then(|u| u.get("output_tokens"))
             .and_then(Value::as_u64)
-            .unwrap_or(0);
+            .filter(|&n| n > 0)
+            .unwrap_or_else(|| estimate_tokens_u64(&content));
 
-        self.cooldowns.record_success(model);
+        self.record_provider_success(cooldown_key);
 
         Ok(AnthropophagyLlmResponse {
             content,
@@ -529,14 +708,24 @@ impl UnifiedAnthropophagyLlmGateway {
         base_url: &str,
         api_key: &str,
         model: &str,
+        cooldown_key: &str,
         req: &AnthropophagyLlmRequest,
         timeout: Duration,
     ) -> Result<AnthropophagyLlmResponse, AnthropophagyError> {
+        if model.is_empty()
+            || !model
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+        {
+            return Err(AnthropophagyError::InvalidInput(format!(
+                "Identificador de modelo Gemini inválido: '{model}'"
+            )));
+        }
+
         let url = format!(
-            "{}/models/{}:generateContent?key={}",
+            "{}/models/{}:generateContent",
             base_url.trim_end_matches('/'),
-            model,
-            api_key
+            model
         );
 
         let sys_combined = match &req.cached_context {
@@ -561,36 +750,19 @@ impl UnifiedAnthropophagyLlmGateway {
         let resp = self
             .http
             .post(&url)
+            .header("x-goog-api-key", api_key)
             .timeout(timeout)
             .json(&body)
             .send()
             .await
             .map_err(|e| {
-                self.cooldowns.record_incident(model, IncidentKind::NetworkError, None);
-                AnthropophagyError::Llm(format!("Gemini HTTP error ({model}): {e}"))
+                self.record_transport_incident(cooldown_key, &e);
+                AnthropophagyError::Llm(format!("Gemini HTTP error ({model}): {}", e.without_url()))
             })?;
 
-        let status = resp.status();
-        if status.as_u16() == 429 || status.is_server_error() {
-            let kind = if status.as_u16() == 429 {
-                IncidentKind::RateLimited429
-            } else {
-                IncidentKind::ServerUnavailable500
-            };
-            self.cooldowns.record_incident(model, kind, None);
-            let txt = resp.text().await.unwrap_or_default();
-            return Err(AnthropophagyError::Llm(format!(
-                "Gemini HTTP {status}: {}",
-                truncate_preview(&txt, 240)
-            )));
-        }
-        if !status.is_success() {
-            let txt = resp.text().await.unwrap_or_default();
-            return Err(AnthropophagyError::Llm(format!(
-                "Gemini error {status}: {}",
-                truncate_preview(&txt, 240)
-            )));
-        }
+        let resp = self
+            .check_http_status("Gemini", model, cooldown_key, resp)
+            .await?;
 
         let val: Value = resp
             .json()
@@ -603,11 +775,15 @@ impl UnifiedAnthropophagyLlmGateway {
             .and_then(|c| c.get("content"))
             .and_then(|c| c.get("parts"))
             .and_then(Value::as_array)
-            .and_then(|p| p.first())
-            .and_then(|p| p.get("text"))
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_string();
+            .map(|parts| {
+                parts
+                    .iter()
+                    .filter(|p| p.get("thought").and_then(Value::as_bool) != Some(true))
+                    .filter_map(|p| p.get("text").and_then(Value::as_str))
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            })
+            .unwrap_or_default();
 
         if content.trim().is_empty() {
             return Err(AnthropophagyError::Llm(format!(
@@ -619,7 +795,8 @@ impl UnifiedAnthropophagyLlmGateway {
         let input_tokens = usage
             .and_then(|u| u.get("promptTokenCount"))
             .and_then(Value::as_u64)
-            .unwrap_or(0);
+            .filter(|&n| n > 0)
+            .unwrap_or_else(|| estimate_request_input_tokens(req));
         let cached_input_tokens = usage
             .and_then(|u| u.get("cachedContentTokenCount"))
             .and_then(Value::as_u64)
@@ -627,9 +804,10 @@ impl UnifiedAnthropophagyLlmGateway {
         let output_tokens = usage
             .and_then(|u| u.get("candidatesTokenCount"))
             .and_then(Value::as_u64)
-            .unwrap_or(0);
+            .filter(|&n| n > 0)
+            .unwrap_or_else(|| estimate_tokens_u64(&content));
 
-        self.cooldowns.record_success(model);
+        self.record_provider_success(cooldown_key);
 
         Ok(AnthropophagyLlmResponse {
             content,
@@ -664,7 +842,12 @@ impl UnifiedAnthropophagyLlmGateway {
             _ => req.system_prompt.clone(),
         };
 
-        if crate::routes::chat::probe_upstream_llama_server(&self.http, &endpoint).await {
+        let skip_upstream = std::env::var("SOULS_TEST_MODE")
+            .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
+            .unwrap_or(false)
+            && std::env::var("SOULS_TEST_ALLOW_UPSTREAM").is_err();
+
+        if !skip_upstream && crate::routes::chat::probe_upstream_llama_server(&self.http, &endpoint).await {
             let url = format!("{}/v1/chat/completions", endpoint.trim_end_matches('/'));
             let mut body = json!({
                 "model": model_hint,
@@ -780,18 +963,8 @@ impl UnifiedAnthropophagyLlmGateway {
         req: &AnthropophagyLlmRequest,
     ) -> Result<AnthropophagyLlmResponse, AnthropophagyError> {
         let start = Instant::now();
-        let cli_name = req
-            .binding
-            .provider_id
-            .as_deref()
-            .unwrap_or("claude")
-            .to_ascii_lowercase();
-        let kind = match cli_name.as_str() {
-            "agy" | "antigravity" => AgenticCliKind::Antigravity,
-            "claude" | "claudecode" => AgenticCliKind::ClaudeCode,
-            "codex" => AgenticCliKind::Codex,
-            other => AgenticCliKind::Custom(other.to_string()),
-        };
+        let kind = validate_agentic_cli_provider(req.binding.provider_id.as_deref())?;
+        let cli_name = kind.binary_name().to_string();
 
         let full_prompt = format!(
             "{}\n\n{}\n\n{}",
@@ -799,16 +972,31 @@ impl UnifiedAnthropophagyLlmGateway {
             req.cached_context.as_deref().unwrap_or(""),
             req.user_prompt
         );
-        let mut cmd = AgenticCliCommand::new(kind, &full_prompt, self.workspace_root.clone())
-            .with_timeout_secs(req.binding.timeout_secs.clamp(30, 600));
+
+        let sandbox_dir = self.workspaces_root.join(format!(
+            "cli_sandbox_{}_{}",
+            std::process::id(),
+            TEST_ANTHRO_SEQ.fetch_add(1, Ordering::Relaxed)
+        ));
+        tokio::fs::create_dir_all(&sandbox_dir)
+            .await
+            .map_err(|e| AnthropophagyError::Llm(format!("Falha ao criar sandbox CLI: {e}")))?;
+
+        let mut cmd = AgenticCliCommand::new(kind, &full_prompt, sandbox_dir.clone())
+            .with_timeout_secs(req.binding.timeout_secs.clamp(30, 600))
+            .with_read_only(true)
+            .with_stdin_prompt(true);
         if let Some(m) = req.binding.model_id.as_deref().filter(|s| !s.trim().is_empty()) {
             cmd = cmd.with_model(m);
         }
 
-        let output = AgenticHarnessDispatcher::dispatch(&cmd)
-            .await
+        let dispatch_res = AgenticHarnessDispatcher::dispatch(&cmd).await;
+        let _ = tokio::fs::remove_dir_all(&sandbox_dir).await;
+
+        let output = dispatch_res
             .map_err(|e| AnthropophagyError::Llm(format!("Agentic CLI dispatch failed: {e}")))?;
-        if !output.success || output.stdout.trim().is_empty() {
+        let extracted = output.extract_final_text();
+        if !output.success || extracted.trim().is_empty() {
             return Err(AnthropophagyError::Llm(format!(
                 "Agentic CLI exited {} ({})",
                 output.exit_code,
@@ -817,11 +1005,11 @@ impl UnifiedAnthropophagyLlmGateway {
         }
 
         let content = if req.json_mode {
-            heal_json_response(&output.stdout)
+            heal_json_response(&extracted)
                 .map(|v| v.to_string())
-                .unwrap_or(output.stdout)
+                .unwrap_or(extracted)
         } else {
-            output.stdout
+            extracted
         };
 
         Ok(AnthropophagyLlmResponse {
@@ -872,10 +1060,6 @@ impl AnthropophagyLlmPort for UnifiedAnthropophagyLlmGateway {
 
                 let mut last_err = None;
                 for (idx, raw_model) in candidates.iter().enumerate() {
-                    let (quarantined, _) = self.cooldowns.is_quarantined(raw_model);
-                    if quarantined {
-                        continue;
-                    }
                     let explicit_prov = if idx == 0 {
                         req.binding.provider_id.as_deref()
                     } else {
@@ -886,8 +1070,20 @@ impl AnthropophagyLlmPort for UnifiedAnthropophagyLlmGateway {
                     else {
                         continue;
                     };
+                    let cooldown_key = format!("{}:{}", provider.canonical_slug(), model);
+                    let (quarantined, _) = self.cooldowns.is_quarantined(&cooldown_key);
+                    if quarantined {
+                        continue;
+                    }
                     match self
-                        .dispatch_cloud_candidate(&provider, &base_url, &api_key, &model, &req)
+                        .dispatch_cloud_candidate(
+                            &provider,
+                            &base_url,
+                            &api_key,
+                            &model,
+                            &cooldown_key,
+                            &req,
+                        )
                         .await
                     {
                         Ok(mut resp) => {
@@ -901,34 +1097,61 @@ impl AnthropophagyLlmPort for UnifiedAnthropophagyLlmGateway {
                     }
                 }
 
-                // Graceful fallback to local silicon when no cloud credentials succeed
-                match self.complete_local(&req, true).await {
-                    Ok(resp) => Ok(resp),
-                    Err(local_err) => Err(last_err.unwrap_or(local_err)),
+                if req.binding.mode == StageExecutionMode::AutoPareto {
+                    // Graceful fallback to local silicon when no cloud credentials succeed in AutoPareto
+                    match self.complete_local(&req, true).await {
+                        Ok(resp) => Ok(resp),
+                        Err(local_err) => Err(last_err.unwrap_or(local_err)),
+                    }
+                } else {
+                    Err(last_err.unwrap_or_else(|| {
+                        AnthropophagyError::Llm(
+                            "Nenhum provedor/credencial cloud disponível para o modelo explícito configurado."
+                                .to_string(),
+                        )
+                    }))
                 }
             }
         }
     }
 }
 
+fn openrouter_vendor_slug(provider: &CloudProvider) -> &'static str {
+    match provider {
+        CloudProvider::Gemini => "google",
+        CloudProvider::AlibabaDashScope => "qwen",
+        CloudProvider::MoonshotKimi => "moonshotai",
+        CloudProvider::ZhipuGLM => "z-ai",
+        other => other.canonical_slug(),
+    }
+}
+
 fn strip_provider_prefix(provider: &CloudProvider, model_id: &str) -> String {
-    let prefix = match provider {
-        CloudProvider::OpenAI => "openai/",
-        CloudProvider::Anthropic => "anthropic/",
-        CloudProvider::Gemini => "google/",
-        CloudProvider::DeepSeek => "deepseek/",
-        CloudProvider::Groq => "groq/",
-        CloudProvider::Together => "together/",
-        CloudProvider::AlibabaDashScope => "qwen/",
-        CloudProvider::MoonshotKimi => "moonshot/",
-        CloudProvider::ZhipuGLM => "zhipu/",
-        CloudProvider::MiniMax => "minimax/",
-        CloudProvider::SiliconFlow => "siliconflow/",
-        CloudProvider::NousPortal => "nous/",
-        _ => "",
+    let prefixes: &[&str] = match provider {
+        CloudProvider::OpenAI => &["openai/"],
+        CloudProvider::Anthropic => &["anthropic/"],
+        CloudProvider::Gemini => &["google/", "gemini/"],
+        CloudProvider::DeepSeek => &["deepseek/"],
+        CloudProvider::Groq => &["groq/"],
+        CloudProvider::Together => &["together/"],
+        CloudProvider::AlibabaDashScope => &["qwen/", "dashscope/", "alibaba/"],
+        CloudProvider::MoonshotKimi => &["moonshot/", "moonshotai/", "kimi/"],
+        CloudProvider::ZhipuGLM => &["zhipu/", "z-ai/", "glm/"],
+        CloudProvider::MiniMax => &["minimax/"],
+        CloudProvider::SiliconFlow => &["siliconflow/"],
+        CloudProvider::NousPortal => &["nous/"],
+        CloudProvider::Cerebras => &["cerebras/"],
+        _ => &[],
     };
-    if !prefix.is_empty() && model_id.to_ascii_lowercase().starts_with(prefix) {
-        model_id[prefix.len()..].to_string()
+    let lower = model_id.to_ascii_lowercase();
+    for prefix in prefixes {
+        if lower.starts_with(prefix) {
+            return model_id[prefix.len()..].to_string();
+        }
+    }
+    let fallback_prefix = format!("{}/", provider.canonical_slug());
+    if lower.starts_with(&fallback_prefix) {
+        model_id[fallback_prefix.len()..].to_string()
     } else {
         model_id.to_string()
     }
@@ -959,16 +1182,27 @@ fn estimate_cloud_cost_usd(
                     + cached_in * m.cost_input_per_m * cache_mult
                     + out * m.cost_output_per_m)
                     / 1_000_000.0;
-                return (usd * 10_000.0).round() / 10_000.0;
+                return usd;
             }
         }
     }
 
-    // Conservative fallback estimation (~$0.30/1M in, $1.00/1M out)
+    // Conservative fallback estimation (~$0.30/1M in, $1.00/1M out) without premature rounding
     let uncached = input_tokens.saturating_sub(cached_input_tokens) as f64;
-    let usd = (uncached * 0.30 + (cached_input_tokens as f64) * 0.08 + (output_tokens as f64) * 1.0)
-        / 1_000_000.0;
-    (usd * 10_000.0).round() / 10_000.0
+    (uncached * 0.30 + (cached_input_tokens as f64) * 0.08 + (output_tokens as f64) * 1.0)
+        / 1_000_000.0
+}
+
+fn estimate_request_input_tokens(req: &AnthropophagyLlmRequest) -> u64 {
+    let cached_toks = req
+        .cached_context
+        .as_deref()
+        .filter(|c| !c.trim().is_empty())
+        .map(estimate_tokens_u64)
+        .unwrap_or(0);
+    estimate_tokens_u64(&req.system_prompt)
+        .saturating_add(cached_toks)
+        .saturating_add(estimate_tokens_u64(&req.user_prompt))
 }
 
 fn estimate_tokens_u64(text: &str) -> u64 {
@@ -979,6 +1213,13 @@ fn truncate_preview(s: &str, max_chars: usize) -> String {
     s.chars().take(max_chars).collect::<String>().replace('\n', " ")
 }
 
+struct ActiveRunEntry {
+    cancel: Arc<AtomicBool>,
+    handle: tokio::task::JoinHandle<()>,
+}
+
+const SIDECARS_CACHE_TTL: Duration = Duration::from_secs(600);
+
 /// Top-level Anthropophagy service mounted on `AppState`.
 pub struct AnthropophagyService {
     store: AnthropophagyStore,
@@ -986,9 +1227,38 @@ pub struct AnthropophagyService {
     harvester: HarvesterEngine,
     events_tx: broadcast::Sender<AnthropophagySseEvent>,
     llm: Arc<dyn AnthropophagyLlmPort>,
-    active_runs: Arc<RwLock<HashMap<String, Arc<AtomicBool>>>>,
+    active_runs: Arc<RwLock<HashMap<String, ActiveRunEntry>>>,
+    sidecars_cache: Arc<RwLock<Option<(Instant, Vec<SidecarHealthDto>)>>>,
+    last_github_rate_limit: Arc<RwLock<GitHubRateLimitDto>>,
     workspaces_root: PathBuf,
     workspace_root: PathBuf,
+    ephemeral_test_dir: Option<PathBuf>,
+}
+
+impl Drop for AnthropophagyService {
+    fn drop(&mut self) {
+        if let Some(ref tmp) = self.ephemeral_test_dir {
+            let _ = std::fs::remove_dir_all(tmp);
+        }
+    }
+}
+
+fn resolve_harvester_assets_root(workspace_root: &Path) -> Option<PathBuf> {
+    let mut candidates = Vec::new();
+    candidates.push(workspace_root.join("crates").join("souls_anthropophagy"));
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            candidates.push(dir.join("anthropophagy"));
+        }
+    }
+    if let Some(local_app) = std::env::var_os("LOCALAPPDATA") {
+        candidates.push(
+            PathBuf::from(local_app)
+                .join("SoulsEngine")
+                .join("anthropophagy"),
+        );
+    }
+    candidates.into_iter().find(|p| p.join("bin").exists())
 }
 
 impl AnthropophagyService {
@@ -1003,18 +1273,20 @@ impl AnthropophagyService {
         let seq = TEST_ANTHRO_SEQ.fetch_add(1, Ordering::Relaxed);
         let pid = std::process::id();
 
-        let (db_path, cfg_dir, workspaces_root, workspace_root) = if is_mem {
+        let (db_path, cfg_dir, workspaces_root, workspace_root, ephemeral_test_dir) = if is_mem {
             let tmp_root = std::env::temp_dir().join(format!("souls_anthro_test_{pid}_{seq}"));
             let db_uri = format!("file:souls_anthro_{pid}_{seq}?mode=memory&cache=shared");
+            let ws_root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .parent()
+                .and_then(|p| p.parent())
+                .map(Path::to_path_buf)
+                .unwrap_or_else(|| PathBuf::from("."));
             (
                 PathBuf::from(db_uri),
                 tmp_root.join("anthropophagy"),
                 tmp_root.join("anthropophagy_workspaces"),
-                PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-                    .parent()
-                    .and_then(|p| p.parent())
-                    .map(Path::to_path_buf)
-                    .unwrap_or_else(|| PathBuf::from(".")),
+                ws_root,
+                Some(tmp_root),
             )
         } else {
             let db_dir = data_dir.join("db");
@@ -1029,6 +1301,7 @@ impl AnthropophagyService {
                 } else {
                     std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."))
                 },
+                None,
             )
         };
 
@@ -1041,7 +1314,10 @@ impl AnthropophagyService {
         };
 
         let recovered = store.recover_interrupted_runs().await.unwrap_or(0);
-        let orphan_ws = cleanup_orphaned_workspaces(&workspaces_root);
+        let ws_clean = workspaces_root.clone();
+        let orphan_ws = tokio::task::spawn_blocking(move || cleanup_orphaned_workspaces(&ws_clean))
+            .await
+            .unwrap_or(0);
         if recovered > 0 || orphan_ws > 0 {
             info!(
                 "Anthropophagy cold-boot recovery: rolled_back={}, orphan_workspaces_removed={}",
@@ -1052,10 +1328,7 @@ impl AnthropophagyService {
         let config = AnthropophagyConfigStore::new(cfg_dir);
         let mut h_cfg = HarvesterConfig::new(&workspaces_root);
         h_cfg.workspace_root = Some(workspace_root.clone());
-        let assets_candidate = workspace_root.join("crates").join("souls_anthropophagy");
-        if assets_candidate.join("bin").exists() {
-            h_cfg.assets_root = Some(assets_candidate);
-        }
+        h_cfg.assets_root = resolve_harvester_assets_root(&workspace_root);
         let harvester = HarvesterEngine::new(h_cfg);
 
         let (events_tx, _) = broadcast::channel(512);
@@ -1063,8 +1336,13 @@ impl AnthropophagyService {
             runtime,
             router,
             cloud_arena,
-            workspace_root.clone(),
+            workspaces_root.clone(),
         ));
+
+        let initial_rl = GitHubRateLimitDto {
+            token_configured: resolve_github_token().is_some(),
+            ..Default::default()
+        };
 
         Ok(Self {
             store,
@@ -1073,8 +1351,11 @@ impl AnthropophagyService {
             events_tx,
             llm,
             active_runs: Arc::new(RwLock::new(HashMap::new())),
+            sidecars_cache: Arc::new(RwLock::new(None)),
+            last_github_rate_limit: Arc::new(RwLock::new(initial_rl)),
             workspaces_root,
             workspace_root,
+            ephemeral_test_dir,
         })
     }
 
@@ -1119,6 +1400,32 @@ impl AnthropophagyService {
         self.active_runs.read().await.keys().cloned().collect()
     }
 
+    /// Returns cached sidecar binary health probes (refreshed every 10 minutes or on demand).
+    pub async fn get_sidecars_health(&self, force_refresh: bool) -> Vec<SidecarHealthDto> {
+        if !force_refresh {
+            let guard = self.sidecars_cache.read().await;
+            if let Some((fetched_at, ref list)) = *guard {
+                if fetched_at.elapsed() < SIDECARS_CACHE_TTL {
+                    return list.clone();
+                }
+            }
+        }
+        let fresh = souls_anthropophagy::check_sidecars_health(
+            self.harvester.config().assets_root.as_deref(),
+        )
+        .await;
+        let mut guard = self.sidecars_cache.write().await;
+        *guard = Some((Instant::now(), fresh.clone()));
+        fresh
+    }
+
+    /// Returns the most recently observed GitHub API rate-limit telemetry.
+    pub async fn github_rate_limit(&self) -> GitHubRateLimitDto {
+        let mut rl = self.last_github_rate_limit.read().await.clone();
+        rl.token_configured = resolve_github_token().is_some();
+        rl
+    }
+
     pub fn make_orchestrator(&self) -> AnthropophagyOrchestrator {
         AnthropophagyOrchestrator::new(
             self.store.clone(),
@@ -1144,23 +1451,25 @@ impl AnthropophagyService {
         let run_id = format!("anthro_run_{}_{}", chrono::Utc::now().timestamp(), seq);
         let cancel_flag = Arc::new(AtomicBool::new(false));
 
-        {
-            let mut guard = self.active_runs.write().await;
-            guard.insert(run_id.clone(), Arc::clone(&cancel_flag));
-        }
-
         let runs_map = Arc::clone(&self.active_runs);
         let run_id_bg = run_id.clone();
-        tokio::spawn(async move {
-            let res = orch
-                .execute_run(run_id_bg.clone(), req, cancel_flag)
-                .await;
+        let cancel_bg = Arc::clone(&cancel_flag);
+        let mut guard = self.active_runs.write().await;
+        let handle = tokio::spawn(async move {
+            let res = orch.execute_run(run_id_bg.clone(), req, cancel_bg).await;
             if let Err(err) = res {
                 warn!("Anthropophagy background run '{}' failed: {err}", run_id_bg);
             }
-            let mut guard = runs_map.write().await;
-            guard.remove(&run_id_bg);
+            let mut rm = runs_map.write().await;
+            rm.remove(&run_id_bg);
         });
+        guard.insert(
+            run_id.clone(),
+            ActiveRunEntry {
+                cancel: cancel_flag,
+                handle,
+            },
+        );
 
         Ok((run_id, estimate))
     }
@@ -1168,8 +1477,8 @@ impl AnthropophagyService {
     /// Signals cooperative cancellation to an active run.
     pub async fn cancel_run(&self, run_id: &str) -> bool {
         let guard = self.active_runs.read().await;
-        if let Some(flag) = guard.get(run_id) {
-            flag.store(true, Ordering::SeqCst);
+        if let Some(entry) = guard.get(run_id) {
+            entry.cancel.store(true, Ordering::SeqCst);
             true
         } else {
             false
@@ -1179,23 +1488,41 @@ impl AnthropophagyService {
     /// Signals cancellation across all active runs and returns count signalled.
     pub async fn cancel_all_active_runs(&self) -> usize {
         let guard = self.active_runs.read().await;
-        for flag in guard.values() {
-            flag.store(true, Ordering::SeqCst);
+        for entry in guard.values() {
+            entry.cancel.store(true, Ordering::SeqCst);
         }
         guard.len()
     }
 
-    /// Cleanly stops active runs, removes ephemeral workspaces, and truncates SQLite WAL.
+    /// Cleanly drains active runs, removes ephemeral workspaces, truncates WAL, and closes DB pool.
     pub async fn shutdown(&self) -> Result<(), String> {
-        let cancelled = self.cancel_all_active_runs().await;
-        if cancelled > 0 {
-            tokio::time::sleep(Duration::from_millis(250)).await;
+        let drained: Vec<ActiveRunEntry> = {
+            let mut guard = self.active_runs.write().await;
+            for entry in guard.values() {
+                entry.cancel.store(true, Ordering::SeqCst);
+            }
+            guard.drain().map(|(_, entry)| entry).collect()
+        };
+
+        for mut entry in drained {
+            if tokio::time::timeout(Duration::from_secs(5), &mut entry.handle)
+                .await
+                .is_err()
+            {
+                entry.handle.abort();
+            }
         }
-        let _ = cleanup_orphaned_workspaces(&self.workspaces_root);
-        self.store
+
+        let ws_root = self.workspaces_root.clone();
+        let _ = tokio::task::spawn_blocking(move || cleanup_orphaned_workspaces(&ws_root)).await;
+
+        let ckpt_res = self
+            .store
             .checkpoint_wal_truncate()
             .await
-            .map_err(|e| e.to_string())
+            .map_err(|e| e.to_string());
+        self.store.pool().close().await;
+        ckpt_res
     }
 
     /// Executes the `$0.00` Cognitive Catnap drift check via GitHub ETag Radar on analyzed repos.
@@ -1204,13 +1531,21 @@ impl AnthropophagyService {
         &self,
         max_repos: usize,
         preempt_flag: Option<&AtomicBool>,
+        preempt_notify: Option<Arc<Notify>>,
     ) -> Result<(usize, usize, bool), String> {
-        let summaries = self
+        let page = self
             .store
-            .list_repo_summaries(None, None)
+            .query_solutions(&AnthropophagyQueryFilterDto {
+                sort_by: Some("updated_at".to_string()),
+                sort_desc: false,
+                limit: Some(500),
+                ..Default::default()
+            })
             .await
             .map_err(|e| e.to_string())?;
-        let candidates: Vec<_> = summaries
+        // Oldest-updated first (SQL ORDER BY updated_at ASC) to prevent starvation when capped by `max_repos`
+        let candidates: Vec<_> = page
+            .items
             .into_iter()
             .filter(|r| {
                 !r.analyzed_version.trim().is_empty()
@@ -1233,7 +1568,7 @@ impl AnthropophagyService {
             if preempt_flag.is_some_and(|f| f.load(Ordering::Relaxed)) {
                 return Ok((checked, drifts, true));
             }
-            let Ok(canon) = souls_anthropophagy::normalize_repo_url(&item.repo_url) else {
+            let Ok(canon) = normalize_repo_url(&item.repo_url) else {
                 continue;
             };
             let prev_snap = self
@@ -1244,14 +1579,45 @@ impl AnthropophagyService {
                 .flatten();
             let prev_etag = prev_snap.as_ref().and_then(|s| s.etag.as_deref());
 
-            match radar
-                .fetch_repo_radar(&canon.owner, &canon.repo, prev_etag, &item.analyzed_version)
-                .await
+            let fetch_res = match preempt_notify {
+                Some(ref notify) => {
+                    let notified = notify.notified();
+                    tokio::select! {
+                        biased;
+                        _ = notified => {
+                            return Ok((checked, drifts, true));
+                        }
+                        res = radar.fetch_repo_radar(
+                            &canon.owner,
+                            &canon.repo,
+                            prev_etag,
+                            &item.analyzed_version,
+                        ) => res,
+                    }
+                }
+                None => {
+                    radar
+                        .fetch_repo_radar(
+                            &canon.owner,
+                            &canon.repo,
+                            prev_etag,
+                            &item.analyzed_version,
+                        )
+                        .await
+                }
+            };
+
+            let rl = radar.rate_limit();
             {
+                let mut rl_guard = self.last_github_rate_limit.write().await;
+                *rl_guard = rl;
+            }
+
+            match fetch_res {
                 Ok(snap) => {
                     checked += 1;
                     if !snap.not_modified {
-                        let _ = self
+                        match self
                             .store
                             .update_repo_radar_meta(
                                 &item.project_name,
@@ -1262,16 +1628,26 @@ impl AnthropophagyService {
                                 &snap.spdx_license,
                                 snap.license_policy,
                             )
-                            .await;
-                        if snap.version_drift_detected {
-                            drifts += 1;
-                            self.emit_event(AnthropophagySseEvent::DriftDetected {
-                                project_name: item.project_name.clone(),
-                                analyzed_version: item.analyzed_version.clone(),
-                                latest_online_version: snap
-                                    .latest_online_version
-                                    .unwrap_or_default(),
-                            });
+                            .await
+                        {
+                            Ok(()) => {
+                                if snap.version_drift_detected {
+                                    drifts += 1;
+                                    self.emit_event(AnthropophagySseEvent::DriftDetected {
+                                        project_name: item.project_name.clone(),
+                                        analyzed_version: item.analyzed_version.clone(),
+                                        latest_online_version: snap
+                                            .latest_online_version
+                                            .unwrap_or_default(),
+                                    });
+                                }
+                            }
+                            Err(e) => {
+                                warn!(
+                                    "Anthropophagy Catnap failed to persist radar meta for '{}': {e}",
+                                    item.project_name
+                                );
+                            }
                         }
                     }
                 }
@@ -1340,14 +1716,22 @@ impl AnthropophagyService {
     }
 
     /// Exports a Pre-F5 Spec Dossier in Markdown ready for deep analysis or worker handoff.
-    pub async fn export_dossier_markdown(&self, project_name: &str) -> Result<String, String> {
-        let weights = self.config.load_scoring_weights().unwrap_or_default();
-        let dossier = self
-            .store
-            .get_dossier(project_name, &weights)
+    pub async fn export_dossier_markdown(
+        &self,
+        project_name: &str,
+    ) -> Result<String, AnthropophagyError> {
+        let norm = normalize_project_name_arg(project_name);
+        let cfg = self.config.clone();
+        let weights = tokio::task::spawn_blocking(move || cfg.load_scoring_weights())
             .await
-            .map_err(|e| e.to_string())?;
-        Ok(format_dossier_markdown(&dossier.solution, &dossier.score_breakdown))
+            .ok()
+            .and_then(|r| r.ok())
+            .unwrap_or_default();
+        let dossier = self.store.get_dossier(&norm, &weights).await?;
+        Ok(format_dossier_markdown(
+            &dossier.solution,
+            &dossier.score_breakdown,
+        ))
     }
 }
 
@@ -1437,9 +1821,15 @@ fn format_dossier_markdown(
     md
 }
 
-fn csv_escape(s: &str) -> String {
-    let clean = s.replace('\n', " ");
-    if clean.contains([',', '"', '\r']) {
+pub(crate) fn csv_escape(s: &str) -> String {
+    let mut clean = s.replace(['\r', '\n'], " ");
+    if clean
+        .trim_start()
+        .starts_with(['=', '+', '-', '@'])
+    {
+        clean.insert(0, '\'');
+    }
+    if clean.contains([',', '"']) {
         format!("\"{}\"", clean.replace('"', "\"\""))
     } else {
         clean

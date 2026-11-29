@@ -1822,15 +1822,31 @@ fn build_canonical_tools() -> Vec<ToolMeta> {
                     },
                     "search_query": { "type": "string", "description": "Busca FTS5 em vereditos, ouro a extrair, nomes e notas." },
                     "batch_id": { "type": "string", "description": "Filtrar por identificador de lote." },
-                    "pipeline_status": { "type": "string", "description": "Filtrar por status exato da máquina de estados." },
-                    "category_macro": { "type": "string", "description": "Filtrar por categoria macro." },
-                    "terminal_classification": { "type": "string", "description": "Filtrar por classificação terminal IA." },
+                    "pipeline_status": {
+                        "type": "string",
+                        "enum": ["intake_pending", "queued_for_triage", "triaged_awaiting_hitl", "approved_for_harvest", "harvesting", "harvested", "distilling", "swarm_debating", "synthesizing", "ready_for_hitl_decision", "approved_for_deep_analysis", "inspiration_reference", "watchlist", "rejected", "short_circuited", "stage_error"],
+                        "description": "Filtrar por status exato da máquina de estados."
+                    },
+                    "category_macro": {
+                        "type": "string",
+                        "enum": ["memory_knowledge", "ast_code_intelligence", "inference_silicon", "routing_finops", "agent_orchestration", "multimodal_perception", "security_sandbox", "personal_life_hub", "ui_observability", "core_infrastructure", "unknown"],
+                        "description": "Filtrar por categoria macro."
+                    },
+                    "terminal_classification": {
+                        "type": "string",
+                        "enum": ["STACK_CORE_PLAN_A1", "STACK_CORE_PLAN_A2", "STACK_CORE_PLAN_B", "INTEGRATE_AS_COMPONENT", "ABSORB_PARTIALLY", "ABSORB_CONCEPT", "USE_AS_INSPIRATION_ONLY", "REJECT", "SHORT_CIRCUIT", "UNKNOWN"],
+                        "description": "Filtrar por classificação terminal IA (SCREAMING_SNAKE_CASE)."
+                    },
                     "license_policy": {
                         "type": "string",
                         "enum": ["permissive", "copyleft_viral", "restrictive", "unknown"],
                         "description": "Filtrar pela política de licença SPDX."
                     },
-                    "sort_by": { "type": "string", "description": "Campo de ordenação (ex.: score_overall_fit, stars_count, updated_at)." },
+                    "sort_by": {
+                        "type": "string",
+                        "enum": ["project_name", "batch_id", "pipeline_status", "stars_count", "human_priority", "human_decision", "score_final", "score_overall_fit", "score_human_flow_value", "score_novelty_delta", "score_architectural_priority", "score_human_product_priority", "score_absorption_readiness", "score_operational_priority", "score_sustainability_adjusted_fit", "analyzed_at", "updated_at"],
+                        "description": "Campo de ordenação (ex.: score_overall_fit, stars_count, updated_at)."
+                    },
                     "sort_desc": { "type": "boolean", "default": true, "description": "Ordenar em ordem decrescente." },
                     "limit": { "type": "integer", "default": 25, "description": "Máximo de itens retornados (1..200)." },
                     "offset": { "type": "integer", "default": 0, "description": "Deslocamento de paginação." },
@@ -1875,9 +1891,14 @@ fn build_canonical_tools() -> Vec<ToolMeta> {
                         "description": "Lista opcional de slugs owner/repo a processar."
                     },
                     "batch_id": { "type": "string", "description": "Lote opcional a processar." },
-                    "status_filter": { "type": "string", "description": "Filtro opcional de status atual." },
-                    "max_concurrency": { "type": "integer", "description": "Limite de concorrência do lote (1..16)." },
-                    "max_batch_cost_usd": { "type": "number", "description": "Teto financeiro máximo do lote em USD." },
+                    "status_filter": {
+                        "type": "string",
+                        "enum": ["intake_pending", "queued_for_triage", "triaged_awaiting_hitl", "approved_for_harvest", "harvesting", "harvested", "distilling", "swarm_debating", "synthesizing", "ready_for_hitl_decision", "approved_for_deep_analysis", "inspiration_reference", "watchlist", "rejected", "short_circuited", "stage_error"],
+                        "description": "Filtro opcional de status atual."
+                    },
+                    "all_eligible": { "type": "boolean", "default": false, "description": "Permite processar toda a base elegível quando nenhum filtro de escopo for informado." },
+                    "max_concurrency": { "type": "integer", "minimum": 1, "maximum": 8, "description": "Limite de concorrência do lote (1..8)." },
+                    "max_batch_cost_usd": { "type": "number", "minimum": 0, "description": "Teto financeiro máximo do lote em USD." },
                     "estimate_only": { "type": "boolean", "default": false, "description": "Quando true, calcula apenas estimativa FinOps sem iniciar execução." }
                 },
                 "required": ["target_stage"],
@@ -1893,7 +1914,8 @@ fn build_canonical_tools() -> Vec<ToolMeta> {
                 "type": "object",
                 "properties": {
                     "project_name": { "type": "string", "description": "Identificador canônico owner/repo a promover." },
-                    "include_epistemic": { "type": "boolean", "default": true, "description": "Também cristaliza memória epistêmica STABLE no FTS5." }
+                    "include_epistemic": { "type": "boolean", "default": true, "description": "Também cristaliza memória epistêmica STABLE no FTS5." },
+                    "force": { "type": "boolean", "default": false, "description": "Override explícito para promover mesmo antes da conclusão completa (não burla o Firewall SPDX CopyleftViral)." }
                 },
                 "required": ["project_name"],
                 "additionalProperties": false

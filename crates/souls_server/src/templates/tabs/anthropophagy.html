@@ -304,8 +304,14 @@
               <textarea id="anthro-import-text" rows="3" class="form-control" placeholder="repo_url,tags,notes&#10;https://github.com/owner/repo,&quot;ux,memoria&quot;,&quot;Boa referência&quot;"></textarea>
             </div>
             <div id="anthro-import-gsheet-box" class="is-hidden u-mb-2">
-              <input id="anthro-import-sheet-id" type="text" class="form-control u-mb-2" placeholder="ID da Google Planilha (ex.: 1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms)" />
-              <input id="anthro-import-sheet-range" type="text" class="form-control" value="A1:Z500" placeholder="Intervalo (ex.: A1:Z500)" />
+              <input id="anthro-import-sheet-id" type="text" class="form-control u-mb-2" placeholder="Cole a URL completa ou o ID da Google Planilha" />
+              <div class="anthro-form-row u-items-center">
+                <input id="anthro-import-sheet-range" type="text" class="form-control" value="A1:Z500" placeholder="Intervalo (ex.: A1:Z500)" />
+                <button type="button" class="btn btn-sm btn-secondary" onclick="switchTab('tab-connections')">
+                  <svg class="ui-icon icon-xs" aria-hidden="true"><use href="#icon-key"></use></svg>
+                  <span>Conectar Conta Google &rarr;</span>
+                </button>
+              </div>
             </div>
             <div class="u-d-flex u-justify-between u-items-center u-gap-2">
               <span class="gh-text-xs u-text-muted" id="anthro-import-feedback"></span>
@@ -327,11 +333,12 @@
                 <div class="u-text-muted gh-text-xs">Simule o custo real por repositório antes de iniciar e acompanhe em tempo real</div>
               </div>
             </div>
-            <button type="button" class="btn btn-sm btn-secondary" onclick="connectAnthroSse()">
+            <button type="button" class="btn btn-sm btn-secondary" onclick="connectAnthroSse(true)">
               <svg class="ui-icon icon-xs" aria-hidden="true"><use href="#icon-radio"></use></svg>
               <span>Reconectar Tempo Real</span>
             </button>
           </div>
+          <div class="anthro-scope-chip is-hidden u-mb-2" id="anthro-run-scope-chip"></div>
           <div class="anthro-run-controls u-mb-3">
             <select id="anthro-run-stage" class="form-control">
               <option value="radar_only">1. Apenas Radar GitHub ($0)</option>
@@ -340,7 +347,7 @@
               <option value="up_to_swarm">4. Destilação + 3 Lentes</option>
               <option value="full_to_verdict" selected>5. Fluxo Completo até Veredito Final</option>
             </select>
-            <input id="anthro-run-batch" type="text" class="form-control" placeholder="Filtrar lote (opcional)" />
+            <input id="anthro-run-batch" type="text" class="form-control" placeholder="Filtrar lote (opcional)" oninput="clearAnthroPendingScope()" />
             <input id="anthro-run-budget" type="number" step="0.05" min="0" value="2.00" class="form-control" title="Teto máximo de gasto do lote em USD" />
             <button type="button" class="btn btn-sm btn-secondary" onclick="estimateAnthroRun()">Estimar Custo</button>
             <button type="button" class="btn btn-sm btn-primary" onclick="startAnthroRun(null)">
@@ -379,9 +386,9 @@
             </div>
           </div>
           <div class="anthro-presets-row u-mb-3">
-            <button type="button" class="btn btn-sm btn-secondary" onclick="applyAnthroModelPreset('economic')">Econômico (Prioriza local + modelos leves)</button>
-            <button type="button" class="btn btn-sm btn-secondary" onclick="applyAnthroModelPreset('balanced')">Balanceado (Recomendado)</button>
-            <button type="button" class="btn btn-sm btn-secondary" onclick="applyAnthroModelPreset('max_precision')">Precisão Máxima (Modelos Frontier)</button>
+            <button type="button" class="btn btn-sm btn-secondary" data-model-preset="economic" onclick="applyAnthroModelPreset('economic')">Econômico (Prioriza local + modelos leves)</button>
+            <button type="button" class="btn btn-sm btn-secondary" data-model-preset="balanced" onclick="applyAnthroModelPreset('balanced')">Balanceado (Recomendado)</button>
+            <button type="button" class="btn btn-sm btn-secondary" data-model-preset="max_precision" onclick="applyAnthroModelPreset('max_precision')">Precisão Máxima (Modelos Frontier)</button>
           </div>
           <div class="anthro-form-row u-mb-3">
             <div>
@@ -390,7 +397,7 @@
             </div>
             <div>
               <label class="gh-text-xs u-text-muted" for="anthro-models-concurrency">Paralelismo máximo</label>
-              <input id="anthro-models-concurrency" type="number" min="1" max="16" value="2" class="form-control" />
+              <input id="anthro-models-concurrency" type="number" min="1" max="8" value="2" class="form-control" />
             </div>
           </div>
           <div class="anthro-table-wrap u-mb-3">
@@ -489,7 +496,7 @@
               <textarea id="anthro-prompt-lensa" rows="2" class="form-control u-mb-2"></textarea>
               <label class="gh-text-xs u-text-muted" for="anthro-prompt-lensb">Lente B — Arquitetura &amp; Segurança</label>
               <textarea id="anthro-prompt-lensb" rows="2" class="form-control u-mb-2"></textarea>
-              <label class="gh-text-xs u-text-muted" for="anthro-prompt-lensc">Lente C — Operações &amp; FinOps</label>
+              <label class="gh-text-xs u-text-muted" for="anthro-prompt-lensc">Lente C — Operações &amp; Custos</label>
               <textarea id="anthro-prompt-lensc" rows="2" class="form-control"></textarea>
             </div>
           </div>
@@ -497,8 +504,13 @@
         </div>
 
         <details class="lab-drawer" id="drawer-lab-anthropophagy-canon">
-          <summary>Diagnóstico Avançado: Contexto Vivo Compilado &amp; Integridade</summary>
-          <div class="u-p-3">
+          <summary class="lab-drawer-header">
+            <div class="lab-drawer-title">
+              <svg class="ui-icon icon-sm lab-drawer-chevron" aria-hidden="true"><use href="#icon-chevron-right"></use></svg>
+              <span>Diagnóstico Avançado: Contexto Vivo Compilado &amp; Integridade</span>
+            </div>
+          </summary>
+          <div class="lab-drawer-body">
             <div class="gh-text-xs u-text-muted u-mb-2" id="anthro-canon-preview-meta">Carregando prévia...</div>
             <pre class="mm-lean-pre" id="anthro-canon-preview-text"></pre>
           </div>
@@ -547,6 +559,10 @@
                   <div class="u-text-muted gh-text-xs">Ferramentas nativas para auditar código sem executar nada suspeito</div>
                 </div>
               </div>
+              <button type="button" class="btn btn-sm btn-secondary" onclick="loadAnthroAuditHealth(true)">
+                <svg class="ui-icon icon-xs" aria-hidden="true"><use href="#icon-refresh"></use></svg>
+                <span>Revalidar</span>
+              </button>
             </div>
             <div class="anthro-sidecars-grid" id="anthro-sidecars-grid">
               <div class="gh-text-xs u-text-muted">Verificando executáveis locais...</div>
@@ -615,7 +631,7 @@
       </div>
 
       <!-- MODO TRIAGEM RELÂMPAGO (ATALHOS DE TECLADO) -->
-      <div class="anthro-overlay is-hidden" id="anthro-focus-overlay" role="dialog" aria-label="Triagem Relâmpago">
+      <div class="anthro-overlay is-hidden" id="anthro-focus-overlay" role="dialog" aria-label="Triagem Relâmpago" tabindex="-1" onclick="if (event.target === this) closeAnthroFocusTriage()">
         <div class="anthro-focus-card">
           <div class="anthro-focus-header">
             <div>
@@ -650,7 +666,7 @@
       </div>
 
       <!-- COMPARADOR LADO A LADO (2 A 4 REPOSITÓRIOS) -->
-      <div class="anthro-overlay is-hidden" id="anthro-compare-overlay" role="dialog" aria-label="Comparador lado a lado">
+      <div class="anthro-overlay is-hidden" id="anthro-compare-overlay" role="dialog" aria-label="Comparador lado a lado" tabindex="-1" onclick="if (event.target === this) closeAnthroCompare()">
         <div class="anthro-compare-panel">
           <div class="anthro-focus-header">
             <div>
@@ -668,7 +684,7 @@
 
       <!-- GAVETA LATERAL DO DOSSIÊ 360° (8 ABAS) -->
       <div class="anthro-drawer-backdrop is-hidden" id="anthro-dossier-backdrop" onclick="closeAnthroDossier()"></div>
-      <aside class="anthro-drawer is-hidden" id="anthro-dossier-drawer" aria-label="Dossiê completo do repositório">
+      <aside class="anthro-drawer is-hidden" id="anthro-dossier-drawer" aria-label="Dossiê completo do repositório" tabindex="-1">
         <div class="anthro-drawer-header">
           <div>
             <div class="u-d-flex u-items-center u-gap-2 u-flex-wrap">
@@ -681,7 +697,7 @@
           <div class="u-d-flex u-gap-2 u-items-center">
             <button type="button" class="btn btn-sm btn-secondary" id="btn-anthro-drawer-md" onclick="copyAnthroDossierMarkdown()">
               <svg class="ui-icon icon-xs" aria-hidden="true"><use href="#icon-copy"></use></svg>
-              <span>Copiar Spec Markdown</span>
+              <span>Copiar Dossiê Markdown</span>
             </button>
             <button type="button" class="btn btn-sm btn-secondary" onclick="closeAnthroDossier()">
               <svg class="ui-icon icon-xs" aria-hidden="true"><use href="#icon-x"></use></svg>

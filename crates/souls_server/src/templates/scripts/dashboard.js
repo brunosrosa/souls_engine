@@ -80,12 +80,17 @@
       });
     }
 
-    // NAVEGAÇÃO ENTRE ABAS (6 PILARES DE PRODUTO + SUBNAVS CONTEXTUAIS)
+    // NAVEGAÇÃO ENTRE ABAS (7 PILARES DE PRODUTO + SUBNAVS CONTEXTUAIS)
     function switchTab(tabId) {
       if (tabId === 'tab-cloud') {
         switchTab('tab-local');
         switchLocalSubtab('cloud');
         return;
+      }
+
+      if (tabId !== 'tab-anthropophagy') {
+        if (typeof closeAnthroOverlays === 'function') closeAnthroOverlays();
+        if (typeof disconnectAnthroSse === 'function') disconnectAnthroSse();
       }
 
       document.querySelectorAll('.tab-pane').forEach(el => el.classList.remove('active'));
@@ -154,6 +159,9 @@
       } else if (tabId === 'tab-overview') {
         fetchEcosystemPulse();
         fetchTelemetry();
+        if (typeof refreshAnthropophagyOverviewBadge === 'function') {
+          refreshAnthropophagyOverviewBadge();
+        }
       } else if (tabId === 'tab-google-hub') {
         if (typeof loadGoogleHubTab === 'function') {
           loadGoogleHubTab();
@@ -10656,6 +10664,8 @@ interval_minutes = ${getNum('cfg-obsidian-interval-min', 30)}
             switchLocalSubtab(subTab);
           } else if (subTab && mainTab === 'tab-subagents' && typeof switchSubagentsSubtab === 'function') {
             switchSubagentsSubtab(subTab);
+          } else if (subTab && mainTab === 'tab-anthropophagy' && typeof switchAnthroSubtab === 'function') {
+            switchAnthroSubtab(subTab);
           }
         }
       }
@@ -11365,6 +11375,7 @@ interval_minutes = ${getNum('cfg-obsidian-interval-min', 30)}
     function closeCommandPalette() {
       const modal = document.getElementById('cmd-palette-modal');
       if (modal) modal.classList.remove('active');
+      document.getElementById('cmd-palette-input')?.blur();
     }
 
     function filterCommandPalette(query) {

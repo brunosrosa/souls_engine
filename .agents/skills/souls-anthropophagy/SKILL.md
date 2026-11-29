@@ -26,16 +26,17 @@ Acione este playbook e suas 5 ferramentas canônicas via `tool_dispatch` sempre 
 
 ### 2. Fluxo Operacional de 5 Estágios + 2 Portões HITL
 1. **Enfileiramento & Radar ETag (`$0.00`):** Use `anthropophagy_enqueue` informando `urls` ou `raw_urls_text`, `batch_id`, `user_tags` e `intake_context_note` (*"Por que salvei este repositório?"*). Ative `auto_radar: true` para resolver licença SPDX, stars e versão sem gastar LLM.
-2. **Pré-Voo FinOps Obrigatório:** Antes de iniciar `up_to_triage`, `up_to_swarm` ou `full_to_verdict`, execute primeiro:
+2. **Pré-Voo FinOps Obrigatório:** Antes de iniciar `up_to_triage`, `up_to_harvest`, `up_to_swarm`, `full_to_verdict` ou `re_run_stage_only`, execute primeiro:
    `tool_dispatch(tool="anthropophagy_run_stage", arguments={"target_stage": "full_to_verdict", "batch_id": "...", "estimate_only": true})`
-   Só dispare com `estimate_only: false` se o custo estimado estiver dentro de `max_batch_cost_usd`.
+   Informe ao menos um escopo (`project_names`, `batch_id`, `status_filter`) ou `all_eligible: true`, e só dispare com `estimate_only: false` se o custo estimado estiver dentro de `max_batch_cost_usd` (`max_concurrency` limitado a `1..=8`).
 3. **Consulta Econômica & Dossiê 360°:**
-   - Use `anthropophagy_query` com `compact: true` (padrão) e `limit: 25` antes de abrir dossiês individuais.
+   - Use `anthropophagy_query` com `compact: true` (padrão) e `limit: 25` antes de abrir dossiês individuais. Ao filtrar por `terminal_classification`, utilize `SCREAMING_SNAKE_CASE` (ex.: `STACK_CORE_PLAN_A1`, `ABSORB_CONCEPT`).
    - Use `anthropophagy_get_dossier` mantendo `include_blobs: false` e `include_essences: false` por padrão; habilite `include_markdown: true` apenas quando precisar do Spec Dossier Pre-F5 completo.
 4. **Check de Drift `$0.00` em Ócio (`Catnap`):** Para verificar atualizações de versão via GitHub ETag em repositórios já analisados sem custo LLM, utilize:
    `tool_dispatch(tool="harness_catnap_pulse", arguments={"slice_kind": "anthropophagy_drift_check", "force_manual": true})`
-5. **Promoção ao Hipocampo L2:** Após decisão humana positiva no Dashboard (`Antropofagia`), cristalize o conhecimento com:
+5. **Promoção ao Hipocampo L2:** Após conclusão da Síntese (`analyzed_at` preenchido) e decisão humana positiva no Dashboard (`Antropofagia`), cristalize o conhecimento com:
    `tool_dispatch(tool="anthropophagy_promote_to_memory", arguments={"project_name": "owner/repo", "include_epistemic": true})`
+   (o retorno vem em `structuredContent.report`; soluções pendentes, rejeitadas ou embargadas são bloqueadas salvo `force: true`, e o Firewall SPDX bloqueia geração de órgãos de código para `CopyleftViral`).
 
 ## Guardrails & Pitfalls
 

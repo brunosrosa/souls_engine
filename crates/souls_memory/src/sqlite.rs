@@ -448,6 +448,9 @@ pub async fn ensure_catnap_audit_columns(pool: &Pool<Sqlite>) -> Result<(), Memo
         !ddl.contains("obsidian_wiki_sync") || !ddl.contains("anthropophagy_drift_check")
     }) {
         let mut tx = pool.begin().await?;
+        sqlx::query("DROP TABLE IF EXISTS catnap_consolidation_ledger_v2;")
+            .execute(&mut *tx)
+            .await?;
         sqlx::query(
             r#"
             CREATE TABLE catnap_consolidation_ledger_v2 (
@@ -623,9 +626,11 @@ pub async fn upsert_epistemic_memory(
         ON CONFLICT(id) DO UPDATE SET
             category = excluded.category,
             content = excluded.content,
+            partition = excluded.partition,
             salience = excluded.salience,
             access_count = excluded.access_count,
             source_ref = excluded.source_ref,
+            last_accessed_at = excluded.last_accessed_at,
             updated_at = excluded.updated_at
         "#,
     )

@@ -1,9 +1,16 @@
 //! Bridge promoting curated Souls Anthropophagy verdicts into Hipocampo L3
 //! (`organ_vault`, `epistemic_memories` STABLE + FTS5 + optional LanceDB vector, and LadybugDB).
 
+use std::collections::HashSet;
+use std::fmt::Write as _;
+
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use souls_protocol::{AnthropophagySolutionDto, EpistemicMemoryRecord, EpistemicPartition};
+use sha2::{Digest, Sha256};
+use souls_protocol::{
+    AnthropophagySolutionDto, CannibalizationAction, EpistemicMemoryRecord, EpistemicPartition,
+    LicensePolicyStatus, TerminalClassification,
+};
 use tracing::warn;
 
 use crate::error::MemoryError;
@@ -24,17 +31,34 @@ pub struct AnthropophagyPromotionReport {
 }
 
 fn deterministic_slug(project_name: &str) -> String {
-    let raw: String = project_name
-        .trim()
-        .to_ascii_lowercase()
+    let canonical = project_name.trim().to_ascii_lowercase();
+    let mut hasher = Sha256::new();
+    hasher.update(canonical.as_bytes());
+    let digest = hasher.finalize();
+    let mut hash8 = String::with_capacity(8);
+    for b in digest.iter().take(4) {
+        let _ = write!(&mut hash8, "{b:02x}");
+    }
+
+    let raw: String = canonical
         .chars()
         .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
         .collect();
     let trimmed = raw.trim_matches('_');
-    if trimmed.is_empty() {
-        "unknown_repo".to_string()
+    let base = if trimmed.is_empty() {
+        "unknown_repo"
     } else {
-        trimmed.to_string()
+        trimmed
+    };
+    format!("{base}_{hash8}")
+}
+
+#[inline]
+fn sanitize_unit_score(raw: f64, min: f64, max: f64) -> f32 {
+    if raw.is_finite() {
+        (raw / 10.0).clamp(min, max) as f32
+    } else {
+        min as f32
     }
 }
 
@@ -57,6 +81,27 @@ pub async fn promote_anthropophagy_to_memory(
     embedding: Option<Vec<f32>>,
     now_epoch_sec: i64,
 ) -> Result<AnthropophagyPromotionReport, MemoryError> {
+    let is_copyleft = solution.license_policy_status == LicensePolicyStatus::CopyleftViral;
+    if is_copyleft
+        && (solution.cannibalization_action == CannibalizationAction::RustCrateModule
+            || matches!(
+                solution.terminal_classification,
+                TerminalClassification::StackCorePlanA1
+                    | TerminalClassification::StackCorePlanA2
+                    | TerminalClassification::StackCorePlanB
+                    | TerminalClassification::IntegrateAsComponent
+                    | TerminalClassification::AbsorbPartially
+            ))
+    {
+        return Err(MemoryError::OntologyViolation {
+            reason: format!(
+                "License firewall blocked code-organ promotion for CopyleftViral repository '{}' (only clean-room conceptual reference is permitted)",
+                solution.project_name
+            ),
+            violated_node: solution.project_name.clone(),
+        });
+    }
+
     let slug = deterministic_slug(&solution.project_name);
     let organ_id = format!("organ_anthro_{slug}");
     let memory_id = format!("mem_anthro_{slug}");
@@ -78,7 +123,11 @@ pub async fn promote_anthropophagy_to_memory(
     } else {
         solution.spdx_license.trim().to_string()
     };
-    let ast_kind = enum_snake(&solution.cannibalization_action, "concept");
+    let ast_kind = if is_copyleft {
+        "concept_clean_room".to_string()
+    } else {
+        enum_snake(&solution.cannibalization_action, "concept")
+    };
 
     let mut deps = Vec::new();
     deps.extend(solution.must_components_architecture.iter().cloned());
@@ -96,19 +145,31 @@ pub async fn promote_anthropophagy_to_memory(
     .collect::<Vec<_>>()
     .join(" | ");
 
-    let do_not_absorb = if solution.do_not_absorb.is_empty() {
+    let clean_banned: Vec<String> = solution
+        .do_not_absorb
+        .iter()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .collect();
+
+    let do_not_absorb = if clean_banned.is_empty() {
         "- N/A".to_string()
     } else {
-        solution
-            .do_not_absorb
+        clean_banned
             .iter()
             .map(|item| format!("- {item}"))
             .collect::<Vec<_>>()
             .join("\n")
     };
 
+    let firewall_banner = if is_copyleft {
+        "[CLEAN-ROOM CONCEPT ONLY — COPYLEFT FIREWALL]\n\n"
+    } else {
+        ""
+    };
+
     let pure_implementation = format!(
-        "# {project}\n\n\
+        "{firewall_banner}# {project}\n\n\
          - Version: {version}\n\
          - Classification: {term:?}\n\
          - Fit: {fit:.1} | Human Flow: {hf}/10 | Novelty Delta: {nd}/10\n\n\
@@ -171,7 +232,7 @@ pub async fn promote_anthropophagy_to_memory(
             category: "anthropophagy_organ".to_string(),
             content: content.clone(),
             partition: EpistemicPartition::Stable,
-            salience: ((solution.score_overall_fit / 10.0).clamp(0.5, 1.0)) as f32,
+            salience: sanitize_unit_score(solution.score_overall_fit, 0.5, 1.0),
             access_count: 1,
             source_ref: Some(format!(
                 "anthropophagy:{}@{}",
@@ -188,7 +249,7 @@ pub async fn promote_anthropophagy_to_memory(
             if vec.len() == VECTOR_DIMENSION {
                 match store
                     .lance_store()
-                    .insert_vector(&memory_id, &solution.project_name, &content, "STABLE", vec)
+                    .upsert_vector(&memory_id, &solution.project_name, &content, "STABLE", vec)
                     .await
                 {
                     Ok(()) => vector_indexed = true,
@@ -197,6 +258,13 @@ pub async fn promote_anthropophagy_to_memory(
                         solution.project_name
                     ),
                 }
+            } else {
+                warn!(
+                    "Skipping vector indexing for '{}': expected {} dims, got {}",
+                    solution.project_name,
+                    VECTOR_DIMENSION,
+                    vec.len()
+                );
             }
         }
     }
@@ -209,7 +277,7 @@ pub async fn promote_anthropophagy_to_memory(
         "score_overall_fit": solution.score_overall_fit,
         "score_human_flow_value": solution.score_human_flow_value,
         "human_decision": solution.human_decision,
-        "banned_patterns": solution.do_not_absorb,
+        "banned_patterns": clean_banned,
     })
     .to_string();
 
@@ -222,19 +290,36 @@ pub async fn promote_anthropophagy_to_memory(
                 node_type: "anthropophagy_solution".to_string(),
                 canonical_name: solution.project_name.clone(),
                 metadata_json,
-                banned_patterns: solution.do_not_absorb.clone(),
+                banned_patterns: clean_banned,
             },
             now_epoch_sec,
         )
         .await?;
 
-    let edge_weight = ((solution.score_overall_fit / 10.0).clamp(0.1, 1.0)) as f32;
+    let edge_weight = sanitize_unit_score(solution.score_overall_fit, 0.1, 1.0);
     let existing_neighbors = store.ladybug().get_neighbors(&ladybug_node_id).await;
-    let mut ladybug_edges_created = 0usize;
 
+    let mut desired_crates = Vec::new();
+    let mut desired_ids = HashSet::new();
     for target_crate in &solution.target_crates {
         let crate_name = enum_snake(target_crate, "souls_core");
         let crate_node_id = format!("crate_{crate_name}");
+        if desired_ids.insert(crate_node_id.clone()) {
+            desired_crates.push((crate_name, crate_node_id));
+        }
+    }
+
+    for edge in &existing_neighbors {
+        if edge.relationship == "relates_to" && !desired_ids.contains(&edge.target_id) {
+            store
+                .ladybug()
+                .remove_edge_by_rel(&pool, &ladybug_node_id, &edge.target_id, "relates_to")
+                .await?;
+        }
+    }
+
+    let mut ladybug_edges_created = 0usize;
+    for (crate_name, crate_node_id) in desired_crates {
         if !store.ladybug().has_node(&crate_node_id) {
             store
                 .ladybug()
@@ -249,16 +334,6 @@ pub async fn promote_anthropophagy_to_memory(
                     },
                     now_epoch_sec,
                 )
-                .await?;
-        }
-
-        if existing_neighbors
-            .iter()
-            .any(|e| e.target_id == crate_node_id && e.relationship == "relates_to")
-        {
-            store
-                .ladybug()
-                .remove_edge_by_rel(&pool, &ladybug_node_id, &crate_node_id, "relates_to")
                 .await?;
         }
 
@@ -417,11 +492,12 @@ mod tests {
             .promote_anthropophagy_to_memory(&sol, true, None, 1_700_000_500)
             .await
             .unwrap();
-        assert_eq!(report.organ_id, "organ_anthro_acme_csr_slab");
-        assert_eq!(
-            report.epistemic_memory_id.as_deref(),
-            Some("mem_anthro_acme_csr_slab")
-        );
+        assert!(report.organ_id.starts_with("organ_anthro_acme_csr_slab_"));
+        let expected_mem_id = report
+            .epistemic_memory_id
+            .clone()
+            .expect("epistemic_memory_id present");
+        assert!(expected_mem_id.starts_with("mem_anthro_acme_csr_slab_"));
         assert_eq!(report.ladybug_edges_created, 2);
 
         let organ = get_organ_vault_record(&store.pool(), &report.organ_id)
@@ -435,7 +511,7 @@ mod tests {
         let fts_hits = store.search_epistemic_fts5("CsrSlabIndex", 5).await.unwrap();
         assert_eq!(fts_hits.len(), 1);
         let mem = store
-            .get_epistemic_memory("mem_anthro_acme_csr_slab")
+            .get_epistemic_memory(&expected_mem_id)
             .await
             .unwrap()
             .expect("epistemic record present");
@@ -445,16 +521,89 @@ mod tests {
         assert_eq!(neighbors.len(), 2);
         assert!(neighbors.iter().all(|e| e.relationship == "relates_to"));
 
-        // Re-promoting an updated version remains idempotent without duplicating RAM/SQLite edges
+        // Re-promoting an updated version with duplicate and shrunk target_crates prunes stale edges
         let mut sol_v2 = sol.clone();
         sol_v2.analyzed_version = "v1.5.0".to_string();
+        sol_v2.target_crates = vec![TargetCrate::SoulsMemory, TargetCrate::SoulsMemory];
         let report_v2 = store
             .promote_anthropophagy_to_memory(&sol_v2, true, None, 1_700_000_900)
             .await
             .unwrap();
-        assert_eq!(report_v2.ladybug_edges_created, 2);
+        assert_eq!(report_v2.ladybug_edges_created, 1);
         let neighbors_v2 = store.ladybug().get_neighbors(&report.ladybug_node_id).await;
-        assert_eq!(neighbors_v2.len(), 2);
+        assert_eq!(neighbors_v2.len(), 1);
+        assert_eq!(neighbors_v2[0].target_id, "crate_souls_memory");
+    }
+
+    #[tokio::test]
+    async fn alfandega_slug_collision_copyleft_firewall_nan_and_residue_exemptions() {
+        use crate::evolve::is_residue_ladybug_node;
+
+        // 1. Slug hash prevents collision across punctuation variants
+        let slug_a = deterministic_slug("foo/bar-baz");
+        let slug_b = deterministic_slug("foo/bar_baz");
+        let slug_c = deterministic_slug("foo-bar/baz");
+        assert_ne!(slug_a, slug_b);
+        assert_ne!(slug_a, slug_c);
+        assert_ne!(slug_b, slug_c);
+
+        // 2. CopyleftViral firewall rejects code-organ promotion, allows clean-room concept
+        let store = SoulsMemoryStore::new_in_memory().await.unwrap();
+        let mut gpl_code = AnthropophagySolutionDto {
+            project_name: "acme/gpl-core".to_string(),
+            spdx_license: "GPL-3.0".to_string(),
+            license_policy_status: LicensePolicyStatus::CopyleftViral,
+            terminal_classification: TerminalClassification::AbsorbPartially,
+            cannibalization_action: CannibalizationAction::RustCrateModule,
+            ..Default::default()
+        };
+        let blocked = store
+            .promote_anthropophagy_to_memory(&gpl_code, true, None, 1_700_001_000)
+            .await;
+        assert!(matches!(blocked, Err(MemoryError::OntologyViolation { .. })));
+
+        gpl_code.terminal_classification = TerminalClassification::AbsorbConcept;
+        gpl_code.cannibalization_action = CannibalizationAction::Concept;
+        gpl_code.score_overall_fit = f64::NAN; // Also verifies NaN salience sanitization
+        let clean_report = store
+            .promote_anthropophagy_to_memory(&gpl_code, true, None, 1_700_001_100)
+            .await
+            .unwrap();
+        let organ = get_organ_vault_record(&store.pool(), &clean_report.organ_id)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(organ.ast_kind, "concept_clean_room");
+        assert!(organ
+            .pure_implementation
+            .starts_with("[CLEAN-ROOM CONCEPT ONLY"));
+        let mem = store
+            .get_epistemic_memory(clean_report.epistemic_memory_id.as_deref().unwrap())
+            .await
+            .unwrap()
+            .unwrap();
+        assert!((mem.salience - 0.5).abs() < 1e-6);
+
+        // 3. upsert_epistemic_memory updates partition from Evolving to Stable on conflict
+        let mut evolving_mem = mem.clone();
+        evolving_mem.id = "mem_partition_upgrade".to_string();
+        evolving_mem.partition = EpistemicPartition::Evolving;
+        store.upsert_epistemic_memory(&evolving_mem).await.unwrap();
+        evolving_mem.partition = EpistemicPartition::Stable;
+        evolving_mem.last_accessed_at = 1_700_002_000;
+        store.upsert_epistemic_memory(&evolving_mem).await.unwrap();
+        let upgraded = store
+            .get_epistemic_memory("mem_partition_upgrade")
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(upgraded.partition, EpistemicPartition::Stable);
+
+        // 4. Catnap residue exemption protects anthropophagy_solution and souls_crate
+        let long_repo = format!("TestOrg/{}", "a".repeat(90));
+        assert!(!is_residue_ladybug_node("anthropophagy_solution", &long_repo));
+        assert!(!is_residue_ladybug_node("souls_crate", "souls_memory"));
+        assert!(is_residue_ladybug_node("epistemic_memory", &long_repo));
     }
 
     fn chrono_like_now() -> u128 {

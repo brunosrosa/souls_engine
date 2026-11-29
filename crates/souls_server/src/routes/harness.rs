@@ -1114,10 +1114,11 @@ impl EvolutiveHarnessService {
             }
             "anthropophagy_drift_check" => {
                 let preempt = self.catnap.preempt_flag();
+                let preempt_notify = Some(self.catnap.preempt_notify());
                 let max_repos = if force_manual { 25 } else { 5 };
                 match state
                     .anthropophagy
-                    .run_catnap_drift_check(max_repos, Some(preempt.as_ref()))
+                    .run_catnap_drift_check(max_repos, Some(preempt.as_ref()), preempt_notify)
                     .await
                 {
                     Ok((checked, drifts, true)) => (
@@ -1133,6 +1134,7 @@ impl EvolutiveHarnessService {
                         ),
                     ),
                     Err(e) => {
+                        self.catnap.record_slice_failure(&requested_kind);
                         self.catnap.finish_slice_idle();
                         return Err(format!("Falha em anthropophagy_drift_check: {e}"));
                     }
@@ -1256,11 +1258,18 @@ impl EvolutiveHarnessService {
         };
 
         let post_gpu_temp = Self::current_gpu_temp(state);
-        if self.catnap.check_preempted()
+        if slice_status == "preempted"
+            || self.catnap.check_preempted()
             || (!force_manual && self.catnap.check_thermal_abort_in_flight(post_gpu_temp))
         {
             self.catnap.finish_slice_idle();
             let elapsed_ms = start.elapsed().as_secs_f64() * 1000.0;
+            let preempt_summary = if slice_status == "preempted" && !summary_pt.trim().is_empty() {
+                summary_pt
+            } else {
+                "Micro-soneca interrompida de forma cooperativa (atividade do usuário ou histerese térmica)."
+                    .to_string()
+            };
             let rec = CatnapSliceRecordDto {
                 slice_id,
                 slice_kind: requested_kind,
@@ -1269,8 +1278,7 @@ impl EvolutiveHarnessService {
                 status: "preempted".to_string(),
                 duration_ms: elapsed_ms,
                 cost_usd: 0.0,
-                summary_pt: "Micro-soneca interrompida de forma cooperativa (atividade do usuário ou histerese térmica)."
-                    .to_string(),
+                summary_pt: preempt_summary,
                 trigger_mode,
                 actor: actor_name,
                 authorization_provenance: provenance,

@@ -853,6 +853,9 @@ pub async fn get_catnap_utc_day_totals(
 
 /// Returns `true` if a LadybugDB `canonical_name` looks like unvalidated prose/URL/test residue.
 pub fn is_residue_ladybug_node(node_type: &str, canonical_name: &str) -> bool {
+    if matches!(node_type, "anthropophagy_solution" | "souls_crate") {
+        return false;
+    }
     let trimmed = canonical_name.trim();
     if trimmed.is_empty()
         || trimmed.eq_ignore_ascii_case("entity")

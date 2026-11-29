@@ -103,15 +103,13 @@ impl LanceDbVectorStore {
         }
     }
 
-    /// Inserts a memory observation record with its 384-dimensional vector embedding.
-    pub async fn insert_vector(
-        &self,
+    fn build_single_vector_batch(
         observation_id: &str,
         entity_name: &str,
         content: &str,
         stability: &str,
         embedding: Vec<f32>,
-    ) -> Result<(), MemoryError> {
+    ) -> Result<RecordBatch, MemoryError> {
         if embedding.len() != VECTOR_DIMENSION {
             return Err(MemoryError::VectorDimensionMismatch {
                 expected: VECTOR_DIMENSION,
@@ -120,8 +118,6 @@ impl LanceDbVectorStore {
         }
 
         let schema = get_vector_table_schema();
-
-        // Construct Apache Arrow RecordBatch columns
         let id_array = StringArray::from(vec![observation_id]);
         let entity_array = StringArray::from(vec![entity_name]);
         let content_array = StringArray::from(vec![content]);
@@ -135,7 +131,7 @@ impl LanceDbVectorStore {
             None,
         );
 
-        let batch = RecordBatch::try_new(
+        RecordBatch::try_new(
             schema,
             vec![
                 Arc::new(id_array),
@@ -145,7 +141,25 @@ impl LanceDbVectorStore {
                 Arc::new(vector_array),
             ],
         )
-        .map_err(|e| MemoryError::LanceDb(format!("Failed to build Arrow RecordBatch: {e}")))?;
+        .map_err(|e| MemoryError::LanceDb(format!("Failed to build Arrow RecordBatch: {e}")))
+    }
+
+    /// Inserts a memory observation record with its 384-dimensional vector embedding.
+    pub async fn insert_vector(
+        &self,
+        observation_id: &str,
+        entity_name: &str,
+        content: &str,
+        stability: &str,
+        embedding: Vec<f32>,
+    ) -> Result<(), MemoryError> {
+        let batch = Self::build_single_vector_batch(
+            observation_id,
+            entity_name,
+            content,
+            stability,
+            embedding,
+        )?;
 
         let conn = self.connect_db().await?;
         let table = self.get_or_create_table(&conn).await?;
@@ -159,6 +173,48 @@ impl LanceDbVectorStore {
         tracing::debug!(
             target: "souls_memory::lancedb",
             "Appended vector for observation '{}' ({})",
+            observation_id,
+            entity_name
+        );
+
+        Ok(())
+    }
+
+    /// Idempotently replaces any existing vector rows for `observation_id` before inserting the new embedding.
+    pub async fn upsert_vector(
+        &self,
+        observation_id: &str,
+        entity_name: &str,
+        content: &str,
+        stability: &str,
+        embedding: Vec<f32>,
+    ) -> Result<(), MemoryError> {
+        let batch = Self::build_single_vector_batch(
+            observation_id,
+            entity_name,
+            content,
+            stability,
+            embedding,
+        )?;
+
+        let conn = self.connect_db().await?;
+        let table = self.get_or_create_table(&conn).await?;
+
+        let filter = format!("observation_id = '{}'", observation_id.replace('\'', "''"));
+        table
+            .delete(&filter)
+            .await
+            .map_err(|e| MemoryError::LanceDb(format!("Failed to delete prior vector for '{observation_id}': {e}")))?;
+
+        table
+            .add(vec![batch])
+            .execute()
+            .await
+            .map_err(|e| MemoryError::LanceDb(format!("Failed to upsert batch to LanceDB: {e}")))?;
+
+        tracing::debug!(
+            target: "souls_memory::lancedb",
+            "Upserted vector for observation '{}' ({})",
             observation_id,
             entity_name
         );
@@ -316,5 +372,37 @@ mod tests {
             }
             other => panic!("Expected VectorDimensionMismatch, got: {:?}", other),
         }
+    }
+
+    #[tokio::test]
+    async fn test_lancedb_upsert_vector_replaces_without_duplicates() {
+        let dir = tempdir().expect("Failed to create tempdir");
+        let db_path = dir.path().join("test_upsert.lance");
+        let store = LanceDbVectorStore::new(&db_path);
+
+        let mut vec_v1 = vec![0.0f32; VECTOR_DIMENSION];
+        vec_v1[0] = 1.0;
+        let mut vec_v2 = vec![0.0f32; VECTOR_DIMENSION];
+        vec_v2[1] = 1.0;
+
+        store
+            .upsert_vector("mem_anthro_test_1", "acme/test", "old content v1", "STABLE", vec_v1)
+            .await
+            .unwrap();
+        store
+            .upsert_vector(
+                "mem_anthro_test_1",
+                "acme/test",
+                "new content v2",
+                "STABLE",
+                vec_v2.clone(),
+            )
+            .await
+            .unwrap();
+
+        let results = store.search_vectors(vec_v2, 5, None).await.unwrap();
+        assert_eq!(results.len(), 1);
+        assert_eq!(results[0].id, "mem_anthro_test_1");
+        assert_eq!(results[0].content, "new content v2");
     }
 }

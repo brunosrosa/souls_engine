@@ -1,5 +1,7 @@
 //! REST and SSE endpoints for the Souls Anthropophagy (`v0.9.5`) 7th Dashboard Pillar.
 
+#![forbid(unsafe_code)]
+
 use std::convert::Infallible;
 
 use axum::extract::{Path as AxumPath, Query, State};
@@ -10,22 +12,35 @@ use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use souls_anthropophagy::{
-    check_sidecars_health, compile_living_canon, normalize_repo_url, parse_legacy_csv,
-    parse_legacy_json, parse_raw_urls_text,
+    compile_living_canon, normalize_repo_url, parse_legacy_csv, parse_legacy_json,
+    parse_raw_urls_text, AnthropophagyError,
 };
 use souls_core::google_bridge::GoogleWorkspaceClient;
+use souls_memory::MemoryError;
 use souls_protocol::{
-    AnthropophagyQueryFilterDto, AnthropophagyViewPreset, BatchHumanDecisionDto,
-    BatchRunRequestDto, CategoryMacro, EnqueueRepoItemDto, EnqueueRequestDto, EnqueueResultDto,
-    HumanDecisionUpdateDto, ImportLegacyRequestDto, ImportResultDto, LicensePolicyStatus,
-    PipelineStatus, PromptOverridesDto, RunTargetStage, ScoringWeightsDto, StageModelMatrixDto,
-    StagePreset, StrategicFocusConfigDto, TerminalClassification,
+    AnthropophagyQueryFilterDto, AnthropophagySseEvent, AnthropophagyViewPreset,
+    BatchHumanDecisionDto, BatchRunRequestDto, EnqueueRepoItemDto, EnqueueRequestDto,
+    EnqueueResultDto, HumanDecisionUpdateDto, ImportLegacyRequestDto, ImportResultDto,
+    PromptOverridesDto, RunTargetStage, ScoringWeightsDto, StageExecutionMode,
+    StageModelMatrixDto, StagePreset, StrategicFocusConfigDto,
 };
+use tokio_stream::wrappers::errors::BroadcastStreamRecvError;
 use tokio_stream::wrappers::BroadcastStream;
 use tokio_stream::StreamExt;
 
-use crate::anthropophagy_hub::resolve_github_token;
+use crate::anthropophagy_hub::{
+    check_promotion_eligibility, normalize_and_validate_run_request, normalize_project_name_arg,
+    resolve_github_token, validate_agentic_cli_provider,
+};
 use crate::state::AppState;
+
+async fn run_blocking_cfg<T: Send + 'static>(
+    f: impl FnOnce() -> T + Send + 'static,
+) -> Result<T, String> {
+    tokio::task::spawn_blocking(f)
+        .await
+        .map_err(|e| format!("Falha interna ao acessar configuração em disco: {e}"))
+}
 
 fn json_error(status: StatusCode, msg: impl Into<String>) -> (StatusCode, Json<Value>) {
     (
@@ -53,32 +68,37 @@ pub struct SolutionsQueryParams {
     pub offset: Option<usize>,
 }
 
+fn parse_optional_param<T: for<'de> Deserialize<'de>>(
+    field: &str,
+    raw: Option<String>,
+) -> Result<Option<T>, String> {
+    let Some(cleaned) = raw.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()) else {
+        return Ok(None);
+    };
+    serde_json::from_value::<T>(Value::String(cleaned.clone()))
+        .map(Some)
+        .map_err(|_| format!("Parâmetro de filtro inválido para '{field}': '{cleaned}'"))
+}
+
 impl SolutionsQueryParams {
-    fn into_filter(self) -> AnthropophagyQueryFilterDto {
-        let parse_enum = |raw: Option<String>| -> Option<Value> {
-            raw.map(|s| s.trim().to_string())
-                .filter(|s| !s.is_empty())
-                .map(Value::String)
-        };
-        AnthropophagyQueryFilterDto {
-            view: parse_enum(self.view)
-                .and_then(|v| serde_json::from_value::<AnthropophagyViewPreset>(v).ok())
+    fn into_filter(self) -> Result<AnthropophagyQueryFilterDto, String> {
+        Ok(AnthropophagyQueryFilterDto {
+            view: parse_optional_param("view", self.view)?
                 .unwrap_or(AnthropophagyViewPreset::All),
             search_query: self.search_query.or(self.q),
             batch_id: self.batch_id,
-            pipeline_status: parse_enum(self.pipeline_status)
-                .and_then(|v| serde_json::from_value::<PipelineStatus>(v).ok()),
-            category_macro: parse_enum(self.category_macro)
-                .and_then(|v| serde_json::from_value::<CategoryMacro>(v).ok()),
-            terminal_classification: parse_enum(self.terminal_classification)
-                .and_then(|v| serde_json::from_value::<TerminalClassification>(v).ok()),
-            license_policy: parse_enum(self.license_policy)
-                .and_then(|v| serde_json::from_value::<LicensePolicyStatus>(v).ok()),
+            pipeline_status: parse_optional_param("pipeline_status", self.pipeline_status)?,
+            category_macro: parse_optional_param("category_macro", self.category_macro)?,
+            terminal_classification: parse_optional_param(
+                "terminal_classification",
+                self.terminal_classification,
+            )?,
+            license_policy: parse_optional_param("license_policy", self.license_policy)?,
             sort_by: self.sort_by,
             sort_desc: self.sort_desc.unwrap_or(true),
             limit: self.limit,
             offset: self.offset,
-        }
+        })
     }
 }
 
@@ -90,6 +110,12 @@ pub struct DossierQueryParams {
 #[derive(Debug, Deserialize, Default)]
 pub struct RunsQueryParams {
     pub limit: Option<usize>,
+}
+
+#[derive(Debug, Deserialize, Default)]
+pub struct SidecarsHealthQueryParams {
+    #[serde(default)]
+    pub refresh: Option<bool>,
 }
 
 #[derive(Debug, Deserialize, Default)]
@@ -115,6 +141,8 @@ pub struct PromoteRequestPayload {
     pub project_name: String,
     #[serde(default)]
     pub include_epistemic: Option<bool>,
+    #[serde(default)]
+    pub force: Option<bool>,
 }
 
 #[derive(Debug, Serialize)]
@@ -137,8 +165,8 @@ pub async fn overview_handler(State(state): State<AppState>) -> impl IntoRespons
             if active > overview.active_runs_count {
                 overview.active_runs_count = active;
             }
-            overview.github_rate_limit.token_configured = resolve_github_token().is_some();
-            overview.sidecars = check_sidecars_health(state.anthropophagy.harvester().config().assets_root.as_deref()).await;
+            overview.github_rate_limit = state.anthropophagy.github_rate_limit().await;
+            overview.sidecars = state.anthropophagy.get_sidecars_health(false).await;
             (StatusCode::OK, Json(json!(overview)))
         }
         Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
@@ -151,7 +179,10 @@ pub async fn solutions_handler(
     Query(params): Query<SolutionsQueryParams>,
 ) -> impl IntoResponse {
     let _guard = state.acquire_passive_connection();
-    let filter = params.into_filter();
+    let filter = match params.into_filter() {
+        Ok(f) => f,
+        Err(msg) => return json_error(StatusCode::BAD_REQUEST, msg),
+    };
     match state.anthropophagy.store().query_solutions(&filter).await {
         Ok(page) => (StatusCode::OK, Json(json!(page))),
         Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
@@ -164,21 +195,24 @@ pub async fn dossier_query_handler(
     Query(params): Query<DossierQueryParams>,
 ) -> impl IntoResponse {
     let _guard = state.acquire_passive_connection();
-    let weights = state
-        .anthropophagy
-        .config()
-        .load_scoring_weights()
+    let project_name = normalize_project_name_arg(&params.project_name);
+    if project_name.is_empty() {
+        return json_error(StatusCode::BAD_REQUEST, "project_name é obrigatório.");
+    }
+    let cfg = state.anthropophagy.config().clone();
+    let weights = run_blocking_cfg(move || cfg.load_scoring_weights())
+        .await
+        .ok()
+        .and_then(|r| r.ok())
         .unwrap_or_default();
     match state
         .anthropophagy
         .store()
-        .get_dossier(params.project_name.trim(), &weights)
+        .get_dossier(&project_name, &weights)
         .await
     {
         Ok(dossier) => (StatusCode::OK, Json(json!(dossier))),
-        Err(souls_anthropophagy::AnthropophagyError::NotFound(m)) => {
-            json_error(StatusCode::NOT_FOUND, m)
-        }
+        Err(AnthropophagyError::NotFound(m)) => json_error(StatusCode::NOT_FOUND, m),
         Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
     }
 }
@@ -189,11 +223,13 @@ pub async fn solution_path_handler(
     AxumPath((owner, repo)): AxumPath<(String, String)>,
 ) -> impl IntoResponse {
     let _guard = state.acquire_passive_connection();
-    let project_name = format!("{}/{}", owner.trim().to_ascii_lowercase(), repo.trim().to_ascii_lowercase());
-    let weights = state
-        .anthropophagy
-        .config()
-        .load_scoring_weights()
+    let raw = format!("{}/{}", owner.trim(), repo.trim());
+    let project_name = normalize_project_name_arg(&raw);
+    let cfg = state.anthropophagy.config().clone();
+    let weights = run_blocking_cfg(move || cfg.load_scoring_weights())
+        .await
+        .ok()
+        .and_then(|r| r.ok())
         .unwrap_or_default();
     match state
         .anthropophagy
@@ -202,9 +238,7 @@ pub async fn solution_path_handler(
         .await
     {
         Ok(dossier) => (StatusCode::OK, Json(json!(dossier))),
-        Err(souls_anthropophagy::AnthropophagyError::NotFound(m)) => {
-            json_error(StatusCode::NOT_FOUND, m)
-        }
+        Err(AnthropophagyError::NotFound(m)) => json_error(StatusCode::NOT_FOUND, m),
         Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
     }
 }
@@ -242,7 +276,11 @@ pub async fn stream_handler(
             let data = serde_json::to_string(&ev).unwrap_or_default();
             Some(Ok(Event::default().data(data)))
         }
-        Err(_) => None,
+        Err(BroadcastStreamRecvError::Lagged(skipped)) => {
+            let resync = AnthropophagySseEvent::StreamResyncRequired { skipped };
+            let data = serde_json::to_string(&resync).unwrap_or_default();
+            Some(Ok(Event::default().data(data)))
+        }
     });
     Sse::new(stream).keep_alive(KeepAlive::new())
 }
@@ -250,56 +288,68 @@ pub async fn stream_handler(
 /// GET /api/v1/anthropophagy/config/models
 pub async fn get_models_config_handler(State(state): State<AppState>) -> impl IntoResponse {
     let _guard = state.acquire_passive_connection();
-    match state.anthropophagy.config().load_stage_models() {
-        Ok(cfg) => (StatusCode::OK, Json(json!(cfg))),
-        Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    let cfg = state.anthropophagy.config().clone();
+    match run_blocking_cfg(move || cfg.load_stage_models()).await {
+        Ok(Ok(cfg)) => (StatusCode::OK, Json(json!(cfg))),
+        Ok(Err(e)) => json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+        Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, e),
     }
 }
 
 /// GET /api/v1/anthropophagy/config/weights
 pub async fn get_weights_config_handler(State(state): State<AppState>) -> impl IntoResponse {
     let _guard = state.acquire_passive_connection();
-    match state.anthropophagy.config().load_scoring_weights() {
-        Ok(w) => (StatusCode::OK, Json(json!(w))),
-        Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    let cfg = state.anthropophagy.config().clone();
+    match run_blocking_cfg(move || cfg.load_scoring_weights()).await {
+        Ok(Ok(w)) => (StatusCode::OK, Json(json!(w))),
+        Ok(Err(e)) => json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+        Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, e),
     }
 }
 
 /// GET /api/v1/anthropophagy/config/canon
 pub async fn get_canon_config_handler(State(state): State<AppState>) -> impl IntoResponse {
     let _guard = state.acquire_passive_connection();
-    match state.anthropophagy.config().load_strategic_focus() {
-        Ok(focus) => {
-            let preview = compile_living_canon(
-                Some(state.anthropophagy.workspace_root()),
-                &focus,
-            );
-            (
-                StatusCode::OK,
-                Json(json!({
-                    "focus": focus,
-                    "preview": preview,
-                })),
-            )
-        }
-        Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    let cfg = state.anthropophagy.config().clone();
+    let ws_root = state.anthropophagy.workspace_root().to_path_buf();
+    match run_blocking_cfg(move || {
+        let focus = cfg.load_strategic_focus()?;
+        let preview = compile_living_canon(Some(&ws_root), &focus);
+        Ok::<_, AnthropophagyError>((focus, preview))
+    })
+    .await
+    {
+        Ok(Ok((focus, preview))) => (
+            StatusCode::OK,
+            Json(json!({
+                "focus": focus,
+                "preview": preview,
+            })),
+        ),
+        Ok(Err(e)) => json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+        Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, e),
     }
 }
 
 /// GET /api/v1/anthropophagy/config/prompts
 pub async fn get_prompts_config_handler(State(state): State<AppState>) -> impl IntoResponse {
     let _guard = state.acquire_passive_connection();
-    match state.anthropophagy.config().load_prompt_overrides() {
-        Ok(ov) => (StatusCode::OK, Json(json!(ov))),
-        Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    let cfg = state.anthropophagy.config().clone();
+    match run_blocking_cfg(move || cfg.load_prompt_overrides()).await {
+        Ok(Ok(ov)) => (StatusCode::OK, Json(json!(ov))),
+        Ok(Err(e)) => json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+        Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, e),
     }
 }
 
 /// GET /api/v1/anthropophagy/health/sidecars
-pub async fn sidecars_health_handler(State(state): State<AppState>) -> impl IntoResponse {
+pub async fn sidecars_health_handler(
+    State(state): State<AppState>,
+    Query(params): Query<SidecarsHealthQueryParams>,
+) -> impl IntoResponse {
     let _guard = state.acquire_passive_connection();
-    let assets_root = state.anthropophagy.harvester().config().assets_root.as_deref();
-    let sidecars = check_sidecars_health(assets_root).await;
+    let refresh = params.refresh.unwrap_or(false);
+    let sidecars = state.anthropophagy.get_sidecars_health(refresh).await;
     let blob_quality = state
         .anthropophagy
         .store()
@@ -325,6 +375,25 @@ pub async fn sidecars_health_handler(State(state): State<AppState>) -> impl Into
     )
 }
 
+fn sanitize_download_slug(raw: &str) -> String {
+    let slug: String = raw
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || matches!(c, '-' | '_') {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let trimmed = slug.trim_matches('_');
+    if trimmed.is_empty() {
+        "dossier".to_string()
+    } else {
+        trimmed.to_string()
+    }
+}
+
 /// GET /api/v1/anthropophagy/export
 pub async fn export_handler(
     State(state): State<AppState>,
@@ -339,25 +408,47 @@ pub async fn export_handler(
         .to_ascii_lowercase();
 
     if fmt == "markdown" || fmt == "md" {
-        if let Some(proj) = params.project_name.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-            return match state.anthropophagy.export_dossier_markdown(proj).await {
-                Ok(md) => (
+        let Some(raw_proj) = params
+            .project_name
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        else {
+            return json_error(
+                StatusCode::BAD_REQUEST,
+                "project_name é obrigatório para exportação em Markdown.",
+            )
+            .into_response();
+        };
+        let norm_proj = normalize_project_name_arg(raw_proj);
+        return match state.anthropophagy.export_dossier_markdown(&norm_proj).await {
+            Ok(md) => {
+                let filename = format!("spec_dossier_{}.md", sanitize_download_slug(&norm_proj));
+                let disp = format!("attachment; filename=\"{filename}\"");
+                (
                     StatusCode::OK,
-                    [(header::CONTENT_TYPE, "text/markdown; charset=utf-8")],
+                    [
+                        (header::CONTENT_TYPE, "text/markdown; charset=utf-8".to_string()),
+                        (header::CONTENT_DISPOSITION, disp),
+                    ],
                     md,
                 )
-                    .into_response(),
-                Err(e) => json_error(StatusCode::NOT_FOUND, e).into_response(),
-            };
-        }
+                    .into_response()
+            }
+            Err(AnthropophagyError::NotFound(m)) => {
+                json_error(StatusCode::NOT_FOUND, m).into_response()
+            }
+            Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+        };
     }
 
+    let view = match parse_optional_param("view", params.view) {
+        Ok(v) => v.unwrap_or(AnthropophagyViewPreset::All),
+        Err(msg) => return json_error(StatusCode::BAD_REQUEST, msg).into_response(),
+    };
+
     let filter = AnthropophagyQueryFilterDto {
-        view: params
-            .view
-            .as_deref()
-            .and_then(|v| serde_json::from_value::<AnthropophagyViewPreset>(Value::String(v.to_string())).ok())
-            .unwrap_or(AnthropophagyViewPreset::All),
+        view,
         batch_id: params.batch_id,
         limit: Some(500),
         ..Default::default()
@@ -367,7 +458,13 @@ pub async fn export_handler(
         return match state.anthropophagy.export_solutions_csv(filter).await {
             Ok(csv) => (
                 StatusCode::OK,
-                [(header::CONTENT_TYPE, "text/csv; charset=utf-8")],
+                [
+                    (header::CONTENT_TYPE, "text/csv; charset=utf-8"),
+                    (
+                        header::CONTENT_DISPOSITION,
+                        "attachment; filename=\"souls_anthropophagy.csv\"",
+                    ),
+                ],
                 csv,
             )
                 .into_response(),
@@ -449,13 +546,15 @@ pub async fn enqueue_handler(
         }
     }
 
+    let mut run_id: Option<String> = None;
+    let mut run_error: Option<String> = None;
     if (req.auto_radar || req.auto_triage) && !project_names.is_empty() {
         let target_stage = if req.auto_triage {
             RunTargetStage::UpToTriage
         } else {
             RunTargetStage::RadarOnly
         };
-        let _ = state
+        match state
             .anthropophagy
             .start_background_run(BatchRunRequestDto {
                 project_names: project_names.clone(),
@@ -463,18 +562,103 @@ pub async fn enqueue_handler(
                 target_stage,
                 ..Default::default()
             })
-            .await;
+            .await
+        {
+            Ok((id, _)) => run_id = Some(id),
+            Err(e) => run_error = Some(e),
+        }
     }
 
-    (
-        StatusCode::OK,
-        Json(json!(EnqueueResultDto {
-            enqueued_count,
-            skipped_duplicates,
-            invalid_entries,
-            project_names,
-        })),
-    )
+    let mut body = json!(EnqueueResultDto {
+        enqueued_count,
+        skipped_duplicates,
+        invalid_entries,
+        project_names,
+    });
+    if let Some(obj) = body.as_object_mut() {
+        if let Some(id) = run_id {
+            obj.insert("run_id".to_string(), Value::String(id));
+        }
+        if let Some(err) = run_error {
+            obj.insert("run_error".to_string(), Value::String(err));
+        }
+    }
+
+    (StatusCode::OK, Json(body))
+}
+
+fn extract_spreadsheet_id(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if let Some(pos) = trimmed.find("/spreadsheets/d/") {
+        let rest = &trimmed[pos + "/spreadsheets/d/".len()..];
+        let id = rest.split(['/', '?', '#']).next().unwrap_or("").trim();
+        if !id.is_empty() {
+            return id.to_string();
+        }
+    }
+    trimmed.to_string()
+}
+
+fn parse_google_sheet_rows(rows: Vec<Vec<String>>) -> Vec<EnqueueRepoItemDto> {
+    if rows.is_empty() {
+        return Vec::new();
+    }
+    let first_lower: Vec<String> = rows[0]
+        .iter()
+        .map(|h| h.trim().to_ascii_lowercase())
+        .collect();
+    let header_url_col = first_lower.iter().position(|h| {
+        matches!(
+            h.as_str(),
+            "repo_url" | "url" | "github" | "repository" | "repo" | "project_name" | "link"
+        )
+    });
+    let (start_idx, url_col, tags_col, note_col) = if let Some(u_idx) = header_url_col {
+        let t_idx = first_lower
+            .iter()
+            .position(|h| matches!(h.as_str(), "tags" | "user_tags" | "tag"));
+        let n_idx = first_lower.iter().position(|h| {
+            matches!(
+                h.as_str(),
+                "note" | "notes" | "intake_context_note" | "context" | "reason" | "motivo"
+            )
+        });
+        (1usize, u_idx, t_idx, n_idx)
+    } else {
+        (0usize, 0usize, Some(1usize), Some(2usize))
+    };
+
+    let mut out = Vec::new();
+    for row in rows.into_iter().skip(start_idx) {
+        let Some(raw_url) = row
+            .get(url_col)
+            .map(|s| s.trim())
+            .filter(|s| !s.is_empty())
+        else {
+            continue;
+        };
+        let user_tags = tags_col
+            .and_then(|i| row.get(i))
+            .map(|t| {
+                t.split([',', ';', '|', ' '])
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_string)
+                    .collect()
+            })
+            .unwrap_or_default();
+        let intake_context_note = note_col
+            .and_then(|i| row.get(i))
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+
+        out.push(EnqueueRepoItemDto {
+            repo_url: raw_url.to_string(),
+            user_tags,
+            intake_context_note,
+        });
+    }
+    out
 }
 
 /// POST /api/v1/anthropophagy/import
@@ -500,32 +684,36 @@ pub async fn import_handler(
             Err(e) => return json_error(StatusCode::BAD_REQUEST, e.to_string()),
         },
         "google_sheet" | "sheets" => {
-            let Some(sheet_id) = req.spreadsheet_id.as_deref().map(str::trim).filter(|s| !s.is_empty()) else {
-                return json_error(StatusCode::BAD_REQUEST, "spreadsheet_id é obrigatório para importar do Google Sheets.");
+            let Some(raw_sheet) = req
+                .spreadsheet_id
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            else {
+                return json_error(
+                    StatusCode::BAD_REQUEST,
+                    "spreadsheet_id (ID ou URL da planilha) é obrigatório para importar do Google Sheets.",
+                );
             };
+            let sheet_id = extract_spreadsheet_id(raw_sheet);
             let range = req
                 .sheet_range
                 .as_deref()
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
                 .unwrap_or("A1:Z500");
-            let account = state
+
+            let access_token = match state
                 .google_hub
-                .resolve_account(req.account_id.as_deref())
-                .await;
-            let token = account
-                .as_ref()
-                .and_then(|a| a.oauth_access_token.as_deref())
-                .map(str::trim)
-                .filter(|t| !t.is_empty());
-            let Some(access_token) = token else {
-                return json_error(
-                    StatusCode::BAD_REQUEST,
-                    "Nenhuma conta Google conectada com OAuth ativo. Conecte na aba Google & NLM ou importe via CSV/JSON.",
-                );
+                .get_valid_access_token(req.account_id.as_deref())
+                .await
+            {
+                Ok(tok) => tok,
+                Err(msg) => return json_error(StatusCode::BAD_REQUEST, msg),
             };
+
             let ws = GoogleWorkspaceClient::new();
-            let rows = match ws.read_range(access_token, sheet_id, range).await {
+            let rows = match ws.read_range(&access_token, &sheet_id, range).await {
                 Ok(r) => r,
                 Err(e) => {
                     return json_error(
@@ -534,17 +722,7 @@ pub async fn import_handler(
                     )
                 }
             };
-            let csv_text = rows
-                .into_iter()
-                .map(|row| {
-                    row.into_iter()
-                        .map(|c| format!("\"{}\"", c.replace('"', "\"\"")))
-                        .collect::<Vec<_>>()
-                        .join(",")
-                })
-                .collect::<Vec<_>>()
-                .join("\n");
-            parse_legacy_csv(&csv_text)
+            parse_google_sheet_rows(rows)
         }
         other => {
             return json_error(
@@ -602,6 +780,10 @@ pub async fn estimate_run_handler(
     Json(req): Json<BatchRunRequestDto>,
 ) -> impl IntoResponse {
     let _guard = state.acquire_passive_connection();
+    let req = match normalize_and_validate_run_request(req) {
+        Ok(r) => r,
+        Err(msg) => return json_error(StatusCode::BAD_REQUEST, msg),
+    };
     let orch = state.anthropophagy.make_orchestrator();
     match orch.estimate_batch_cost(&req).await {
         Ok(est) => (StatusCode::OK, Json(json!(est))),
@@ -615,6 +797,10 @@ pub async fn start_run_handler(
     Json(req): Json<BatchRunRequestDto>,
 ) -> impl IntoResponse {
     let _guard = state.acquire_connection();
+    let req = match normalize_and_validate_run_request(req) {
+        Ok(r) => r,
+        Err(msg) => return json_error(StatusCode::BAD_REQUEST, msg),
+    };
     match state.anthropophagy.start_background_run(req).await {
         Ok((run_id, estimate)) => (
             StatusCode::ACCEPTED,
@@ -648,14 +834,18 @@ pub async fn cancel_run_handler(
 /// POST /api/v1/anthropophagy/decision
 pub async fn set_decision_handler(
     State(state): State<AppState>,
-    Json(update): Json<HumanDecisionUpdateDto>,
+    Json(mut update): Json<HumanDecisionUpdateDto>,
 ) -> impl IntoResponse {
     let _guard = state.acquire_connection();
+    update.project_name = normalize_project_name_arg(&update.project_name);
+    if update.project_name.is_empty() {
+        return json_error(StatusCode::BAD_REQUEST, "project_name é obrigatório.");
+    }
     match state.anthropophagy.store().set_human_decision(&update).await {
         Ok(new_status) => {
             state
                 .anthropophagy
-                .emit_event(souls_protocol::AnthropophagySseEvent::DecisionUpdated {
+                .emit_event(AnthropophagySseEvent::DecisionUpdated {
                     project_name: update.project_name.clone(),
                     decision: update.decision,
                     new_status,
@@ -670,9 +860,7 @@ pub async fn set_decision_handler(
                 })),
             )
         }
-        Err(souls_anthropophagy::AnthropophagyError::NotFound(m)) => {
-            json_error(StatusCode::NOT_FOUND, m)
-        }
+        Err(AnthropophagyError::NotFound(m)) => json_error(StatusCode::NOT_FOUND, m),
         Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
     }
 }
@@ -680,23 +868,59 @@ pub async fn set_decision_handler(
 /// POST /api/v1/anthropophagy/decision/batch
 pub async fn batch_decision_handler(
     State(state): State<AppState>,
-    Json(batch): Json<BatchHumanDecisionDto>,
+    Json(mut batch): Json<BatchHumanDecisionDto>,
 ) -> impl IntoResponse {
     let _guard = state.acquire_connection();
+    batch.project_names = batch
+        .project_names
+        .into_iter()
+        .map(|p| normalize_project_name_arg(&p))
+        .filter(|p| !p.is_empty())
+        .collect();
+    if batch.project_names.is_empty() {
+        return json_error(
+            StatusCode::BAD_REQUEST,
+            "Informe ao menos um repositório em project_names.",
+        );
+    }
+
+    let names_for_events = batch.project_names.clone();
+    let decision = batch.decision;
     match state
         .anthropophagy
         .store()
         .batch_set_human_decision(&batch)
         .await
     {
-        Ok(updated_count) => (
-            StatusCode::OK,
-            Json(json!({
-                "status": "success",
-                "updated_count": updated_count,
-                "decision": batch.decision,
-            })),
-        ),
+        Ok(updated_count) => {
+            if updated_count > 0 {
+                let default_weights = ScoringWeightsDto::default();
+                for proj in names_for_events {
+                    if let Ok(dossier) = state
+                        .anthropophagy
+                        .store()
+                        .get_dossier(&proj, &default_weights)
+                        .await
+                    {
+                        state.anthropophagy.emit_event(
+                            AnthropophagySseEvent::DecisionUpdated {
+                                project_name: proj,
+                                decision,
+                                new_status: dossier.solution.pipeline_status,
+                            },
+                        );
+                    }
+                }
+            }
+            (
+                StatusCode::OK,
+                Json(json!({
+                    "status": "success",
+                    "updated_count": updated_count,
+                    "decision": decision,
+                })),
+            )
+        }
         Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
     }
 }
@@ -707,23 +931,31 @@ pub async fn promote_handler(
     Json(req): Json<PromoteRequestPayload>,
 ) -> impl IntoResponse {
     let _guard = state.acquire_connection();
-    let weights = state
-        .anthropophagy
-        .config()
-        .load_scoring_weights()
+    let project_name = normalize_project_name_arg(&req.project_name);
+    if project_name.is_empty() {
+        return json_error(StatusCode::BAD_REQUEST, "project_name é obrigatório.");
+    }
+    let cfg = state.anthropophagy.config().clone();
+    let weights = run_blocking_cfg(move || cfg.load_scoring_weights())
+        .await
+        .ok()
+        .and_then(|r| r.ok())
         .unwrap_or_default();
     let dossier = match state
         .anthropophagy
         .store()
-        .get_dossier(req.project_name.trim(), &weights)
+        .get_dossier(&project_name, &weights)
         .await
     {
         Ok(d) => d,
-        Err(souls_anthropophagy::AnthropophagyError::NotFound(m)) => {
-            return json_error(StatusCode::NOT_FOUND, m)
-        }
+        Err(AnthropophagyError::NotFound(m)) => return json_error(StatusCode::NOT_FOUND, m),
         Err(e) => return json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
     };
+
+    let force = req.force.unwrap_or(false);
+    if let Err(msg) = check_promotion_eligibility(&dossier.solution, force) {
+        return json_error(StatusCode::CONFLICT, msg);
+    }
 
     let now = Utc::now().timestamp();
     let include_epistemic = req.include_epistemic.unwrap_or(true);
@@ -732,9 +964,25 @@ pub async fn promote_handler(
         .promote_anthropophagy_to_memory(&dossier.solution, include_epistemic, None, now)
         .await
     {
-        Ok(report) => (StatusCode::OK, Json(json!({ "status": "success", "report": report }))),
+        Ok(report) => (
+            StatusCode::OK,
+            Json(json!({ "status": "success", "report": report })),
+        ),
+        Err(MemoryError::OntologyViolation { reason, .. }) => {
+            json_error(StatusCode::CONFLICT, reason)
+        }
         Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
     }
+}
+
+fn validate_stage_matrix_cli_providers(matrix: &StageModelMatrixDto) -> Result<(), String> {
+    for binding in &matrix.bindings {
+        if binding.mode == StageExecutionMode::AgenticCli {
+            validate_agentic_cli_provider(binding.provider_id.as_deref())
+                .map_err(|e| e.to_string())?;
+        }
+    }
+    Ok(())
 }
 
 /// POST /api/v1/anthropophagy/config/models
@@ -743,10 +991,12 @@ pub async fn post_models_config_handler(
     Json(payload): Json<ModelsConfigUpdatePayload>,
 ) -> impl IntoResponse {
     let _guard = state.acquire_connection();
+    let cfg = state.anthropophagy.config().clone();
     if let Some(preset) = payload.preset {
-        return match state.anthropophagy.config().apply_stage_preset(preset) {
-            Ok(matrix) => (StatusCode::OK, Json(json!(matrix))),
-            Err(e) => json_error(StatusCode::BAD_REQUEST, e.to_string()),
+        return match run_blocking_cfg(move || cfg.apply_stage_preset(preset)).await {
+            Ok(Ok(matrix)) => (StatusCode::OK, Json(json!(matrix))),
+            Ok(Err(e)) => json_error(StatusCode::BAD_REQUEST, e.to_string()),
+            Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, e),
         };
     }
 
@@ -764,9 +1014,15 @@ pub async fn post_models_config_handler(
         Err(e) => return json_error(StatusCode::BAD_REQUEST, e),
     };
 
-    match state.anthropophagy.config().save_stage_models(&matrix) {
-        Ok(()) => (StatusCode::OK, Json(json!(matrix))),
-        Err(e) => json_error(StatusCode::BAD_REQUEST, e.to_string()),
+    if let Err(msg) = validate_stage_matrix_cli_providers(&matrix) {
+        return json_error(StatusCode::BAD_REQUEST, msg);
+    }
+
+    let matrix_save = matrix.clone();
+    match run_blocking_cfg(move || cfg.save_stage_models(&matrix_save)).await {
+        Ok(Ok(())) => (StatusCode::OK, Json(json!(matrix))),
+        Ok(Err(e)) => json_error(StatusCode::BAD_REQUEST, e.to_string()),
+        Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, e),
     }
 }
 
@@ -776,8 +1032,12 @@ pub async fn post_weights_config_handler(
     Json(weights): Json<ScoringWeightsDto>,
 ) -> impl IntoResponse {
     let _guard = state.acquire_connection();
-    if let Err(e) = state.anthropophagy.config().save_scoring_weights(&weights) {
-        return json_error(StatusCode::BAD_REQUEST, e.to_string());
+    let cfg = state.anthropophagy.config().clone();
+    let w_save = weights.clone();
+    match run_blocking_cfg(move || cfg.save_scoring_weights(&w_save)).await {
+        Ok(Ok(())) => {}
+        Ok(Err(e)) => return json_error(StatusCode::BAD_REQUEST, e.to_string()),
+        Err(e) => return json_error(StatusCode::INTERNAL_SERVER_ERROR, e),
     }
     match state
         .anthropophagy
@@ -803,23 +1063,28 @@ pub async fn post_canon_config_handler(
     Json(focus): Json<StrategicFocusConfigDto>,
 ) -> impl IntoResponse {
     let _guard = state.acquire_connection();
-    if let Err(e) = state.anthropophagy.config().save_strategic_focus(&focus) {
-        return json_error(StatusCode::BAD_REQUEST, e.to_string());
+    let cfg = state.anthropophagy.config().clone();
+    let ws_root = state.anthropophagy.workspace_root().to_path_buf();
+    let f_save = focus.clone();
+    match run_blocking_cfg(move || {
+        cfg.save_strategic_focus(&f_save)?;
+        let saved = cfg.load_strategic_focus().unwrap_or(f_save);
+        let preview = compile_living_canon(Some(&ws_root), &saved);
+        Ok::<_, AnthropophagyError>((saved, preview))
+    })
+    .await
+    {
+        Ok(Ok((saved, preview))) => (
+            StatusCode::OK,
+            Json(json!({
+                "status": "success",
+                "focus": saved,
+                "preview": preview,
+            })),
+        ),
+        Ok(Err(e)) => json_error(StatusCode::BAD_REQUEST, e.to_string()),
+        Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, e),
     }
-    let saved = state
-        .anthropophagy
-        .config()
-        .load_strategic_focus()
-        .unwrap_or(focus);
-    let preview = compile_living_canon(Some(state.anthropophagy.workspace_root()), &saved);
-    (
-        StatusCode::OK,
-        Json(json!({
-            "status": "success",
-            "focus": saved,
-            "preview": preview,
-        })),
-    )
 }
 
 #[derive(Debug, Deserialize)]
@@ -836,27 +1101,26 @@ pub async fn post_prompts_config_handler(
     Json(body): Json<PromptsUpdateBody>,
 ) -> impl IntoResponse {
     let _guard = state.acquire_connection();
+    let cfg = state.anthropophagy.config().clone();
     if body.reset == Some(true) {
-        return match state.anthropophagy.config().reset_prompt_overrides() {
-            Ok(reset) => (StatusCode::OK, Json(json!(reset))),
-            Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+        return match run_blocking_cfg(move || cfg.reset_prompt_overrides()).await {
+            Ok(Ok(reset)) => (StatusCode::OK, Json(json!(reset))),
+            Ok(Err(e)) => json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+            Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, e),
         };
     }
 
-    match state
-        .anthropophagy
-        .config()
-        .save_prompt_overrides(&body.overrides)
+    let ov = body.overrides.clone();
+    match run_blocking_cfg(move || {
+        cfg.save_prompt_overrides(&ov)?;
+        let saved = cfg.load_prompt_overrides().unwrap_or(ov);
+        Ok::<_, AnthropophagyError>(saved)
+    })
+    .await
     {
-        Ok(()) => {
-            let saved = state
-                .anthropophagy
-                .config()
-                .load_prompt_overrides()
-                .unwrap_or(body.overrides);
-            (StatusCode::OK, Json(json!(saved)))
-        }
-        Err(e) => json_error(StatusCode::BAD_REQUEST, e.to_string()),
+        Ok(Ok(saved)) => (StatusCode::OK, Json(json!(saved))),
+        Ok(Err(e)) => json_error(StatusCode::BAD_REQUEST, e.to_string()),
+        Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, e),
     }
 }
 

@@ -40,7 +40,7 @@ pub async fn evaluate_handler(
     }))
 }
 
-/// Returns the static catalog of all 15 canonical operational skills.
+/// Returns the static catalog of all 19 canonical operational skills.
 ///
 /// `GET /api/v1/switchboard/skills`
 pub async fn list_skills_handler() -> Json<Value> {

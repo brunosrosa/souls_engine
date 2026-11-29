@@ -34,11 +34,17 @@ pub struct OntologicalEdge {
     pub weight: f32,
 }
 
+#[derive(Debug, Default)]
+struct GraphState {
+    graph: DiGraph<OntologicalNode, OntologicalEdge>,
+    index_map: std::collections::HashMap<String, NodeIndex>,
+}
+
 /// In-memory ontological graph engine with transactional SQLite synchronization.
 #[derive(Debug, Clone)]
 pub struct LadybugOntologyGraph {
-    graph: Arc<RwLock<DiGraph<OntologicalNode, OntologicalEdge>>>,
-    index_map: Arc<DashMap<String, NodeIndex>>,
+    state: Arc<RwLock<GraphState>>,
+    node_ids: Arc<DashMap<String, ()>>,
 }
 
 impl Default for LadybugOntologyGraph {
@@ -51,8 +57,8 @@ impl LadybugOntologyGraph {
     /// Instantiates an empty in-memory ontology graph.
     pub fn new() -> Self {
         Self {
-            graph: Arc::new(RwLock::new(DiGraph::new())),
-            index_map: Arc::new(DashMap::new()),
+            state: Arc::new(RwLock::new(GraphState::default())),
+            node_ids: Arc::new(DashMap::new()),
         }
     }
 
@@ -90,11 +96,12 @@ impl LadybugOntologyGraph {
                 std::collections::HashMap::new();
 
             for (id, node_type, canonical_name, metadata_json) in raw_nodes {
-                let banned = serde_json::from_str::<serde_json::Value>(&metadata_json)
+                let mut banned = serde_json::from_str::<serde_json::Value>(&metadata_json)
                     .ok()
                     .and_then(|v| v.get("banned_patterns").cloned())
                     .and_then(|v| serde_json::from_value::<Vec<String>>(v).ok())
                     .unwrap_or_default();
+                banned.retain(|s| !s.trim().is_empty());
 
                 let node = OntologicalNode {
                     id: id.clone(),
@@ -131,29 +138,33 @@ impl LadybugOntologyGraph {
         .map_err(std::io::Error::other)?;
 
         // 4. Atomically swap graph and index_map under write lock
-        let mut g = self.graph.write().await;
-        *g = new_graph;
-        self.index_map.clear();
-        for (id, idx) in new_index_map {
-            self.index_map.insert(id, idx);
+        let loaded_nodes = new_index_map.len();
+        let mut st = self.state.write().await;
+        st.graph = new_graph;
+        st.index_map = new_index_map;
+        self.node_ids.clear();
+        for id in st.index_map.keys() {
+            self.node_ids.insert(id.clone(), ());
         }
 
         info!(
             "LadybugDB rehydrated: {} nodes, {} edges loaded into RAM.",
-            self.index_map.len(),
+            loaded_nodes,
             loaded_edges
         );
 
-        Ok(self.index_map.len())
+        Ok(loaded_nodes)
     }
 
     /// Inserts a node into both in-memory RAM and the SQLite STRICT table `ladybug_nodes`.
     pub async fn insert_node(
         &self,
         pool: &Pool<Sqlite>,
-        node: OntologicalNode,
+        mut node: OntologicalNode,
         now_epoch: i64,
     ) -> Result<(), MemoryError> {
+        node.banned_patterns.retain(|s| !s.trim().is_empty());
+
         // Persist to SQLite STRICT
         sqlx::query(
             r#"
@@ -173,35 +184,33 @@ impl LadybugOntologyGraph {
         .execute(pool)
         .await?;
 
-        // Update in-memory graph
-        let mut g = self.graph.write().await;
-        if let Some(existing_idx) = self.index_map.get(&node.id) {
-            g[*existing_idx] = node;
+        // Update in-memory graph and index_map atomically under the same write lock
+        let mut st = self.state.write().await;
+        if let Some(&existing_idx) = st.index_map.get(&node.id) {
+            st.graph[existing_idx] = node;
         } else {
             let id = node.id.clone();
-            let idx = g.add_node(node);
-            self.index_map.insert(id, idx);
+            let idx = st.graph.add_node(node);
+            st.index_map.insert(id.clone(), idx);
+            self.node_ids.insert(id, ());
         }
 
         Ok(())
     }
 
-    /// Inserts a directed edge into both in-memory RAM and SQLite `ladybug_edges`.
+    /// Inserts or updates a directed edge in both in-memory RAM and SQLite `ladybug_edges`.
     pub async fn insert_edge(
         &self,
         pool: &Pool<Sqlite>,
         edge: OntologicalEdge,
         now_epoch: i64,
     ) -> Result<(), MemoryError> {
-        let src_idx = *self
-            .index_map
-            .get(&edge.source_id)
-            .ok_or_else(|| MemoryError::NodeNotFound(edge.source_id.clone()))?;
-
-        let dst_idx = *self
-            .index_map
-            .get(&edge.target_id)
-            .ok_or_else(|| MemoryError::NodeNotFound(edge.target_id.clone()))?;
+        if !self.node_ids.contains_key(&edge.source_id) {
+            return Err(MemoryError::NodeNotFound(edge.source_id.clone()));
+        }
+        if !self.node_ids.contains_key(&edge.target_id) {
+            return Err(MemoryError::NodeNotFound(edge.target_id.clone()));
+        }
 
         // Persist to SQLite STRICT with foreign keys enabled
         sqlx::query(
@@ -220,9 +229,27 @@ impl LadybugOntologyGraph {
         .execute(pool)
         .await?;
 
-        // Add to petgraph RAM
-        let mut g = self.graph.write().await;
-        g.add_edge(src_idx, dst_idx, edge);
+        // Resolve NodeIndex inside the write lock to avoid TOCTOU with concurrent delete_node
+        let mut st = self.state.write().await;
+        let src_idx = *st
+            .index_map
+            .get(&edge.source_id)
+            .ok_or_else(|| MemoryError::NodeNotFound(edge.source_id.clone()))?;
+        let dst_idx = *st
+            .index_map
+            .get(&edge.target_id)
+            .ok_or_else(|| MemoryError::NodeNotFound(edge.target_id.clone()))?;
+
+        let existing_eid = st
+            .graph
+            .edges_connecting(src_idx, dst_idx)
+            .find(|e| e.weight().relationship == edge.relationship)
+            .map(|e| e.id());
+        if let Some(eid) = existing_eid {
+            st.graph[eid] = edge;
+        } else {
+            st.graph.add_edge(src_idx, dst_idx, edge);
+        }
 
         Ok(())
     }
@@ -244,18 +271,18 @@ impl LadybugOntologyGraph {
         .execute(pool)
         .await?;
 
-        if let (Some(src_idx), Some(dst_idx)) = (
-            self.index_map.get(source_id).map(|r| *r),
-            self.index_map.get(target_id).map(|r| *r),
-        ) {
-            let mut g = self.graph.write().await;
-            let to_remove: Vec<_> = g
+        let mut st = self.state.write().await;
+        if let (Some(&src_idx), Some(&dst_idx)) =
+            (st.index_map.get(source_id), st.index_map.get(target_id))
+        {
+            let to_remove: Vec<_> = st
+                .graph
                 .edges_connecting(src_idx, dst_idx)
                 .filter(|e| e.weight().relationship == relationship)
                 .map(|e| e.id())
                 .collect();
             for edge_id in to_remove {
-                g.remove_edge(edge_id);
+                st.graph.remove_edge(edge_id);
             }
         }
 
@@ -271,16 +298,20 @@ impl LadybugOntologyGraph {
             .execute(pool)
             .await?;
 
-        // 2. Remove from petgraph and index map
-        if let Some((_, node_idx)) = self.index_map.remove(id) {
-            let mut g = self.graph.write().await;
-            g.remove_node(node_idx);
-
-            // Rebuild index map since petgraph shifts indices on node removal
-            self.index_map.clear();
-            for idx in g.node_indices() {
-                self.index_map.insert(g[idx].id.clone(), idx);
+        // 2. Remove from petgraph and rebuild index_map atomically under write lock
+        let mut st = self.state.write().await;
+        if let Some(node_idx) = st.index_map.remove(id) {
+            st.graph.remove_node(node_idx);
+            st.index_map.clear();
+            let pairs: Vec<(String, NodeIndex)> = st
+                .graph
+                .node_indices()
+                .map(|idx| (st.graph[idx].id.clone(), idx))
+                .collect();
+            for (nid, idx) in pairs {
+                st.index_map.insert(nid, idx);
             }
+            self.node_ids.remove(id);
         }
 
         Ok(())
@@ -288,17 +319,18 @@ impl LadybugOntologyGraph {
 
     /// Returns `true` when `node_id` is currently registered in the in-memory ontology graph.
     pub fn has_node(&self, node_id: &str) -> bool {
-        self.index_map.contains_key(node_id)
+        self.node_ids.contains_key(node_id)
     }
 
     /// Returns all outgoing ontological edges originating from `node_id`.
     pub async fn get_neighbors(&self, node_id: &str) -> Vec<OntologicalEdge> {
-        let Some(idx) = self.index_map.get(node_id).map(|r| *r) else {
+        let st = self.state.read().await;
+        let Some(&idx) = st.index_map.get(node_id) else {
             return Vec::new();
         };
 
-        let g = self.graph.read().await;
-        g.edges_directed(idx, Direction::Outgoing)
+        st.graph
+            .edges_directed(idx, Direction::Outgoing)
             .map(|edge_ref| edge_ref.weight().clone())
             .collect()
     }
@@ -309,12 +341,12 @@ impl LadybugOntologyGraph {
         start_node_id: &str,
         max_depth: usize,
     ) -> Result<Vec<String>, MemoryError> {
-        let start_idx = *self
+        let st = self.state.read().await;
+        let start_idx = *st
             .index_map
             .get(start_node_id)
             .ok_or_else(|| MemoryError::NodeNotFound(start_node_id.to_string()))?;
 
-        let g = self.graph.read().await;
         let mut visited = HashSet::new();
         let mut queue = VecDeque::new();
         let mut blast_radius = Vec::new();
@@ -324,7 +356,7 @@ impl LadybugOntologyGraph {
 
         while let Some((curr_idx, depth)) = queue.pop_front() {
             if depth > 0 {
-                blast_radius.push(g[curr_idx].id.clone());
+                blast_radius.push(st.graph[curr_idx].id.clone());
             }
 
             if depth >= max_depth {
@@ -332,7 +364,7 @@ impl LadybugOntologyGraph {
             }
 
             // Traverse outgoing edges (Direction::Outgoing)
-            for neighbor in g.neighbors_directed(curr_idx, Direction::Outgoing) {
+            for neighbor in st.graph.neighbors_directed(curr_idx, Direction::Outgoing) {
                 if visited.insert(neighbor) {
                     queue.push_back((neighbor, depth + 1));
                 }
@@ -350,12 +382,12 @@ impl LadybugOntologyGraph {
         candidate_content: &str,
         max_depth: usize,
     ) -> Result<(), MemoryError> {
-        let start_idx = *self
+        let st = self.state.read().await;
+        let start_idx = *st
             .index_map
             .get(start_node_id)
             .ok_or_else(|| MemoryError::NodeNotFound(start_node_id.to_string()))?;
 
-        let g = self.graph.read().await;
         let mut visited = HashSet::new();
         let mut queue = VecDeque::new();
 
@@ -363,13 +395,17 @@ impl LadybugOntologyGraph {
         queue.push_back((start_idx, 0));
 
         while let Some((curr_idx, depth)) = queue.pop_front() {
-            let node = &g[curr_idx];
+            let node = &st.graph[curr_idx];
             for banned in &node.banned_patterns {
-                if candidate_content.contains(banned) {
+                let needle = banned.trim();
+                if needle.is_empty() {
+                    continue;
+                }
+                if candidate_content.contains(needle) {
                     return Err(MemoryError::OntologyViolation {
                         reason: format!(
                             "Candidate content contains forbidden pattern '{}' from node '{}'",
-                            banned, node.id
+                            needle, node.id
                         ),
                         violated_node: node.id.clone(),
                     });
@@ -380,7 +416,7 @@ impl LadybugOntologyGraph {
                 continue;
             }
 
-            for neighbor in g.neighbors_directed(curr_idx, Direction::Outgoing) {
+            for neighbor in st.graph.neighbors_directed(curr_idx, Direction::Outgoing) {
                 if visited.insert(neighbor) {
                     queue.push_back((neighbor, depth + 1));
                 }
@@ -580,5 +616,82 @@ mod tests {
 
         let blast = graph2.calculate_blast_radius("node_x", 1).await.unwrap();
         assert_eq!(blast, vec!["node_y".to_string()]);
+    }
+
+    #[tokio::test]
+    async fn test_ladybug_insert_edge_updates_in_place_and_ignores_empty_banned_patterns() {
+        let pool = create_in_memory_sqlite_pool().await.unwrap();
+        let graph = LadybugOntologyGraph::new();
+
+        graph
+            .insert_node(
+                &pool,
+                OntologicalNode {
+                    id: "n1".to_string(),
+                    node_type: "anthropophagy_solution".to_string(),
+                    canonical_name: "acme/one".to_string(),
+                    metadata_json: "{}".to_string(),
+                    banned_patterns: vec!["".to_string(), "   ".to_string(), "forbidden_tok".to_string()],
+                },
+                100,
+            )
+            .await
+            .unwrap();
+        graph
+            .insert_node(
+                &pool,
+                OntologicalNode {
+                    id: "n2".to_string(),
+                    node_type: "souls_crate".to_string(),
+                    canonical_name: "souls_core".to_string(),
+                    metadata_json: "{}".to_string(),
+                    banned_patterns: vec!["".to_string()],
+                },
+                100,
+            )
+            .await
+            .unwrap();
+
+        // Repeated insert_edge updates weight in-place without parallel RAM edge duplication
+        graph
+            .insert_edge(
+                &pool,
+                OntologicalEdge {
+                    source_id: "n1".to_string(),
+                    target_id: "n2".to_string(),
+                    relationship: "relates_to".to_string(),
+                    weight: 0.4,
+                },
+                100,
+            )
+            .await
+            .unwrap();
+        graph
+            .insert_edge(
+                &pool,
+                OntologicalEdge {
+                    source_id: "n1".to_string(),
+                    target_id: "n2".to_string(),
+                    relationship: "relates_to".to_string(),
+                    weight: 0.9,
+                },
+                200,
+            )
+            .await
+            .unwrap();
+
+        let neighbors = graph.get_neighbors("n1").await;
+        assert_eq!(neighbors.len(), 1);
+        assert!((neighbors[0].weight - 0.9).abs() < 1e-6);
+
+        // Clean candidate passes even when empty banned strings were initially submitted
+        graph
+            .check_ontology_compliance("n1", "completely clean snippet", 2)
+            .await
+            .unwrap();
+        assert!(graph
+            .check_ontology_compliance("n1", "uses forbidden_tok", 2)
+            .await
+            .is_err());
     }
 }

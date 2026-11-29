@@ -215,6 +215,94 @@ impl GoogleHubService {
         }
     }
 
+    /// Resolves a strictly matching account and refreshes its OAuth2 access token when missing
+    /// or within 5 minutes of expiry (when refresh credentials are present).
+    pub async fn get_valid_access_token(&self, account_id: Option<&str>) -> Result<String, String> {
+        let explicit_id = account_id.map(str::trim).filter(|s| !s.is_empty());
+        let mut acct = self
+            .resolve_account_strict(explicit_id)
+            .await
+            .ok_or_else(|| match explicit_id {
+                Some(id) => format!("Conta Google '{id}' não encontrada."),
+                None => "Nenhuma conta Google conectada com OAuth ativo. Conecte na aba Google & NLM ou importe via CSV/JSON.".to_string(),
+            })?;
+
+        let now_ts = Utc::now().timestamp();
+        let current_token = acct
+            .oauth_access_token
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(ToString::to_string);
+        let needs_refresh = current_token.is_none()
+            || acct
+                .token_expires_at
+                .is_some_and(|exp| exp.saturating_sub(now_ts) <= 300);
+
+        if needs_refresh {
+            let rt = acct
+                .oauth_refresh_token
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(ToString::to_string);
+            let cid = acct
+                .client_id
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(ToString::to_string);
+
+            if let (Some(rt), Some(cid)) = (rt, cid) {
+                let http = reqwest::Client::builder()
+                    .timeout(std::time::Duration::from_secs(15))
+                    .build()
+                    .unwrap_or_default();
+                let oauth_cfg = OAuth2Config::google_default(
+                    cid,
+                    acct.client_secret.clone(),
+                    "http://127.0.0.1:9123/api/v1/google/oauth/callback",
+                    acct.scopes.clone(),
+                );
+                let tok = refresh_access_token(&http, &oauth_cfg, &rt)
+                    .await
+                    .map_err(|e| {
+                        format!(
+                            "Falha ao renovar token OAuth da conta '{}': {e}. Reconecte na aba Google & NLM.",
+                            acct.email
+                        )
+                    })?;
+                acct.oauth_access_token = Some(tok.access_token.clone());
+                if let Some(new_rt) = tok.refresh_token.filter(|s| !s.trim().is_empty()) {
+                    acct.oauth_refresh_token = Some(new_rt);
+                }
+                if let Some(secs) = tok.expires_in {
+                    acct.token_expires_at = Some(now_ts.saturating_add(secs));
+                }
+                acct.updated_at = now_ts;
+                let mut vault_guard = self.vault.write().await;
+                if let Err(err) = vault_guard.upsert_account(acct.clone()) {
+                    warn!(target: "souls_server::google_hub", "Failed to persist refreshed OAuth token: {err}");
+                }
+                return Ok(tok.access_token);
+            }
+
+            if acct.token_expires_at.is_some_and(|exp| exp <= now_ts) {
+                return Err(format!(
+                    "O token OAuth da conta '{}' expirou e não há refresh token salvo. Reconecte na aba Google & NLM.",
+                    acct.email
+                ));
+            }
+        }
+
+        current_token.ok_or_else(|| {
+            format!(
+                "A conta Google '{}' não possui token OAuth ativo. Reconecte na aba Google & NLM.",
+                acct.email
+            )
+        })
+    }
+
     /// Records a redacted BMAD audit event into `<data_dir>/audit_log.jsonl`.
     pub fn record_audit_event(
         &self,

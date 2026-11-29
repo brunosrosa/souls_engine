@@ -21,7 +21,7 @@ pub struct SkillMeta {
     pub keywords: &'static [&'static str],
 }
 
-/// Static catalog of all 18 canonical skills.
+/// Static catalog of all 19 canonical skills.
 pub static CANONICAL_SKILLS: &[SkillMeta] = &[
     SkillMeta {
         name: "souls-code-surgeon",
@@ -190,6 +190,21 @@ pub struct SwitchboardDecision {
     pub latency_ms: f64,
 }
 
+fn fold_ascii_diacritics(s: &str) -> String {
+    s.chars()
+        .map(|c| match c {
+            'á' | 'à' | 'â' | 'ã' | 'ä' | 'Á' | 'À' | 'Â' | 'Ã' | 'Ä' => 'a',
+            'é' | 'è' | 'ê' | 'ë' | 'É' | 'È' | 'Ê' | 'Ë' => 'e',
+            'í' | 'ì' | 'î' | 'ï' | 'Í' | 'Ì' | 'Î' | 'Ï' => 'i',
+            'ó' | 'ò' | 'ô' | 'õ' | 'ö' | 'Ó' | 'Ò' | 'Ô' | 'Õ' | 'Ö' => 'o',
+            'ú' | 'ù' | 'û' | 'ü' | 'Ú' | 'Ù' | 'Û' | 'Ü' => 'u',
+            'ç' | 'Ç' => 'c',
+            other => other,
+        })
+        .collect::<String>()
+        .to_lowercase()
+}
+
 /// Computes token overlap semantic score in [0.0, 1.0].
 fn compute_semantic_score(
     query_tokens: &[&str],
@@ -201,7 +216,7 @@ fn compute_semantic_score(
         return 0.5;
     }
 
-    let target_lower = target_text.to_lowercase();
+    let target_lower = fold_ascii_diacritics(target_text);
     let mut hits = 0.0_f32;
 
     for qt in query_tokens {
@@ -212,7 +227,11 @@ fn compute_semantic_score(
 
     let mut keyword_hits = 0.0_f32;
     for kw in bonus_keywords {
-        if query_tokens.iter().any(|qt| qt.contains(kw) || kw.contains(qt)) {
+        let kw_fold = fold_ascii_diacritics(kw);
+        if query_tokens
+            .iter()
+            .any(|qt| qt.contains(kw_fold.as_str()) || kw_fold.contains(qt))
+        {
             keyword_hits += 2.0;
         }
     }
@@ -270,7 +289,8 @@ fn compute_semantic_score(
             }
             "antropofagia" | "anthropophagy" | "cannibal" | "canibalizar" | "dissect" | "dissecar"
             | "harvester" | "dossier" | "dossie" | "verdict" | "veredito" | "github"
-            | "repositorio" | "opensource" | "scout" | "embargo" | "spdx" => {
+            | "repositorio" | "repositorios" | "opensource" | "scout" | "embargo" | "spdx"
+            | "licenca" => {
                 if namespace == "anthropophagy"
                     || target_lower.contains("anthropophagy")
                     || target_lower.contains("antropofagia")
@@ -292,18 +312,43 @@ pub fn execute_stage1(
     namespace_filter: Option<&str>,
     top_k: usize,
 ) -> (Vec<RankedTool>, Option<RankedSkill>, f32) {
-    let clean_query = query.to_lowercase();
+    let clean_query = fold_ascii_diacritics(query);
     let query_tokens: Vec<&str> = clean_query
         .split(|c: char| !c.is_alphanumeric())
         .filter(|t| t.len() >= 2)
         .collect();
 
+    let all_tools = get_canonical_tools();
+    let ns_active = namespace_filter.filter(|ns| !ns.trim().is_empty() && *ns != "all");
+    let ns_tool_names: Vec<&str> = match ns_active {
+        Some(ns) => all_tools
+            .iter()
+            .filter(|t| ns.eq_ignore_ascii_case(t.namespace))
+            .map(|t| t.name)
+            .collect(),
+        None => Vec::new(),
+    };
+
     // 1. First evaluate skill affinity to boost matching primary tools
     let mut skill_scores: Vec<RankedSkill> = CANONICAL_SKILLS
         .iter()
         .map(|s| {
-            let combined = format!("{} {}", s.name, s.description);
-            let score = compute_semantic_score(&query_tokens, &combined, s.keywords, "skill");
+            let score = if query_tokens.is_empty() && !ns_tool_names.is_empty() {
+                let overlap = s
+                    .primary_tools
+                    .iter()
+                    .filter(|pt| ns_tool_names.iter().any(|nt| pt.eq_ignore_ascii_case(nt)))
+                    .count();
+                if overlap > 0 {
+                    let ratio = overlap as f32 / (s.primary_tools.len().max(1) as f32);
+                    (0.85 + 0.10 * ratio).min(0.95)
+                } else {
+                    0.05
+                }
+            } else {
+                let combined = format!("{} {}", s.name, s.description);
+                compute_semantic_score(&query_tokens, &combined, s.keywords, "skill")
+            };
             RankedSkill {
                 name: s.name.to_string(),
                 description: s.description.to_string(),
@@ -321,22 +366,24 @@ pub fn execute_stage1(
         .map(|s| s.primary_tools.clone())
         .unwrap_or_default();
 
-    let all_tools = get_canonical_tools();
-
     // 2. Score tools with skill harmony boost
     let mut tool_scores: Vec<RankedTool> = all_tools
         .iter()
         .filter(|t| {
-            if let Some(ns) = namespace_filter {
-                if ns != "all" && !ns.eq_ignore_ascii_case(t.namespace) {
+            if let Some(ns) = ns_active {
+                if !ns.eq_ignore_ascii_case(t.namespace) {
                     return false;
                 }
             }
             true
         })
         .map(|t| {
-            let combined = format!("{} {} {}", t.name, t.namespace, t.description);
-            let mut score = compute_semantic_score(&query_tokens, &combined, &[t.name, t.namespace], t.namespace);
+            let mut score = if query_tokens.is_empty() && ns_active.is_some() {
+                0.85
+            } else {
+                let combined = format!("{} {} {}", t.name, t.namespace, t.description);
+                compute_semantic_score(&query_tokens, &combined, &[t.name, t.namespace], t.namespace)
+            };
 
             // Skill harmony boost: if this tool is primary for the top skill, grant extra weight
             if primary_tool_names.iter().any(|pt| pt.eq_ignore_ascii_case(t.name)) {
@@ -395,6 +442,9 @@ pub async fn evaluate_switchboard(
                         "terminal" | "shell" | "ops" => Some("ops"),
                         "google" | "gmail" | "calendar" | "notebooklm" => Some("google"),
                         "inbox" | "bmad" => Some("inbox"),
+                        "anthropophagy" | "antropofagia" | "harvester" | "dossier" => {
+                            Some("anthropophagy")
+                        }
                         _ => None,
                     };
 

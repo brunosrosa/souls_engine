@@ -5064,12 +5064,42 @@ model:
                 visible_text.push(ch);
             }
         }
-        for jargon in ["HITL", "SGR", "BMAD", "Taint Guard", "ETag", "FTS5", "blob_", "PKCE"] {
+        for jargon in ["HITL", "SGR", "BMAD", "Taint Guard", "ETag", "FTS5", "blob_", "PKCE", "FinOps"] {
             assert!(
                 !visible_text.contains(jargon),
                 "Primary Anthropophagy UI surface must not expose internal jargon '{jargon}'"
             );
         }
+
+        // Turno 5B UI Audit regressions
+        assert!(
+            !anthro_js.contains("embargo_status === 'clear'")
+                && !anthro_js.contains("embargo_status !== 'clear'"),
+            "anthropophagy.js must evaluate embargo_status via 'embargoed' (not legacy 'clear')"
+        );
+        for broken_cls in ["u-text-danger", "u-text-secondary"] {
+            assert!(
+                !anthro_html.contains(broken_cls) && !anthro_js.contains(broken_cls),
+                "Anthropophagy templates must not reference non-existent utility class '{broken_cls}'"
+            );
+        }
+        for required_5b in [
+            "lens_product_ux",
+            "lens_architecture",
+            "lens_operations",
+            "closeAnthroOverlays",
+            "safeHttpUrl",
+            "isAnthroEmbargoed",
+        ] {
+            assert!(
+                anthro_js.contains(required_5b),
+                "Expected Turno 5B safeguard '{required_5b}' in anthropophagy.js"
+            );
+        }
+        assert!(
+            anthro_html.contains("anthro-run-scope-chip"),
+            "Expected pending run scope chip in anthropophagy.html"
+        );
 
         // Forbidden hardcodes check
         assert!(!html.contains("RTX 2060"));
@@ -8413,7 +8443,12 @@ telegram:
         )
         .await;
         assert_eq!(st_prom, axum::http::StatusCode::OK);
-        assert_eq!(prom["report"]["organ_id"], "organ_anthro_acme_csr_slab");
+        let prom_organ_id = prom["report"]["organ_id"].as_str().unwrap_or("");
+        assert!(
+            prom_organ_id.starts_with("organ_anthro_acme_csr_slab_")
+                && prom_organ_id.len() == "organ_anthro_acme_csr_slab_".len() + 8,
+            "Unexpected hashed organ_id: {prom_organ_id}"
+        );
         assert_eq!(prom["report"]["ladybug_edges_created"], 1);
 
         // CSV & Markdown export + system WAL checkpoint
@@ -8748,8 +8783,220 @@ telegram:
         .await;
         assert_eq!(st_prom, StatusCode::OK);
         let prom_report = &prom_res["result"]["structuredContent"]["report"];
-        assert_eq!(prom_report["organ_id"], "organ_anthro_tokio_rs_tokio");
+        let prom_organ_id = prom_report["organ_id"].as_str().unwrap_or("");
+        assert!(
+            prom_organ_id.starts_with("organ_anthro_tokio_rs_tokio_")
+                && prom_organ_id.len() == "organ_anthro_tokio_rs_tokio_".len() + 8,
+            "Unexpected hashed organ_id: {prom_organ_id}"
+        );
         assert!(!prom_report["epistemic_memory_id"].as_str().unwrap_or("").is_empty());
         assert!(prom_report["ladybug_edges_created"].as_u64().unwrap_or(0) >= 1);
+    }
+
+    #[tokio::test]
+    async fn test_v095_audit_turno5a_security_validation_and_switchboard_regressions() {
+        let state = create_test_state().await;
+        let app = build_router(state.clone());
+
+        async fn call_json_any(
+            app: &axum::Router,
+            method: &str,
+            uri: &str,
+            body: Option<serde_json::Value>,
+        ) -> (StatusCode, serde_json::Value) {
+            let mut builder = Request::builder().uri(uri).method(method);
+            let req_body = if let Some(b) = body {
+                builder = builder.header("content-type", "application/json");
+                Body::from(b.to_string())
+            } else {
+                Body::empty()
+            };
+            let resp = app.clone().oneshot(builder.body(req_body).unwrap()).await.unwrap();
+            let status = resp.status();
+            let bytes = to_bytes(resp.into_body(), usize::MAX).await.unwrap();
+            let parsed = serde_json::from_slice(&bytes).unwrap_or_else(|_| {
+                serde_json::json!({ "raw_text": String::from_utf8_lossy(&bytes).to_string() })
+            });
+            (status, parsed)
+        }
+
+        // 1. Reject invalid AgenticCli provider allowlist entry
+        let mut custom_matrix = state.anthropophagy.config().load_stage_models().unwrap();
+        custom_matrix.bindings[0].mode = souls_protocol::StageExecutionMode::AgenticCli;
+        custom_matrix.bindings[0].provider_id = Some("powershell.exe".to_string());
+        let (st_cli, cli_res) = call_json_any(
+            &app,
+            "POST",
+            "/api/v1/anthropophagy/config/models",
+            Some(serde_json::json!({ "matrix": custom_matrix })),
+        )
+        .await;
+        assert_eq!(st_cli, StatusCode::BAD_REQUEST);
+        assert!(cli_res["message"].as_str().unwrap_or("").contains("allowlist"));
+
+        // 2. Reject invalid enum filters in GET /solutions & missing project_name in markdown export
+        let (st_bad_enum, _) = call_json_any(
+            &app,
+            "GET",
+            "/api/v1/anthropophagy/solutions?pipeline_status=bogus_status",
+            None,
+        )
+        .await;
+        assert_eq!(st_bad_enum, StatusCode::BAD_REQUEST);
+
+        let (st_bad_md, _) = call_json_any(
+            &app,
+            "GET",
+            "/api/v1/anthropophagy/export?format=markdown",
+            None,
+        )
+        .await;
+        assert_eq!(st_bad_md, StatusCode::BAD_REQUEST);
+
+        // 3. Reject negative max_batch_cost_usd
+        let (st_bad_budget, _) = call_json_any(
+            &app,
+            "POST",
+            "/api/v1/anthropophagy/run",
+            Some(serde_json::json!({
+                "project_names": ["acme/demo"],
+                "target_stage": "radar_only",
+                "max_batch_cost_usd": -1.5
+            })),
+        )
+        .await;
+        assert_eq!(st_bad_budget, StatusCode::BAD_REQUEST);
+
+        // 4. Case-insensitive dossier lookup & CSV formula injection neutralization
+        state
+            .anthropophagy
+            .store()
+            .upsert_repo_intake(
+                "acme/formula-demo",
+                "https://github.com/acme/formula-demo",
+                "audit_5a",
+                &[],
+                None,
+            )
+            .await
+            .unwrap();
+        let mut sol = souls_protocol::AnthropophagySolutionDto {
+            project_name: "acme/formula-demo".to_string(),
+            repo_url: "https://github.com/acme/formula-demo".to_string(),
+            batch_id: "audit_5a".to_string(),
+            pipeline_status: souls_protocol::PipelineStatus::IntakePending,
+            spdx_license: "AGPL-3.0".to_string(),
+            license_policy_status: souls_protocol::LicensePolicyStatus::CopyleftViral,
+            cannibalization_action: souls_protocol::CannibalizationAction::RustCrateModule,
+            executive_verdict: "=CMD|' /C calc'!A0".to_string(),
+            ..Default::default()
+        };
+        state.anthropophagy.store().upsert_solution(&sol).await.unwrap();
+
+        let (st_dos, dos) = call_json_any(
+            &app,
+            "GET",
+            "/api/v1/anthropophagy/dossier?project_name=ACME/FORMULA-DEMO",
+            None,
+        )
+        .await;
+        assert_eq!(st_dos, StatusCode::OK);
+        assert_eq!(dos["solution"]["project_name"], "acme/formula-demo");
+
+        let (st_csv, csv_res) = call_json_any(
+            &app,
+            "GET",
+            "/api/v1/anthropophagy/export?format=csv",
+            None,
+        )
+        .await;
+        assert_eq!(st_csv, StatusCode::OK);
+        assert!(csv_res["raw_text"]
+            .as_str()
+            .unwrap()
+            .contains("'=CMD|' /C calc'!A0"));
+
+        // 5. Promotion eligibility guard (unanalyzed -> 409) & SPDX CopyleftViral firewall (force=true -> 409)
+        let (st_prom_un, _) = call_json_any(
+            &app,
+            "POST",
+            "/api/v1/anthropophagy/promote",
+            Some(serde_json::json!({ "project_name": "ACME/FORMULA-DEMO" })),
+        )
+        .await;
+        assert_eq!(st_prom_un, StatusCode::CONFLICT);
+
+        sol.analyzed_at = Some(1_700_000_000);
+        sol.pipeline_status = souls_protocol::PipelineStatus::ReadyForHitlDecision;
+        state.anthropophagy.store().upsert_solution(&sol).await.unwrap();
+        let (st_prom_viral, viral_res) = call_json_any(
+            &app,
+            "POST",
+            "/api/v1/anthropophagy/promote",
+            Some(serde_json::json!({ "project_name": "acme/formula-demo", "force": true })),
+        )
+        .await;
+        assert_eq!(st_prom_viral, StatusCode::CONFLICT);
+        assert!(!viral_res["message"].as_str().unwrap_or("").is_empty());
+
+        // 6. MCP: tool_search(namespace="anthropophagy", query="") recommends souls-anthropophagy in Stage 1
+        //    and PT-BR diacritics search works
+        let (tools_s1, skill_s1, conf_s1) =
+            crate::mcp::switchboard::execute_stage1("", Some("anthropophagy"), 5);
+        assert_eq!(tools_s1.len(), 5);
+        assert_eq!(
+            skill_s1.as_ref().map(|s| s.name.as_str()),
+            Some("souls-anthropophagy")
+        );
+        assert!(conf_s1 >= 0.85, "expected fast-path conf >= 0.85, got {conf_s1}");
+
+        let (tools_pt, skill_pt, _) = crate::mcp::switchboard::execute_stage1(
+            "dossiê repositório licença",
+            None,
+            5,
+        );
+        assert_eq!(
+            skill_pt.as_ref().map(|s| s.name.as_str()),
+            Some("souls-anthropophagy")
+        );
+        assert!(tools_pt
+            .iter()
+            .any(|t| t.name.starts_with("anthropophagy_")));
+
+        // 7. MCP run_stage requires scope when all selectors omitted, and rejects negative budget
+        let run_no_scope = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/mcp")
+                    .method("POST")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::json!({
+                            "jsonrpc": "2.0",
+                            "id": 91,
+                            "method": "tools/call",
+                            "params": {
+                                "name": "tool_dispatch",
+                                "arguments": {
+                                    "tool": "anthropophagy_run_stage",
+                                    "arguments": { "target_stage": "radar_only" }
+                                }
+                            }
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let no_scope_val: serde_json::Value =
+            serde_json::from_slice(&to_bytes(run_no_scope.into_body(), usize::MAX).await.unwrap())
+                .unwrap();
+        assert_eq!(no_scope_val["result"]["isError"], true);
+        assert_eq!(
+            no_scope_val["result"]["structuredContent"]["code"],
+            "scope_required"
+        );
     }
 }

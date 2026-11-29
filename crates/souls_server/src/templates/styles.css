@@ -300,6 +300,7 @@
     /* Identidade cromática por Pilar de Produto */
     #btn-tab-overview { --pillar-accent: #22d3ee; --pillar-glow: rgba(34, 211, 238, 0.35); --pillar-tint: rgba(6, 182, 212, 0.13); }
     #btn-tab-research { --pillar-accent: #34d399; --pillar-glow: rgba(52, 211, 153, 0.35); --pillar-tint: rgba(16, 185, 129, 0.13); }
+    #btn-tab-anthropophagy { --pillar-accent: #fb7185; --pillar-glow: rgba(251, 113, 133, 0.35); --pillar-tint: rgba(244, 63, 94, 0.13); }
     #btn-tab-personas { --pillar-accent: #c084fc; --pillar-glow: rgba(192, 132, 252, 0.35); --pillar-tint: rgba(168, 85, 247, 0.14); }
     #btn-tab-skills   { --pillar-accent: #fbbf24; --pillar-glow: rgba(251, 191, 36, 0.35); --pillar-tint: rgba(245, 158, 11, 0.13); }
     #btn-tab-local    { --pillar-accent: #38bdf8; --pillar-glow: rgba(56, 189, 248, 0.35); --pillar-tint: rgba(56, 189, 248, 0.13); }
@@ -8540,7 +8541,8 @@
     }
     .anthro-table {
       width: 100%;
-      border-collapse: collapse;
+      border-collapse: separate;
+      border-spacing: 0;
       font-size: var(--fs-sm);
       text-align: left;
     }
@@ -8572,11 +8574,23 @@
       background: var(--bg-elevated);
       z-index: 3;
     }
+    .anthro-table td.anthro-cell-wrap,
     .anthro-cell-wrap {
       white-space: normal;
       min-width: 220px;
       max-width: 340px;
       line-height: 1.38;
+    }
+    .anthro-scope-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 10px;
+      border-radius: var(--radius-md);
+      background: var(--accent-subtle);
+      border: 1px solid oklch(0.75 0.14 215 / 0.4);
+      font-size: var(--fs-xs);
+      color: var(--text-primary);
     }
     .anthro-proj-btn {
       background: transparent;
@@ -8717,7 +8731,7 @@
       position: fixed;
       inset: 0;
       background: oklch(0 0 0 / 0.62);
-      z-index: 1000;
+      z-index: 960;
     }
     .anthro-drawer {
       position: fixed;
@@ -8728,7 +8742,7 @@
       background: var(--bg-surface);
       border-left: 1px solid var(--border-strong);
       box-shadow: var(--shadow-lg);
-      z-index: 1001;
+      z-index: 965;
       display: flex;
       flex-direction: column;
     }
@@ -8773,7 +8787,7 @@
       position: fixed;
       bottom: 24px;
       right: 24px;
-      z-index: 1002;
+      z-index: 970;
       display: flex;
       align-items: center;
       gap: 12px;
@@ -8804,7 +8818,7 @@
       display: flex;
       align-items: center;
       justify-content: center;
-      z-index: 996;
+      z-index: 950;
       padding: 16px;
     }
     .anthro-focus-card {

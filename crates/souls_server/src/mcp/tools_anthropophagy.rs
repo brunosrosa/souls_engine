@@ -14,12 +14,16 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use souls_anthropophagy::{normalize_repo_url, parse_raw_urls_text, AnthropophagyError};
+use souls_memory::MemoryError;
 use souls_protocol::{
     error::McpDomainError, AnthropophagyQueryFilterDto, AnthropophagySolutionDto,
     AnthropophagyViewPreset, BatchRunRequestDto, CategoryMacro, EnqueueRepoItemDto,
     EnqueueResultDto, LicensePolicyStatus, PipelineStatus, RunTargetStage, TerminalClassification,
 };
 
+use crate::anthropophagy_hub::{
+    check_promotion_eligibility, normalize_and_validate_run_request, normalize_project_name_arg,
+};
 use crate::state::AppState;
 
 fn mcp_ok(text: impl Into<String>, structured: Value) -> Value {
@@ -135,12 +139,13 @@ async fn handle_enqueue(
         .filter(|s| !s.is_empty())
         .map(str::to_string);
 
-    let mut all_items: Vec<EnqueueRepoItemDto> = if let Some(raw_items) = args.get("items") {
-        serde_json::from_value(raw_items.clone())
-            .map_err(|_| McpDomainError::InvalidInputParameters)?
-    } else {
-        Vec::new()
-    };
+    let mut all_items: Vec<EnqueueRepoItemDto> =
+        if let Some(raw_items) = args.get("items").filter(|v| !v.is_null()) {
+            serde_json::from_value(raw_items.clone())
+                .map_err(|_| McpDomainError::InvalidInputParameters)?
+        } else {
+            Vec::new()
+        };
 
     if let Some(urls) = args.get("urls").and_then(Value::as_array) {
         for val in urls {
@@ -376,12 +381,13 @@ async fn handle_get_dossier(
     state: &AppState,
     args: &serde_json::Map<String, Value>,
 ) -> Result<Value, McpDomainError> {
-    let project_name = args
+    let raw_project_name = args
         .get("project_name")
         .and_then(Value::as_str)
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .ok_or(McpDomainError::InvalidInputParameters)?;
+    let project_name = normalize_project_name_arg(raw_project_name);
 
     let include_blobs = args
         .get("include_blobs")
@@ -396,16 +402,17 @@ async fn handle_get_dossier(
         .and_then(Value::as_bool)
         .unwrap_or(false);
 
-    let weights = state
-        .anthropophagy
-        .config()
-        .load_scoring_weights()
+    let cfg = state.anthropophagy.config().clone();
+    let weights = tokio::task::spawn_blocking(move || cfg.load_scoring_weights())
+        .await
+        .ok()
+        .and_then(|r| r.ok())
         .unwrap_or_default();
 
     let dossier = match state
         .anthropophagy
         .store()
-        .get_dossier(project_name, &weights)
+        .get_dossier(&project_name, &weights)
         .await
     {
         Ok(d) => d,
@@ -449,9 +456,14 @@ async fn handle_get_dossier(
         structured["essences"] = serde_json::to_value(&dossier.essences).unwrap_or(Value::Null);
     }
     if include_markdown {
-        let md = match state.anthropophagy.export_dossier_markdown(project_name).await {
+        let md = match state
+            .anthropophagy
+            .export_dossier_markdown(&project_name)
+            .await
+        {
             Ok(md) => md,
-            Err(e) => return Ok(mcp_err(e, "export_failed")),
+            Err(AnthropophagyError::NotFound(msg)) => return Ok(mcp_err(msg, "not_found")),
+            Err(e) => return Ok(mcp_err(e.to_string(), "export_failed")),
         };
         structured["spec_dossier_markdown"] = Value::String(md);
     }
@@ -484,9 +496,8 @@ async fn handle_run_stage(
         .map(|arr| {
             arr.iter()
                 .filter_map(Value::as_str)
-                .map(str::trim)
+                .map(normalize_project_name_arg)
                 .filter(|s| !s.is_empty())
-                .map(str::to_string)
                 .collect()
         })
         .unwrap_or_default();
@@ -498,29 +509,48 @@ async fn handle_run_stage(
         .filter(|s| !s.is_empty())
         .map(str::to_string);
 
+    let all_eligible = args
+        .get("all_eligible")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+
+    if project_names.is_empty() && batch_id.is_none() && status_filter.is_none() && !all_eligible {
+        return Ok(mcp_err(
+            "Informe ao menos um escopo (project_names, batch_id, status_filter) ou all_eligible=true.",
+            "scope_required",
+        ));
+    }
+
     let max_concurrency = args
         .get("max_concurrency")
         .and_then(Value::as_u64)
-        .map(|v| (v as usize).clamp(1, 16));
+        .map(|v| (v as usize).clamp(1, 8));
 
-    let max_batch_cost_usd = args
-        .get("max_batch_cost_usd")
-        .and_then(Value::as_f64)
-        .filter(|v| v.is_finite() && *v >= 0.0);
+    let max_batch_cost_usd = match args.get("max_batch_cost_usd") {
+        None | Some(Value::Null) => None,
+        Some(v) => {
+            let cap = v
+                .as_f64()
+                .filter(|n| n.is_finite() && *n >= 0.0)
+                .ok_or(McpDomainError::InvalidInputParameters)?;
+            Some(cap)
+        }
+    };
 
     let estimate_only = args
         .get("estimate_only")
         .and_then(Value::as_bool)
         .unwrap_or(false);
 
-    let req = BatchRunRequestDto {
+    let req = normalize_and_validate_run_request(BatchRunRequestDto {
         project_names,
         batch_id,
         status_filter,
         target_stage,
         max_concurrency,
         max_batch_cost_usd,
-    };
+    })
+    .map_err(|_| McpDomainError::InvalidInputParameters)?;
 
     if estimate_only {
         let estimate = match state
@@ -569,34 +599,44 @@ async fn handle_promote_to_memory(
     state: &AppState,
     args: &serde_json::Map<String, Value>,
 ) -> Result<Value, McpDomainError> {
-    let project_name = args
+    let raw_project_name = args
         .get("project_name")
         .and_then(Value::as_str)
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .ok_or(McpDomainError::InvalidInputParameters)?;
+    let project_name = normalize_project_name_arg(raw_project_name);
 
     let include_epistemic = args
         .get("include_epistemic")
         .and_then(Value::as_bool)
         .unwrap_or(true);
+    let force = args
+        .get("force")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
 
-    let weights = state
-        .anthropophagy
-        .config()
-        .load_scoring_weights()
+    let cfg = state.anthropophagy.config().clone();
+    let weights = tokio::task::spawn_blocking(move || cfg.load_scoring_weights())
+        .await
+        .ok()
+        .and_then(|r| r.ok())
         .unwrap_or_default();
 
     let dossier = match state
         .anthropophagy
         .store()
-        .get_dossier(project_name, &weights)
+        .get_dossier(&project_name, &weights)
         .await
     {
         Ok(d) => d,
         Err(AnthropophagyError::NotFound(msg)) => return Ok(mcp_err(msg, "not_found")),
         Err(e) => return Ok(mcp_err(e.to_string(), "dossier_failed")),
     };
+
+    if let Err(msg) = check_promotion_eligibility(&dossier.solution, force) {
+        return Ok(mcp_err(msg, "ineligible_for_promotion"));
+    }
 
     let now = Utc::now().timestamp();
     match state
@@ -617,6 +657,9 @@ async fn handle_promote_to_memory(
                 "report": report,
             }),
         )),
+        Err(MemoryError::OntologyViolation { reason, .. }) => {
+            Ok(mcp_err(reason, "license_firewall_blocked"))
+        }
         Err(e) => Ok(mcp_err(e.to_string(), "promote_failed")),
     }
 }
