@@ -131,11 +131,13 @@ pub fn print_vision_table(results: &[MultimodalVisionResult]) {
         return;
     }
     println!("\n=========================================================================================================");
-    println!("  SOULS ARENA — TYPE 3: MULTIMODAL VISION (mmproj PROJECTOR PAIRING)");
+    println!("  SOULS ARENA — TYPE 3: MULTIMODAL VISION (mmproj PAIRING + VQA REAL)");
     println!("=========================================================================================================");
     for r in results {
-        println!("  Model: {:<35} | Sidecar: {:<25} | Latency: {:>6.1}ms | Status: {}",
-            r.model_id, r.sidecar_path, r.projection_latency_ms, r.status
+        // Exibe a latencia da INFERENCIA VQA, nao a inspecao de metadados do sidecar
+        // (projection_latency_ms ~0.x ms nao representa custo de visao).
+        println!("  Model: {:<35} | Sidecar: {:<25} | VQA: {:>8.0}ms | Status: {}",
+            r.model_id, r.sidecar_path, r.vqa_latency_ms, r.status
         );
     }
     println!("=========================================================================================================\n");

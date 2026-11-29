@@ -59,6 +59,13 @@ pub struct MultimodalVisionResult {
     pub projection_latency_ms: f64,
     pub multimodal_ttft_ms: f64,
     pub status: String,
+    /// Latencia total medida da inferencia VQA real (0.0 = nao executada).
+    /// Nao confundir com TTFT por token; o campo `multimodal_ttft_ms` nao e fabricado.
+    #[serde(default)]
+    pub vqa_latency_ms: f64,
+    /// Resposta brada do modelo no probe VQA (recortada para 300 chars).
+    #[serde(default)]
+    pub vqa_response: String,
 }
 
 /// Type 4: SpeculativeDraft benchmark outcome report.
