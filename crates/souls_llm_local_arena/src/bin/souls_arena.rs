@@ -186,6 +186,9 @@ async fn handle_run(args: &[String]) -> ExitCode {
     let mut vision_results = Vec::new();
     let mut spec_results = Vec::new();
     let mut pressure_results = Vec::new();
+    // Acumula falhas de bateria para NAO retornar ExitCode::SUCCESS quando
+    // uma medicao for abortada (ex.: ThermalThrottled pelo NVML watchdog).
+    let mut battery_failures = 0usize;
 
     for m in &models {
         println!(" -> Processando: {} [{}]", m.model_id, m.tier.as_str());
@@ -323,7 +326,10 @@ async fn handle_run(args: &[String]) -> ExitCode {
                     }
                     pressure_results.push(p_res);
                 }
-                Err(e) => eprintln!("    [!] Erro no Type 5 para {}: {}", m.model_id, e),
+                Err(e) => {
+                    eprintln!("    [!] Erro no Type 5 para {}: {}", m.model_id, e);
+                    battery_failures += 1;
+                }
             }
         }
     }
@@ -358,6 +364,10 @@ async fn handle_run(args: &[String]) -> ExitCode {
         }
     }
 
+    if battery_failures > 0 {
+        eprintln!("[!] {} bateria(s) falharam — saindo com codigo de erro.", battery_failures);
+        return ExitCode::from(1);
+    }
     ExitCode::SUCCESS
 }
 

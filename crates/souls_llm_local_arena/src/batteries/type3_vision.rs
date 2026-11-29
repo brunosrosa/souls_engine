@@ -5,7 +5,9 @@ use crate::domain::model::ModelDescriptor;
 use crate::domain::result::MultimodalVisionResult;
 use crate::error::ArenaError;
 
-/// Executes Type 3 MultimodalVision assessing mmproj pairing and latency.
+/// Type 3 verifica APENAS o pareamento do sidecar `mmproj` (metadados do arquivo).
+/// NAO executa inferencia de visao: `multimodal_ttft_ms` permanece 0.0 (nao medido)
+/// e `status` declara explicitamente a ausencia de inferencia. Nao fabricar TTFT.
 pub async fn run_multimodal_vision(
     descriptor: &ModelDescriptor,
     _engine: &dyn ArenaInferEngine,
@@ -16,14 +18,14 @@ pub async fn run_multimodal_vision(
             sidecar_path: "NONE (Not a Multimodal VLM)".to_string(),
             projection_latency_ms: 0.0,
             multimodal_ttft_ms: 0.0,
-            status: "SKIPPED_NO_SIDECAR".to_string(),
+            status: "SKIPPED_NO_SIDECAR_NO_INFERENCE".to_string(),
         });
     }
 
     let mmproj = descriptor.mmproj_path.as_ref().unwrap();
     let sidecar_name = mmproj.file_name().and_then(|f| f.to_str()).unwrap_or("mmproj");
 
-    // Measure sidecar tensor inspection
+    // Inspecao de metadados do sidecar (sem carregar tensores, sem inferencia).
     let proj_start = std::time::Instant::now();
     let _ = mmproj.metadata()?;
     let projection_latency_ms = proj_start.elapsed().as_secs_f64() * 1000.0;
@@ -32,7 +34,8 @@ pub async fn run_multimodal_vision(
         model_id: descriptor.model_id.clone(),
         sidecar_path: sidecar_name.to_string(),
         projection_latency_ms,
-        multimodal_ttft_ms: projection_latency_ms + 45.0,
-        status: "PAIRED_QUALIFIED".to_string(),
+        // NAO fabricar TTFT: nenhuma inferencia de visao foi executada.
+        multimodal_ttft_ms: 0.0,
+        status: "SIDECAR_PAIRED_NO_INFERENCE".to_string(),
     })
 }

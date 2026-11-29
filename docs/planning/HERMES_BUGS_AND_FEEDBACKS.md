@@ -880,6 +880,22 @@ Nenhum commit/push foi feito por mim — fica com Bruno.
 | Backlog técnico (`Modo Silencioso / Game-Mode` + `v0.9.5`) | Arquiteto / Antigravity | Broadcast SSE único + cache TOML + `EcoQoS` quando houver jogo em GPU; preparação para o ciclo `v0.9.5` (*Souls Anthropophagy*). |
 | Publicação Git (`origin/main`) | Arquiteto | Commits locais da entrega `v0.9.4+7` → `v0.9.4+8` prontos em `main` para `git push origin main` quando autorizado. |
 
+---
+
+## Rodada noturna `2026-11-29` — Arena completa + calibração do verificador (Hermes; autorização explícita do operador)
+
+**Classificação:** BUG (verificador) · BUG (harness de A/B) · MELHORIA · HEURÍSTICA. Sem PII.
+
+- **BUG-1 — `rc=0` em medição abortada (`Type 5`).** Evidência: `E_t5_phi_4_mini.log` / `E_t5_smolvlm2.log` (05:05:59) registraram `Thermal throttled by NVML watchdog: GPU temperature 83.0°C / 82.0°C reached critical threshold (82.0°C)`, mas o CLI imprimiu `[!] Erro no Type 5 ...`, exportou dossiê e retornou `ExitCode::SUCCESS`. Causa: `type5_pressure.rs` engolia `Err(_) => false` no probe de 100% e `bin/souls_arena.rs` só fazia `eprintln!`. **Correção aplicada e validada:** propagar `ArenaError::ThermalThrottled` / `VramCeilingExceeded`, acumular `battery_failures`, retornar `ExitCode::from(1)`. `cargo check --lib` + `--bin`, `cargo test --lib` (**28/28**) e build release OK; `souls_arena.exe` reimplantado (`sha256 99753F25DA9458C9…`, antes `09EC1AB531AB4184…`).
+- **BUG-2 — placar fabricado no `Type 3`.** `type3_vision.rs` calculava `multimodal_ttft_ms = projection_latency_ms + 45.0` (constante inventada) e rotulava `PAIRED_QUALIFIED` sem executar inferência de visão; `vault.rs` gravava `score_vision_vqa = 1.0` a partir desse status. **Correção aplicada:** `multimodal_ttft_ms = 0.0`, status `SIDECAR_PAIRED_NO_INFERENCE` / `SKIPPED_NO_SIDECAR_NO_INFERENCE`, `vqa_score = 0.0`. Smoke test confirmou `Status: SIDECAR_PAIRED_NO_INFERENCE`. **Pendência:** implementar VQA real antes de voltar a pontuar visão.
+- **BUG-3 (harness, autoria Hermes) — A/B do Passo 8 não rodou.** `bench.py` exige subcomando: `python bench.py run configs/NAME.json [--long N] [--reps 6]`; foi chamado com `--config/--base-url/--name`, resultando em `rc=1` em 0,3 s (só o help). Além disso os configs `ctl`/`cand` eram idênticos: `baseline-rtx2060.json` não contém `-ctk/-ctv`, pois o KV cache é controlado no `ManagedLlamaServer`. **Contorno:** A/B de KV exige mudança de código no servidor; a variação possível via CLI é `--long 16384`.
+- **HEURÍSTICA — `curl` do git-bash é cego no loopback `:9123`.** `curl -sS --max-time 8 [...]/health` retornou vazio repetidamente (inclusive com `-v`), enquanto `urllib.request.urlopen` devolveu `HTTP 200 {"status":"healthy","version":"0.9.4+8",...}` e o `souls_launcher.log` reportava `state=running`. **Contorno:** aferir saúde por Python/`urllib` ou pelo launcher, nunca por `curl` do MSYS.
+- **HEURÍSTICA — estimativa sem piloto erra por ~6×.** Previsto 3h–4h30 para 45 execuções; realizado **34,1 min** (04:34:36→05:08:39), 42 `ok` / 3 `falha`. Medianas: `Type 1` 32,8 s, `Type 2` 80,3 s. **Regra:** medir 1 execução-piloto antes de projetar o todo.
+- **HEURÍSTICA — gargalo é térmico, não VRAM.** Pico 83 °C (watchdog 82 °C) abortou 2 `Type 5`; a VRAM livre oscilou 4.202→5.357 MB e o gate de 4.854 MB do Nemotron+DFlash **foi superado**, rendendo **1,33×** (44,5→59,0 tok/s, α 63,5 %, k=1/2/4 = 51,0/55,8/58,3 tok/s). **Regra:** pausa de resfriamento (< 60 °C) entre baterias longas.
+- **HEURÍSTICA — `--model` por substring pode casar N>1.** `nemotron-3-5-bolt` selecionou também o drafter `nemotron-3-5-bolt-dflash-q8-0`. Correto no `Type 4` (par target+drafter), contaminante no `Type 1`. **Regra:** conferir sempre `[*] Executando ... em N modelo(s)`.
+
+**Estado ao fechar:** daemon `healthy` (`v0.9.4+8`, `uptime 118 s`, 56 °C, `Nominal`, PID 28184) após religar via `start_souls.bat` em background. 45 dossiês em `docs/telemetry/reports/` e 4 arquivos `.rs` modificados **não commitados**; sem `git push`.
+
 
 
 

@@ -396,8 +396,10 @@ impl VaultManager {
         &self,
         res: &MultimodalVisionResult,
     ) -> Result<(), ArenaError> {
-        let vqa_score = if res.status == "PAIRED_QUALIFIED" { 1.0 } else { 0.0 };
-        let has_mmproj = if res.status == "PAIRED_QUALIFIED" { 1 } else { 0 };
+        // Type 3 NAO executa inferencia de visao: apenas pareamento do sidecar.
+        // score_vision_vqa permanece 0.0 ate existir VQA real (evita placar fabricado).
+        let vqa_score = 0.0;
+        let has_mmproj = if res.status == "SIDECAR_PAIRED_NO_INFERENCE" { 1 } else { 0 };
 
         let _ = sqlx::query(
             "UPDATE model_registry SET

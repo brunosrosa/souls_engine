@@ -105,7 +105,16 @@ pub async fn run_context_pressure(
                     && out_100.text.contains("7749")
                     && out_100.text.contains("9054"))
         }
-        Err(_) => false,
+        Err(e) => {
+            // Falha de hardware (ex.: ThermalThrottled / VramCeilingExceeded) NAO e
+            // "needle nao encontrado": propaga para o CLI nao reportar rc=0.
+            if matches!(&e, ArenaError::ThermalThrottled(_))
+                || matches!(&e, ArenaError::VramCeilingExceeded { .. })
+            {
+                return Err(e);
+            }
+            false
+        }
     };
 
     let needle_at_4k = (half_target >= 4096 && needle_50pct_passed) || (full_target >= 4096 && needle_100pct_passed);
