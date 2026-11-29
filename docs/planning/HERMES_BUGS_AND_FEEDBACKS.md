@@ -896,6 +896,16 @@ Nenhum commit/push foi feito por mim — fica com Bruno.
 
 **Estado ao fechar:** daemon `healthy` (`v0.9.4+8`, `uptime 118 s`, 56 °C, `Nominal`, PID 28184) após religar via `start_souls.bat` em background. 45 dossiês em `docs/telemetry/reports/` e 4 arquivos `.rs` modificados **não commitados**; sem `git push`.
 
+---
+
+## Fecho `2026-11-29` — finalização autorizada
+
+- **Reruns `Type 5`:** `phi-4-mini` (474,5 s) e `smolvlm2` (4,9 s) → **`PASS_STABLE`** em 50%/100% do `Ctx(k)`, **sem aborto térmico**. Confirma a correção do BUG-1.
+- **Passo 8 `ctl/cand/ctl` executado** (`ledger.jsonl` na raiz, 3 linhas): `ab_ctl_1` c1 **106,41**, `ab_long16384` c1 **106,06** (`--long 16384`: TTFT 6,1 s, retrieval 2/3), `ab_ctl_2` c1 **97,46**. **Veredito: A/B INCONCLUSIVA** — drift de **9,2%** entre os dois controles, causado pelo timeout de 600 s ter separado o último bloco do estado térmico. **Regra:** rodar a tríade em bloco contíguo; controles que divergem > 5% invalidam a comparação. O `--long` não é A/B de configuração, é qualificação de contexto longo.
+- **A/B de KV (`-ctv f16` vs `q4_0`) segue pendente** por exigir mudança no `ManagedLlamaServer`, não no config — encaminhada ao Antigravity quando houver cota.
+- **VQA real no `Type 3` segue pendente** (feature nova, não bug): o Type 3 hoje declara honestamente `NO_INFERENCE`. Implementar exige pipeline multimodal, imagem de teste e validação nova.
+- **Publicação:** `5ccf1ac..a5df93a main -> main`; `git status` limpo. **Ressalva:** `f4f988f` saiu com mensagem `docs(...)` mas contém os 4 `.rs` do `souls_llm_local_arena` + o `.md` (o `git add` do commit de crate avisou sobre `src/bin/` e os arquivos ficaram *staged*). Histórico já publicado, **não reescrito**.
+
 
 
 
