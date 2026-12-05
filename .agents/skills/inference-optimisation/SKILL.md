@@ -168,7 +168,7 @@ See `references/publishing.md`.
 ## Adaptação Souls Engine (Windows 11 / RTX 2060 6 GB / WDDM)
 
 - **Endpoint canônico:** `http://127.0.0.1:9123` (`souls_engine.exe`, OpenAI-compatível `/v1/models` e `/v1/chat/completions` encaminhando para `llama-server.exe --jinja` b12144).
-- **Teto útil WDDM (RTX 2060 6 GB):** reserve `850 MB` para DWM/WDDM → **5.294 MB** úteis (`cap_gib: 5.17`). Sempre execute o gate de VRAM pré-lançamento (`file_size + drafter/mmproj + margem KV <= vram_free_mb`) **antes** de qualquer hill-climb para impedir spillover PCIe (<1,5 tok/s).
+- **Teto útil WDDM (derivado em runtime):** consulte `/health.hardware.vram_usable_mb` (`vram_total_mb - config.wddm_reserve_mb`, reserva padrão configurável de `850 MB`). Sempre execute o gate de VRAM pré-lançamento (`file_size + drafter/mmproj + margem KV <= vram_free_mb`) **antes** de qualquer hill-climb para impedir spillover PCIe (<1,5 tok/s).
 - **Adaptação de harness Windows 11 + git-bash:**
   - `scripts/mem.sh`: consulta `nvidia-smi --query-compute-apps` + `/health` (`hardware.vram_used_mb`) em vez de Docker/cgroups.
   - `scripts/queue.sh`: serializa fila de GPU com lock em `%TEMP%/inference-hillclimb.lock` via `flock` ou fallback cross-process Python `msvcrt.locking`.

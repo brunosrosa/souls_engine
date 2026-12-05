@@ -183,7 +183,7 @@ crates/souls_llm_local_arena/
     │   └── result.rs                   # DTOs de relatórios (ProfileReport, EvalReport, etc.)
     ├── discovery/                      # Scanner de modelos locais zero-copy
     │   ├── mod.rs
-    │   ├── scanner.rs                  # Varredura em C:\Users\rosas\.lmstudio e .souls_data
+    │   ├── scanner.rs                  # Varredura em %USERPROFILE%\.lmstudio e .souls_data
     │   ├── metadata.rs                 # Inspeção GGUF O(1) via souls_inference_runtime::gguf_mmap
     │   └── vault.rs                    # Leitura e sincronização com souls_heuristic_vault.db
     ├── batteries/                      # Os 5 Tipos de Baterias Canônicas

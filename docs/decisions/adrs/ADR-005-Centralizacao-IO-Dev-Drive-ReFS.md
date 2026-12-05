@@ -159,7 +159,7 @@ Para sanar a fragilidade operacional decorrente de reinicializações do Windows
    - **No Dev Drive ReFS (`Z:\souls_engine\.souls_data\`):** Residem exclusivamente os bancos de dados de alto throughput (`souls_heuristic_vault.db`, `souls_state.db`, LanceDB e spool de telemetria), onde o CoW e a isenção de antivírus do ReFS são vitais para o silício.
    - **No Disco de Sistema (`C:\`):** Residem os playbooks procedurais de texto estático (`SKILL.md`) consumidos pelo Hermes Agent (`%LOCALAPPDATA%\hermes\skills\`) e Antigravity Global (`~/.gemini\config\skills\`), garantindo que os agentes nunca fiquem "amnésicos" mesmo com a partição `Z:` desmontada.
 2. **Localização Canônica da Esteira do Obsidian:**
-   - Como o cofre reside em `C:\Users\rosas\OneDrive\Documentos\Obisidian DB\`, os scripts de curadoria (`scripts/curate_obsidian.ps1`) e o manifesto de progresso (`wiki/raw_manifest.json`) acompanham o cofre no drive `C:`, operando de forma autônoma e imune ao status de montagem de `Z:`.
+   - Como o cofre reside em `%USERPROFILE%\OneDrive\Documentos\Obisidian DB\`, os scripts de curadoria (`scripts/curate_obsidian.ps1`) e o manifesto de progresso (`wiki/raw_manifest.json`) acompanham o cofre no drive `C:`, operando de forma autônoma e imune ao status de montagem de `Z:`.
 3. **Backup Soberano em Git:**
    - A pasta `Z:\souls_engine\.agents\skills/` funciona como repositório de controle de versão (SSOT em Git), sendo sincronizada com os locais de execução no `C:\`.
 

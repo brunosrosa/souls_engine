@@ -150,7 +150,7 @@ Estes arquivos contêm a inteligência técnica que será transladada para `crat
 - **Inventory & Downloader (`souls_llm_inventory`):** Profiler de compatibilidade contra a RAM NT e VRAM NVML, com download HTTP sequencial com cabeçalhos Range, gravação em `.part` e validação SHA-256.
 
 ### 4.5 Curadoria do Cofre Pessoal Obsidian & Privacy Shield
-- **Curadoria `raw/` $\rightarrow$ `wiki/`:** O cofre Obsidian pessoal (`C:\Users\rosas\OneDrive\Documentos\Obisidian DB`) opera sob o princípio da imutabilidade dos dados brutos (`raw/` somente leitura). A extração para artigos destilados em `wiki/` é orquestrada por `tools/curate_obsidian.ps1` com catálogo SHA-256 (`raw_manifest.json`) e log compulsório em `wiki/log.md`.
+- **Curadoria `raw/` $\rightarrow$ `wiki/`:** O cofre Obsidian pessoal (`%USERPROFILE%\OneDrive\Documentos\Obisidian DB`) opera sob o princípio da imutabilidade dos dados brutos (`raw/` somente leitura). A extração para artigos destilados em `wiki/` é orquestrada por `tools/curate_obsidian.ps1` com catálogo SHA-256 (`raw_manifest.json`) e log compulsório em `wiki/log.md`.
 - **Privacy Shield:** Sanitização local via `PiiRedactor` bare-metal antes de qualquer análise de dados clínicos ou financeiros por modelos externos.
 
 ### 4.6 Web Dashboard Headless & Plugin REST

@@ -25,16 +25,16 @@ A tabela abaixo define a matriz estrita de importações permitidas no workspace
 | **`souls_protocol`**          | _(Nenhuma dependência de workspace)_                                      | Todas as 10 crates do workspace                                                                                                                                  | **Nível 0 (Fundação Pura)**            |
 | **`souls_core`**              | `souls_protocol`                                                          | `souls_ast`, `souls_memory`, `souls_inference_runtime`, `souls_model_router`, `souls_llm_local_arena`, `souls_llm_cloud_arena`, `souls_anthropophagy`, `souls_server` | **Nível 1 (Infraestrutura Base)**      |
 | **`souls_ast`**               | `souls_protocol`, `souls_core`                                            | `souls_anthropophagy`, `souls_server`                                                                                                                            | **Nível 2 (Análise Estática)**         |
-| **`souls_memory`**            | `souls_protocol`, `souls_core`                                            | `souls_anthropophagy`, `souls_model_router`, `souls_server`                                                                                                      | **Nível 2 (Persistência & Hipocampo)** |
+| **`souls_memory`**            | `souls_protocol`, `souls_core`                                            | `souls_model_router`, `souls_server`                                                                                                                             | **Nível 2 (Persistência & Hipocampo)** |
 | **`souls_inference_runtime`** | `souls_protocol`, `souls_core`                                            | `souls_llm_local_arena`, `souls_llm_inventory`, `souls_model_router`, `souls_server`                                                                             | **Nível 2 (Silício & Runtimes)**       |
 | **`souls_llm_local_arena`**   | `souls_protocol`, `souls_core`, `souls_inference_runtime`                 | `souls_server`                                                                                                                                                   | **Nível 3 (Benchmarking Silício)**     |
 | **`souls_llm_cloud_arena`**   | `souls_protocol`, `souls_core`                                            | `souls_model_router`, `souls_server`                                                                                                                             | **Nível 3 (Benchmarking Nuvem)**      |
 | **`souls_llm_inventory`**     | `souls_protocol`, `souls_inference_runtime`                               | `souls_server`                                                                                                                                                   | **Nível 3 (Inventário & Downloader)**  |
 | **`souls_model_router`**      | `souls_protocol`, `souls_core`, `souls_memory`, `souls_inference_runtime`, `souls_llm_cloud_arena` | `souls_server`                                                                                                                          | **Nível 3 (Inteligência FinOps)**      |
-| **`souls_anthropophagy`**     | `souls_protocol`, `souls_core`, `souls_ast`, `souls_memory`               | `souls_server`                                                                                                                                                   | **Nível 3 (Engenharia Reversa)**       |
+| **`souls_anthropophagy`**     | `souls_protocol`, `souls_core`, `souls_ast`                               | `souls_server`                                                                                                                                                   | **Nível 3 (Engenharia Reversa)**       |
 | **`souls_server`**            | Todas as 10 crates anteriores                                             | _(Nenhuma — Binário Executável Raiz)_                                                                                                                            | **Nível 4 (Aplicação Executável)**     |
 
-## 2. ESPECIFICAÇÃO DETALHADA DAS 10 CRATES
+## 2. ESPECIFICAÇÃO DETALHADA DAS 11 CRATES
 
 ### 2.1 `souls_protocol`
 
@@ -98,7 +98,9 @@ Prover serviços bare-metal de baixo nível, inicialização do Tokio Runtime, t
 - `logging.rs`: Tracing estruturado assíncrono com rotação não bloqueante.
 - `panic.rs`: Envoltórios `catch_unwind` assíncronos para contenção de pânicos em tarefas do Tokio.
 - `mpsc_flusher.rs`: Canal produtor-consumidor MPSC para amortização de escritas em disco (Batch Flushing de 5s).
-- `fs.rs`: Primitivos de manipulação no Dev Drive ReFS com validação de caminho contra vazamento para `C:\`.
+- `fs.rs`: Primitivos de manipulação no Dev Drive ReFS (incluindo Block Cloning CoW via `FSCTL_DUPLICATE_EXTENTS_TO_FILE`) com validação de caminho contra vazamento para `C:\`.
+- `subprocess_guard.rs` & `file_locker.rs`: Isolamento de subprocessos Windows NT via `WindowsJobGuard` (`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`) com timeout/dreno de pipes e travamento de arquivos.
+- **Fronteira `unsafe` (`ADR-037`):** Exceção Win32 FFI (`windows-sys = "0.59"`) restrita estritamente a `fs.rs` e `subprocess_guard.rs`; módulos de lógica pura (`google_bridge/*`, `harness/*`) mantêm `#[forbid(unsafe_code)]` / `#![forbid(unsafe_code)]`.
 - `vision/`: Percepção cognitiva híbrida O(1) (`ax_tree.rs` UIA `-STA`/LEAN, `diff.rs` estrutural, `snapshot.rs` SoM + Blind-Spot + GDI `0 MB VRAM`).
 - `audio/`: Pipeline vocal PT-BR soberano em CPU (`ZERO_AUDIO_VRAM_CONSUMPTION_MB = 0`, PCOMP, SenseVoice, Camada 3, cascatas TTS/STT e provisionamento `Systran/faster-whisper-base`).
 - `harness/`: Evolutive Harness `v0.9.4` (`surface.rs` SHA-256 `c1` fail-closed + `SCRUB_ENV` + POSIX path normalization + ACI folding, `cordis.rs` microkernel LIFO + coeffects + drift guard, `catnap.rs` `< 1 ms` preemption + Quiet Hours + backoff isolado + `runmark.fingerprint`).
@@ -181,7 +183,7 @@ Operar como o Hipocampo L3 soberano, gerenciando com exclusividade o banco relac
 #### Estrutura Canônica de Módulos (`crates/souls_memory/src/`)
 
 - `lib.rs`: Coordenação do subsistema de memória e pooling de conexões.
-- `sqlite.rs`: Pool de conexões FrankenSQLite STRICT WAL (`19` tabelas canônicas), aplicação de PRAGMAs NT e migrations DDL.
+- `sqlite.rs`: Pool de conexões FrankenSQLite STRICT WAL (**20** tabelas canônicas: 19 `STRICT` + 1 virtual `FTS5`), aplicação de PRAGMAs NT e migrations DDL.
 - `lancedb.rs`: Camada colunar vetorial com governança de arquivos `mmap` e proteção Win32.
 - `ladybug.rs`: Grafo ontológico de dependências em memória RAM com busca em largura (BFS).
 - `chyros.rs`: Daemon assíncrono noturno executando Langevin Decay e `VACUUM INTO`.
@@ -244,7 +246,7 @@ Prover a camada bare-metal de execução de silício local, gerenciando o ONNX R
 
 #### Anti-Patterns Estritos (Linhas Vermelhas)
 
-- **PROIBIDO** alocar mais de 5.294 MB de VRAM sob qualquer hipótese na RTX 2060m (teto útil WDDM).
+- **PROIBIDO** ultrapassar o teto útil de VRAM derivado em runtime via `/health.hardware.vram_usable_mb` (`vram_total_mb - config.wddm_reserve_mb`, reserva padrão configurável `850 MB`).
 - **PROIBIDO** manter Tier 1 e Tier 2 simultaneamente ativos na memória dedicada da GPU (Exclusão Mútua de VRAM).
 - **PROIBIDO** acionar shared memory fallback via barramento PCIe (o Watchdog deve abortar antes do spillover).
 - **PROIBIDO** código `unsafe` sem a justificativa documental obrigatória `// SAFETY: <racional>` (delimitado a FFI e `memmap2`).
@@ -331,7 +333,7 @@ Executar suítes de benchmarking empírico contínuo, aferição de tokens por s
 - **PROIBIDO** utilizar a palavra "Tier" para descrever tipos ou modalidades de benchmark (usar estritamente `BenchmarkType 1..5`).
 - **PROIBIDO** executar testes de estresse sem monitoramento simultâneo do Watchdog NVML da RTX 2060m.
 - **PROIBIDO** introduzir dependências de crates de visualização gráfica local.
-- **PROIBIDO** executar testes que deliberadamente ignorem os tetos de segurança térmica ($\ge 82^\circ\text{C}$) ou VRAM ($> 5.294\text{ MB}$).
+- **PROIBIDO** executar testes que deliberadamente ignorem os tetos de segurança térmica ($\ge 82^\circ\text{C}$) ou o teto útil dinâmico de VRAM sob WDDM (`/health.hardware.vram_usable_mb`).
 
 #### Comando de Validação
 
@@ -392,33 +394,28 @@ cargo test -p souls_llm_cloud_arena
 
 #### Missão Canônica Única
 
-Executar a esteira automatizada de engenharia de software reversa, dissecação sintática de repositórios abertos, filtragem de conformidade de licenças (SPDX Checker), traçamento de grafos de chamadas (call-graphs) e extração de algoritmos puros para o catálogo "The Organ Vault" no SQLite.
+Executar a esteira industrial e estática de engenharia reversa de repositórios GitHub (`v0.9.5` / `ADR-036`): Radar GitHub via ETag (`$0.00`), parser recursivo descendente de licenças SPDX (`Permissive`, `CopyleftViral`, `Restrictive`), shallow clone isolado sob `WindowsJobGuard`, extração dos **11** recortes canônicos (`CANONICAL_BLOB_TYPES`) + avaliador de densidade `0–100` + **4** analisadores SAST locais (`opengrep`, `biome`, `ruff`, `oxlint`), destilação em essências, debate dialético de 3 Lentes, sintetizador estruturado SGR (5 blocos com anti-homogenização e embargo) e persistência no banco isolado `souls_anthropophagy.db` (`10` tabelas `STRICT` + FTS5 + `3` views).
 
 #### Grafo de Dependências
 
-- **Dependências do Workspace:** `souls_protocol`, `souls_core`, `souls_ast`, `souls_memory`.
+- **Dependências do Workspace:** `souls_protocol`, `souls_core`, `souls_ast` (**nunca** importa `souls_memory`; a promoção ao Hipocampo L2 ocorre em `souls_memory::anthropophagy_bridge` orquestrada por `souls_server`).
 - **Crates Dependentes:** `souls_server`.
-- **Crates Externas Homologadas:** `spdx-rs`, `petgraph`, `serde`, `thiserror`.
+- **Crates Externas Homologadas:** `tokio`, `serde`, `serde_json`, `sqlx`, `thiserror`, `tracing`, `async-trait`, `chrono`, `sha2`, `reqwest`, `regex`.
 
 #### Estrutura Canônica de Módulos (`crates/souls_anthropophagy/src/`)
 
-- `lib.rs`: Interface executiva da esteira de dissecação.
-- `spdx.rs`: Firewall de licenças (aprovação estrita de MIT, Apache-2.0, BSD; rejeição categórica de GPL/AGPL virais).
-- `dissector.rs`: Rastreador de dependências sintáticas e traçador de call-graphs completos via AST.
-- `slicer.rs`: Extrator de órgãos (isola funções e estruturas puras removendo dependências contextuais desnecessárias).
-- `vault.rs`: Persistência dos algoritmos purificados e metadados de proveniência no FrankenSQLite.
-
-#### Superfície Pública Canônica
-
-- `pub fn verify_license_compliance(repo_path: &Path) -> Result<LicenseStatus, AnthropophagyError>`
-- `pub fn dissect_target_repository(repo_path: &Path) -> Result<DissectionReport, AnthropophagyError>`
-- `pub async fn slice_and_preserve_algorithm(&self, symbol: &str, ast_ref: &AstNode) -> Result<OrganRecord, AnthropophagyError>`
+- `lib.rs` & `error.rs`: Interface executiva, reexportação de `CANONICAL_BLOB_TYPES` e erros tipados de domínio.
+- `radar.rs`: Coleta HTTP GitHub via ETag (`304 Not Modified`), normalização de URL/slug e parser recursivo descendente SPDX (`classify_spdx_license`).
+- `harvester/`: Isolamento `WindowsJobGuard` + detecção de stack/`SkillLibrary` + construção dos 11 blobs + scanners SAST (`opengrep`, `biome`, `ruff`, `oxlint`).
+- `blob_quality.rs`: Avaliador determinístico `0–100` em Rust puro dos 11 recortes estáticos.
+- `distiller.rs`, `swarm.rs`, `synthesizer.rs`, `sgr.rs`, `prompts.rs`, `canon.rs`: Desidratação em essências, pacotes A/B/C, 3 Lentes, Sintetizador SGR 5 blocos e firewall Bloco 5 fail-closed (`CopyleftViral`, `Restrictive` e `Unknown` per `ADR-037`).
+- `runner.rs`, `config.rs`, `store/`: Orquestração por estágios, pré-voo e teto FinOps, persistência em `souls_anthropophagy.db` e máquina de estados HITL (Portões 1 e 2).
 
 #### Anti-Patterns Estritos (Linhas Vermelhas)
 
-- **PROIBIDO** incorporar código de repositórios sem validação formal positiva do SPDX Checker.
-- **PROIBIDO** clonar repositórios diretamente para fora da partição Dev Drive `Z:\souls_engine\.souls_data\`.
-- **PROIBIDO** executar código extraído dentro do ambiente de produção (a dissecação é estritamente estática).
+- **PROIBIDO** importar `souls_memory` (respeitar DAG unidirecional e isolamento de bancos).
+- **PROIBIDO** extrair órgãos de código para `CopyleftViral`, `Restrictive` ou `Unknown` no Bloco 5 ou ponte L2 (`ADR-037`).
+- **PROIBIDO** clonar repositórios diretamente para fora de `Z:\souls_engine\.souls_data\` ou executar código do repositório analisado.
 
 #### Comando de Validação
 
@@ -442,7 +439,7 @@ Gerenciar o inventário de modelos de IA locais, profiling de compatibilidade de
 #### Estrutura Canônica de Módulos (`crates/souls_llm_inventory/src/`)
 
 - `lib.rs`: Exposição canônica dos serviços de inventário e profilagem.
-- `hardware_profiler.rs`: Avaliação de compatibilidade (`FitCategory`: `FitGuaranteed`, `TightFit`, `ExceedsResources`) contra teto de 5.2GB WDDM e 32GB RAM.
+- `hardware_profiler.rs`: Avaliação de compatibilidade (`FitCategory`: `FitGuaranteed`, `TightFit`, `ExceedsResources`) contra o teto útil dinâmico de VRAM sob WDDM (`vram_usable_mb`) e RAM host.
 - `downloader.rs`: Fila FIFO de download assíncrono com Range requests, gravação em `.part` e validação SHA-256.
 - `hf_client.rs`: Cliente Hugging Face Hub para busca e inspeção de metadados de repositórios GGUF.
 - `matrix.rs`: Catálogo curado SweetSpot e Heavyweight.
@@ -469,15 +466,16 @@ Atuar como o daemon executável bare-metal **100% headless** (`souls_server.exe`
 #### Estrutura Canônica de Módulos (`crates/souls_server/src/`)
 
 - `main.rs`: Ponto de entrada Win32, inicialização do Tokio Runtime bare-metal e orquestração de shutdown.
-- `mcp/`: Catálogo de **97** ferramentas (`8` Boot Level 0 + `89` progressivas), `registry.rs`, `dispatcher.rs`, `switchboard.rs` (**18** skills), `tools_multimodal.rs` (`ui_*` / `voice_*`) e `tools_harness.rs` (`harness_*`).
-- `routes/`: Submódulos de rotas Axum (`dashboard.rs`, `inventory.rs`, `models.rs`, `telemetry.rs`, `chat.rs`, `vision.rs`, `audio.rs` com gateway OpenAI `/v1/audio/*` e Alfândega de Voz multi-perfil `/api/v1/hermes/voice-customs*`, `harness.rs` com 9 endpoints `/api/v1/harness/*`, além de rotas `google/*` e `inbox/*`).
+- `mcp/`: Catálogo de **104** ferramentas (`8` Boot Level 0 + `96` progressivas), `registry.rs`, `dispatcher.rs`, `switchboard.rs` (**19** skills), `tools_multimodal.rs` (`ui_*` / `voice_*`), `tools_harness.rs` (`harness_*`) e `tools_anthropophagy.rs` (`anthropophagy_*`).
+- `routes/`: Submódulos de rotas Axum (`dashboard.rs`, `inventory.rs`, `models.rs`, `telemetry.rs`, `chat.rs`, `vision.rs`, `audio.rs` com gateway OpenAI `/v1/audio/*` e Alfândega de Voz multi-perfil, `harness.rs` `/api/v1/harness/*`, `anthropophagy.rs` `/api/v1/anthropophagy/*`, além de `google/*` e `inbox/*`).
+- `anthropophagy_hub.rs`: Orquestrador de execuções em lote, stream SSE, matriz de 7 slots, pré-voo FinOps e exportação Dossiê 360° (`souls_anthropophagy.db` <-> `souls_memory::anthropophagy_bridge`).
 - `templates/`: Motor de montagem zero-copy do Dashboard SPA via macro Rust `concat!(include_str!(...))` (ADR-012 / ADR-013):
   - `mod.rs`: Ponto de costura estática em tempo de compilação (zero I/O em runtime).
   - `styles.css`: Design System OKLCH desacoplado do DOM (zero `style="..."` inline).
   - `components/`: Componentes reutilizáveis (`topbar.html`, `navigation.html`, `modals.html`, `icons.svg`).
-  - `tabs/`: Visões de nível superior (`overview.html`, `subagents.html`, `evolutive_harness.html`, `local_models.html`, `cloud_arena.html`, `multimodal_hub.html`, etc.).
+  - `tabs/`: Visões de nível superior (`overview.html`, `subagents.html`, `evolutive_harness.html`, `anthropophagy.html`, `local_models.html`, `cloud_arena.html`, `multimodal_hub.html`, etc.).
   - `settings/`: Submódulos atômicos de governança e configuração (`subtab_brain.html` a `subtab_raw.html`).
-  - `scripts/`: Inteligência e reatividade client-side (`dashboard.js`, `multimodal_hub.js`, `evolutive_harness.js`, etc.).
+  - `scripts/`: Inteligência e reatividade client-side (`dashboard.js`, `multimodal_hub.js`, `evolutive_harness.js`, `anthropophagy.js`, etc.).
 - `profiles.rs`: Gestão de perfis dinâmicos de subagentes e tríades cognitivas.
 - `shutdown.rs`: Protocolo ordenado de encerramento em 5 fases (Axum -> MPSC -> SQLite WAL -> LanceDB mmap -> CUDA reset).
 - `state.rs`: `AppState` compartilhado com contenção de concorrência RAII.
@@ -499,7 +497,7 @@ Atuar como o daemon executável bare-metal **100% headless** (`souls_server.exe`
 
 ```
 cargo check -p souls_server
-cargo test -p souls_server
+cargo test -p souls_server -- --test-threads=1
 ```
 
 ## 3. MATRIZ DE ISOLAMENTO E NÃO-INVASÃO DE ESCOPO
@@ -508,15 +506,15 @@ Para impedir o _Context Rot_ e evitar que agentes misturem responsabilidades de 
 
 | **Subsistema / Recurso Técnico**          | **Crates AUTORIZADAS**                                         | **Crates ESTRITAMENTE PROIBIDAS**                            |
 | ----------------------------------------- | -------------------------------------------------------------- | ------------------------------------------------------------ |
-| **I/O Físico no Disco (Dev Drive)**       | `souls_core`, `souls_memory`, `souls_server`                   | `souls_protocol`, `souls_ast`, `souls_model_router`          |
-| **Aceleração CUDA & FFI do llama.cpp**    | `souls_inference_runtime`                                      | Todas as outras 9 crates                                     |
-| **Acesso FFI à NVML (NVIDIA Driver)**     | `souls_inference_runtime`                                      | Todas as outras 9 crates                                     |
-| **Conexões SQLite & Consultas SQL**       | `souls_memory`, `souls_llm_local_arena`, `souls_llm_cloud_arena`| `souls_protocol`, `souls_ast`                                |
-| **Manipulação de Arquivos Arrow/LanceDB** | `souls_memory`                                                 | Todas as outras 9 crates                                     |
-| **Parsing Tree-sitter & Myers Diff**      | `souls_ast`                                                    | Todas as outras 9 crates                                     |
-| **Servidor HTTP & Rotas de Rede**         | `souls_server`                                                 | Todas as outras 9 crates                                     |
+| **I/O Físico no Disco (Dev Drive)**       | `souls_core`, `souls_memory`, `souls_anthropophagy`, `souls_server` | `souls_protocol`, `souls_ast`, `souls_model_router`     |
+| **Aceleração CUDA & FFI do llama.cpp**    | `souls_inference_runtime`                                      | Todas as outras 10 crates                                    |
+| **Acesso FFI à NVML (NVIDIA Driver)**     | `souls_inference_runtime`                                      | Todas as outras 10 crates                                    |
+| **Conexões SQLite & Consultas SQL**       | `souls_memory`, `souls_anthropophagy`, `souls_llm_local_arena`, `souls_llm_cloud_arena` | `souls_protocol`, `souls_ast`              |
+| **Manipulação de Arquivos Arrow/LanceDB** | `souls_memory`                                                 | Todas as outras 10 crates                                    |
+| **Parsing Tree-sitter & Myers Diff**      | `souls_ast`                                                    | Todas as outras 10 crates                                    |
+| **Servidor HTTP & Rotas de Rede**         | `souls_server`                                                 | Todas as outras 10 crates                                    |
 | **Modelagem Thompson Sampling / Pareto**  | `souls_model_router`, `souls_llm_cloud_arena`                  | `souls_protocol`, `souls_ast`, `souls_core`                  |
-| **Clientes HTTP Externos (APIs de Nuvem)**| `souls_llm_cloud_arena`                                        | Todas as outras 9 crates                                     |
+| **Clientes HTTP Externos (APIs / GitHub)**| `souls_llm_cloud_arena`, `souls_anthropophagy`, `souls_llm_inventory`, `souls_server` | `souls_protocol`, `souls_ast`    |
 | **Tipagem e Serialização Pura**           | `souls_protocol` (canônica), Todas                             | _(Todas consomem `souls_protocol`)_                          |
 
 ## 4. PROTOCOLO DE EXPANSÃO E HIGIENE DO WORKSPACE

@@ -1,4 +1,7 @@
-# DONOR_EXTRACTION_MAP.md — Protocolo Forense, Bússola de Autópsia e Roteiro de Transplante do Código Legado (`_donor/`) (v7)
+# DONOR_EXTRACTION_MAP.md — Arquivo Histórico Forense & Registro de Conclusão (`_donor/` Extinto em `v0.9.5`)
+
+> **ESTATUS DO DOCUMENTO:** **MIGRAÇÃO 100% CONCLUÍDA & `_donor/` DESCOMISSIONADO EM `v0.9.5` (`ADR-036`)**  
+> Este documento permanece exclusivamente como registro histórico forense das Ondas 1 a 9. A pasta legada `Z:\souls_engine\_donor\` foi permanentemente removida na Fase 10 da release `v0.9.5`.
 
 > **ESTATUS DO DOCUMENTO:** CANÔNICO E OBRIGATÓRIO (DOCS-AS-GUARDRAILS)
 > **APLICAÇÃO:** Agentes de IA (Gemini 3.1 Pro, Gemini 3.8 Flash, Cursor, Windsurf, Claude Code) e Engenheiros Principais de Sistemas.
@@ -336,3 +339,12 @@ Para maximizar a estabilidade da fábrica, o transplante dos clusters de `_donor
     - Consolidar os 11 linters SAST, verificador SPDX, Organ Slicer e Organ Vault no SQLite.
 9. **Onda 9: Daemon Executável Headless (`souls_server`):**
     - Montar rotas Axum em `127.0.0.1:9123`, ganchos SSE do MCP, endpoints REST do Thin Adapter e o protocolo Graceful Shutdown de 5 fases.
+
+---
+
+## 11. CONCLUSÃO FINAL DAS ONDAS DE TRANSPLANTE (`v0.9.5` — `_donor/` EXTINTO)
+
+Em `2026-12-03`, após a consolidação da release **`v0.9.5`** (`ADR-036`) e a auditoria completa **Alfândega Geral** (Turnos A a G):
+- **Ondas 1 a 9:** `100% CONCLUÍDAS` dentro das **11 crates canônicas** (`souls_protocol`..`souls_server`).
+- **Onda 8 (`souls_anthropophagy`):** Reescrita nativa completa em Rust com 11 recortes estáticos (`CANONICAL_BLOB_TYPES`), 4 analisadores SAST em `WindowsJobGuard` (`opengrep`, `biome`, `ruff`, `oxlint`), parser recursivo SPDX, banco isolado `souls_anthropophagy.db` e 7º Pilar SPA (`Antropofagia Digital`).
+- **Descomissionamento Permanente:** A árvore legada `Z:\souls_engine\_donor\`, os scripts obsoletos em `docs/runtime/scripts/` e o binário antigo `mcp-google-*.exe` foram removidos definitivamente do repositório.

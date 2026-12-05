@@ -11,7 +11,7 @@
 ### 1.1 Contexto & Sintoma
 Ao executar o comando `hermes update`, o utilitário acusava a seguinte quebra sintática:
 ```text
-Your settings file (C:\Users\rosas\AppData\Local\hermes\config.yaml) has a formatting error at line 8.
+Your settings file (%USERPROFILE%\AppData\Local\hermes\config.yaml) has a formatting error at line 8.
 Details: expected <block end>, but found '<block mapping start>'
 ```
 

@@ -24,7 +24,7 @@ temporal_status: active_canonical
 
 `/health`: `healthy` · `0.9.4+3` · uptime 3.402 s · `sqlite_status: ok` ·
 VRAM **1.290 / 6.144 MB** (**4.854 MB livre**) · GPU **48 °C** · zona **Nominal** ·
-`barrier_phi 0.0`. **14 arquivos `.gguf`** em `C:\Users\rosas\llm_local_models`
+`barrier_phi 0.0`. **14 arquivos `.gguf`** em `%USERPROFILE%\llm_local_models`
 (13 modelos + 1 `mmproj`): Qwen2.5-Coder-0.5B, Qwen2.5-VL-3B, Arch-Function-Chat-3B,
 Hermes-3-Llama-3.2-3B, Hy-MT2-7B, Nemotron-3-Nano-4B, Phi-4-mini,
 **qwen3.5-4b-agentic-coder-v4** (pinado), Qwen3.5-4B-Uncensored, Temper-1-1.5B,
@@ -248,7 +248,7 @@ começa a ser corrigida, mas **ainda não há síntese de wiki via SLM**.
   `notebooklm_tools/cli/commands/alias.py` → `cli/utils.py` →
   `services/auth.py` → `core/auth.py` → `utils/config.py` →
   `from pydantic import BaseModel, Field` falha apontando para
-  `C:\Users\rosas\AppData\Local\hermes\installs\e67763590f6d93e7\environments\e57f5aae82794b969568ff383b953273\venv\Lib\site-packages\pydantic\__init__.py`.
+  `%USERPROFILE%\AppData\Local\hermes\installs\e67763590f6d93e7\environments\e57f5aae82794b969568ff383b953273\venv\Lib\site-packages\pydantic\__init__.py`.
   Ou seja, o CLI do `nlm` está importando **`pydantic` de um venv do Hermes**, não do
   seu próprio ambiente `uv` (`%APPDATA%\uv\tools\notebooklm-mcp-cli`). Outros
   comandos (`nlm --version`, `nlm notebook list`) funcionam — este caminho de

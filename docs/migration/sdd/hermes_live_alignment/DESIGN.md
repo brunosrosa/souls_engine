@@ -47,7 +47,7 @@ No arquivo de persona e regras globais do Hermes (`%LOCALAPPDATA%\hermes\SOUL.md
 
 Execução de Junction Point transparente no Windows NT:
 - Origem: `%LOCALAPPDATA%\hermes\models`
-- Alvo: `C:\Users\rosas\llm_local_models`
+- Alvo: `%USERPROFILE%\llm_local_models`
 - Vantagem: Sem duplicação de arquivos GGUF (economia de 32+ GB no NVMe do usuário).
 
 ---

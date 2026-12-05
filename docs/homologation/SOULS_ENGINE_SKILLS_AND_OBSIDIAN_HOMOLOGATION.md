@@ -5,7 +5,7 @@
 > **Resultado Geral:** APROVADO 100% PARA PRODUÇÃO CLÍNICA 🟢  
 > **Cobertura de Skills:** 15 / 15 Skills Homologadas (100% de Ativação e Reflexos Alinhados)  
 > **Latência Média do Two-Stage Switchboard:** 18.73 ms  
-> **Cofre Obsidian DB:** 498 Arquivos Reais Mapeados em `C:\Users\rosas\OneDrive\Documentos\Obisidian DB\raw`  
+> **Cofre Obsidian DB:** 498 Arquivos Reais Mapeados em `%USERPROFILE%\OneDrive\Documentos\Obisidian DB\raw`  
 > **Soberania de Dados:** 100% das notas de Saúde e Finanças demarcadas como `LOCAL_ONLY`  
 
 ---
@@ -44,7 +44,7 @@ A bateria de testes cobriu duas frentes vitais:
 
 ## 3. AUDITORIA DA ESTEIRA DO OBSIDIAN VAULT (PONTO DE AUDITORIA 5)
 
-O cofre do Arquiteto (`C:\Users\rosas\OneDrive\Documentos\Obisidian DB\`) foi submetido ao escaneamento integral:
+O cofre do Arquiteto (`%USERPROFILE%\OneDrive\Documentos\Obisidian DB\`) foi submetido ao escaneamento integral:
 - **Total de Arquivos Auditados:** **498 arquivos** no diretório `raw/` (incluindo pesquisas estratégicas do BB, carreira, notas rápidas e finanças/saúde).
 - **Classificação de Privacidade:**
   - `LOCAL_ONLY 🔒`: 2 arquivos (domínios de saúde e finanças pessoais) blindados contra qualquer trânsito de nuvem externa.

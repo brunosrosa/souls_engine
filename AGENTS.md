@@ -21,7 +21,7 @@ Você atua como o **Engenheiro Principal Bare-Metal & Arquiteto de Produto Centr
 3. **NENHUM Chaveamento Intradiálogo pelo ParetoBandit:** O ParetoBandit atua **exclusivamente** na fronteira de despacho de subagentes (`delegate_task`) e tarefas de suporte (`auxiliary.*`). O modelo do chat interativo mestre é fixo e imutável durante o diálogo.
 4. **NENHUMA Poluição Fora do Dev Drive ReFS (`Z:\`):** É proibido espalhar dados em `%APPDATA%`, `%LOCALAPPDATA%` ou diretórios temporários do usuário. Toda a persistência reside exclusivamente em `Z:\souls_engine\.souls_data\`.
 5. **NENHUMA Regressão na Topologia de Crates:** O workspace é formado por **exatamente 11 crates canônicas**. É proibido criar crates adicionais ou colapsar crates existentes.
-6. **NENHUM Uso Arbitrário de `unsafe`:** O workspace adota `#![forbid(unsafe_code)]` por padrão. As únicas exceções permitidas são delimitadas em `souls_inference_runtime` (`memmap2` e chamadas FFI do NVML) e `souls_memory` (`mmap` do LanceDB), sempre acompanhadas de justificativa formal com o comentário `// SAFETY: <racional>`.
+6. **NENHUM Uso Arbitrário de `unsafe`:** O workspace adota `#![forbid(unsafe_code)]` em 8 crates canônicas (`souls_protocol`, `souls_ast`, `souls_model_router`, `souls_llm_local_arena`, `souls_llm_cloud_arena`, `souls_llm_inventory`, `souls_anthropophagy`, `souls_server`). As únicas exceções delimitadas e auditadas pelo `ADR-037` residem em `souls_core` (`src/fs.rs` CoW ReFS e `src/subprocess_guard.rs` `WindowsJobGuard` via `windows-sys = "0.59"`), `souls_inference_runtime` (`memmap2` e chamadas FFI NVML/Win32) e `souls_memory` (`chyros.rs` `MoveFileExW` e `mmap` do LanceDB), sempre acompanhadas de justificativa formal `// SAFETY: <racional>`.
 
 ## 2. PROTOCOLO DE TURNO E REGRA DE ESCOPO ÚNICO
 
@@ -86,7 +86,7 @@ Antes de alterar contratos, criar tabelas ou inventar argumentos de funções, o
 - **Nomes e Esquemas de Ferramentas MCP:** Consulte `docs/contracts/MCP_TOOL_CONTRACTS.md`.
 - **Tabelas SQLite STRICT e Esquemas Arrow:** Consulte `docs/storage/SCHEMAS_DDL_MANIFEST.md`.
 - **Transplante e Extração do Código Legado:** Consulte `docs/migration/DONOR_EXTRACTION_MAP.md`.
-- **Histórico e Justificativas de Decisões:** Consulte os ADRs em `docs/decisions/adrs/` (ADR-001 ao ADR-006).
+- **Histórico e Justificativas de Decisões:** Consulte os ADRs em `docs/decisions/adrs/` (ADR-001 ao ADR-037).
 
 ## 7. BILINGUISMO TÉCNICO CANÔNICO
 
@@ -122,3 +122,13 @@ Capturado via ciclo de auto-aprendizado (`agent-self-learning-loop`) após feedb
 3. **Priorização Visual pelo Uso Real do Operador:** Em superfícies de conexão e configuração, os serviços de uso cotidiano imediato (ex.: Conta Google / NotebookLM logo após os CLIs locais) devem vir em prioridade visual acima de catálogos extensos de gateways secundários.
 4. **Proibição de "Passou no Teste, Basta":** Testes unitários com mocks não garantem experiência real no Windows. Antes de declarar uma entrega pronta, valide explicitamente no host real resolução de `.exe`/`.cmd`/`.bat`, timeouts realistas de subprocessos (Node/Python/CLIs), `sccache` apontando para `Z:\souls_engine\.souls_data\sccache` e o fluxo visual/HTTP completo no daemon vivo.
 5. **Proatividade Multi-Cadência & Controle Humano de Quiet Hours:** Todo loop proativo em segundo plano DEVE adotar heartbeat de cadência múltipla (separando checagens baratas/urgentes de varreduras mais lentas), *gates* temporais para APIs externas pagas, *backoff* isolado por monitor (uma falha nunca pode congelar os demais) e **Quiet Hours configurável e desligável pelo usuário** (`quiet_hours_enabled` + janela horária editável).
+
+## 10. GUARDRAILS DE SEGURANÇA ZERO-TRUST, FRONTEND SPA & HIGIENE REFS (CAPTURADOS VIA /learn)
+
+Guardrails transversais capturados em auditoria completa de produção (`v0.9.5`) via ciclo `/learn`:
+1. **Confinamento Léxico de Paths & Workspace Root via Ancestrais:** Toda validação de caminho deve normalizar componentes léxicos (`Component::ParentDir`, prefixos UNC/drive e symlinks) contra a raiz descoberta subindo ancestrais até `.git` ou `[workspace]` (nunca confiar apenas em `cwd.join("Cargo.toml")`, que desvia sob `cargo test -p <crate>`).
+2. **Sanitização OAuth2 & Redação de PII em Aprovações/Propostas:** Overrides de endpoints OAuth2 externos devem aceitar exclusivamente `https://` fora de loopback, RFC1918 e IPs de metadata (permitindo loopback apenas sob `#[cfg(test)]`), e fluxos `approve`/`reject` devem redatar segredos/PII antes de persistir ou retornar payloads.
+3. **Frontend SPA XSS-Free & Acessibilidade de Modais:** É proibido interpolar variáveis externas ou URLs em `href`, `onclick` ou atributos HTML sem `safeHttpUrl()` + `escapeHtml()` + atributos `data-*` com *listeners* delegados; todo modal deve expor `role="dialog" aria-modal="true"` e fechar com `Escape`.
+4. **Scripts PowerShell Portáteis (PS 5.1 + PS 7+) & Junctions Seguras:** Scripts `.ps1` em `tools/` devem ser ASCII puro, LF sem BOM, passar no parser AST sem erros, capturar `$LASTEXITCODE` antes de qualquer pipeline `Select-Object`, remover Junctions via `[System.IO.Directory]::Delete($p, $false)` (nunca `Remove-Item -Recurse` sobre `ReparsePoint`), e filtrar `__pycache__`/`.pyc` em sincronizadores de texto.
+5. **Higiene ReFS/Cargo (`CARGO_INCREMENTAL=0` + Normalizador Somente Texto):** Sempre exportar `CARGO_INCREMENTAL=0` em builds/testes completos para proteger espaço livre em `Z:\`, e nunca executar normalizadores de LF/BOM sobre extensões binárias (`.exe`, `.pyc`, `.png`, `.ico`, `.onnx`, `.dll`, `.pdb`).
+6. **Shutdown Cooperativo em SSE & Fail-Closed em Licenças/AST:** Todo stream SSE deve monitorar `subscribe_shutdown()` dentro de `tokio::select!`; parsers SPDX e análises de impacto (`repo_impact`/`repo_heatmap`) devem operar *fail-closed* quando metadados ou caminhos forem inválidos.

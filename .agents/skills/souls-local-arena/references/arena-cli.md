@@ -51,7 +51,7 @@ Para VLM:
 
 O scanner lê `model_id`, `tier`, `parameters`, `quantization`, `has_mmproj`, `mmproj_filename`. Valores de `tier`: `0`, `0.5`, `1`, `2`, `3`, `4`. Com `has_mmproj: true` ele usa `mmproj_filename` em vez do fallback de buscar um sidecar no diretório.
 
-**Taxonomia de tiers:** `0` bootstrap CPU (<350 MB, 0 VRAM); `0.5` sensor epistêmico CPU (360M–2B); `1` master/agentes na dGPU (teto útil WDDM 5.294 MB); `2` MoE pesado em RAM; `3` VLM com `--mmproj`; `4` drafters especulativos (α ≥ 55%).
+**Taxonomia de tiers:** `0` bootstrap CPU (<350 MB, 0 VRAM); `0.5` sensor epistêmico CPU (360M–2B); `1` master/agentes na dGPU (limitado em runtime por `/health.hardware.vram_usable_mb`); `2` MoE pesado em RAM; `3` VLM com `--mmproj`; `4` drafters especulativos (α ≥ 55%).
 
 ## As 5 baterias
 

@@ -16,7 +16,7 @@ Na Sessão 2, construímos o Cérebro L3 em `souls_memory` (FrankenSQLite STRICT
 
 ### Objetivos Canônicos da Sessão 3:
 1. **Unificação Física de Modelos (Junction Point NTFS):**
-   - Apontar `%LOCALAPPDATA%\hermes\models` $\to$ `C:\Users\rosas\llm_local_models` via Junction Point transparente, garantindo que o Hermes enxergue imediatamente os 15 modelos locais quantizados sem duplicar 32+ GB de armazenamento físico.
+   - Apontar `%LOCALAPPDATA%\hermes\models` $\to$ `%USERPROFILE%\llm_local_models` via Junction Point transparente, garantindo que o Hermes enxergue imediatamente os 15 modelos locais quantizados sem duplicar 32+ GB de armazenamento físico.
 2. **Amarração MCP no `souls_server`:**
    - Conectar os handlers de memória no `crates/souls_server/src/mcp/handlers.rs` e `dispatcher.rs` diretamente ao `AppState.memory` ([`SoulsMemoryStore`](file:///Z:/souls_engine/crates/souls_memory/src/lib.rs)), ativando 19 ferramentas reais (`handoff`, `sub_agent`, `thinking`, `knowledge`, `sqlite_query`, `mem_*`, etc.).
 3. **Configuração do Hermes Agent Desktop:**

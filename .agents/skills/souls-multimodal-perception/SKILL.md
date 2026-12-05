@@ -13,9 +13,9 @@ Este playbook governa a percepção de tela e voz sem desperdiçar VRAM da GPU l
 
 ---
 
-## 1. Catálogo MCP Atualizado (`91` Ferramentas / `17` Skills)
+## 1. Catálogo MCP Canônico (`104` Ferramentas / `19` Skills — Módulo Multimodal `v0.9.3+`)
 
-O Souls Engine v0.9.3 expõe **91 ferramentas MCP** (**8** no Boot Nível 0 e **83** sob revelação progressiva) e **17 skills canônicas** no Switchboard.
+O Souls Engine `v0.9.5` expõe **104 ferramentas MCP** (**8** no Boot Nível 0 com `tool_dispatch` e **96** sob revelação progressiva) e **19 skills canônicas** no Switchboard (com as 7 ferramentas multimodais `ui_*` e `voice_*` organizadas sob `namespace="ui"`).
 Para clientes MCP com validação estática (como o Hermes Agent), descubra via `tool_search(namespace="ui")` e invoque via `tool_dispatch(tool="...", arguments={...})`:
 
 - `ui_inspect`: Captura e serializa a árvore de acessibilidade (CDP ou Windows UI Automation ao vivo) em notação LEAN dot-notation, aplicando `intent_filter` (`all`, `actionable`, `inputs`, `buttons`) e diagnóstico de blind-spot (`0 MB VRAM`).

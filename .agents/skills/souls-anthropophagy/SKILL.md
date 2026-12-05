@@ -20,8 +20,8 @@ Acione este playbook e suas 5 ferramentas canônicas via `tool_dispatch` sempre 
 
 ## Procedure
 
-### 1. Descoberta Progressiva (`Boot Level 0 Intacto`)
-- As 5 ferramentas de Antropofagia vivem sob `namespace: "anthropophagy"` com `is_level_0: false`.
+### 1. Descoberta Progressiva (`ADR-036` / `Boot Level 0 Intacto`)
+- As 5 ferramentas de Antropofagia vivem sob `namespace: "anthropophagy"` com `is_level_0: false` (catálogo total de **104** ferramentas: 8 Boot Nível 0 + 96 progressivas).
 - Descubra esquemas sob demanda com `tool_search(namespace="anthropophagy")` ou invoque diretamente via `tool_dispatch(tool="anthropophagy_...", arguments={...})`.
 
 ### 2. Fluxo Operacional de 5 Estágios + 2 Portões HITL
@@ -31,16 +31,16 @@ Acione este playbook e suas 5 ferramentas canônicas via `tool_dispatch` sempre 
    Informe ao menos um escopo (`project_names`, `batch_id`, `status_filter`) ou `all_eligible: true`, e só dispare com `estimate_only: false` se o custo estimado estiver dentro de `max_batch_cost_usd` (`max_concurrency` limitado a `1..=8`).
 3. **Consulta Econômica & Dossiê 360°:**
    - Use `anthropophagy_query` com `compact: true` (padrão) e `limit: 25` antes de abrir dossiês individuais. Ao filtrar por `terminal_classification`, utilize `SCREAMING_SNAKE_CASE` (ex.: `STACK_CORE_PLAN_A1`, `ABSORB_CONCEPT`).
-   - Use `anthropophagy_get_dossier` mantendo `include_blobs: false` e `include_essences: false` por padrão; habilite `include_markdown: true` apenas quando precisar do Spec Dossier Pre-F5 completo.
+   - Use `anthropophagy_get_dossier` mantendo `include_blobs: false`, `include_essences: false`, `include_debate: false` e `include_history: false` por padrão; habilite-os (ou `include_markdown: true`) apenas quando precisar desses anexos completos.
 4. **Check de Drift `$0.00` em Ócio (`Catnap`):** Para verificar atualizações de versão via GitHub ETag em repositórios já analisados sem custo LLM, utilize:
    `tool_dispatch(tool="harness_catnap_pulse", arguments={"slice_kind": "anthropophagy_drift_check", "force_manual": true})`
 5. **Promoção ao Hipocampo L2:** Após conclusão da Síntese (`analyzed_at` preenchido) e decisão humana positiva no Dashboard (`Antropofagia`), cristalize o conhecimento com:
    `tool_dispatch(tool="anthropophagy_promote_to_memory", arguments={"project_name": "owner/repo", "include_epistemic": true})`
-   (o retorno vem em `structuredContent.report`; soluções pendentes, rejeitadas ou embargadas são bloqueadas salvo `force: true`, e o Firewall SPDX bloqueia geração de órgãos de código para `CopyleftViral`).
+   (o retorno vem em `structuredContent.report`; soluções pendentes, rejeitadas ou embargadas são bloqueadas salvo `force: true`, e o Firewall SPDX fail-closed bloqueia geração de órgãos de código para `CopyleftViral`, `Restrictive` e `Unknown` per `ADR-037`).
 
 ## Guardrails & Pitfalls
 
-1. **Firewall de Licenças SPDX (`CopyleftViral`):** Repositórios sob `AGPL`, `GPL` ou `SSPL` avançam até o Portão HITL 1 com alerta explícito e **nunca** devem ter código copiado ou transplantado — apenas estudados conceitualmente como referência (`InspirationReference`).
+1. **Firewall de Licenças SPDX (`CopyleftViral`, `Restrictive` e `Unknown`):** Repositórios sob `AGPL`, `GPL`, `SSPL`, licenças restritivas/proprietárias ou licença não identificada (`Unknown`) avançam até o Portão HITL 1 com alerta explícito e **nunca** devem ter código copiado ou transplantado — apenas estudados conceitualmente como referência (`InspirationReference`).
 2. **Isolamento de Storage & Zero Proxy:** O estado reside exclusivamente em `Z:\souls_engine\.souls_data\db\souls_anthropophagy.db` (separado de `souls_memory.db`).
 3. **Economia Estrita de Contexto (`Source-Side Dehydration`):** Nunca solicite `include_blobs: true` ou `compact: false` em consultas exploratórias; inspecione primeiro `blob_summaries` e `score_breakdown`.
 4. **Soberania HITL:** Apenas a operação humana no Dashboard (ou decisão explícita autorizada) aprova a transição dos portões HITL 1 (`triaged_awaiting_hitl`) e HITL 2 (`ready_for_hitl_decision`).

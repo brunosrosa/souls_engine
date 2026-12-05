@@ -20,7 +20,7 @@ Entretanto, uma análise mais profunda da simbiose com o **Hermes Agent** e dos 
    O desenvolvimento avançado exige mais do que apenas código e chamadas de ferramenta simples. São necessárias capacidades especializadas como:
    * **Research & Deep Synthesis:** Ingestão de repositórios gigantescos, bibliotecas externas e papers densos sem degradação de atenção em janelas de 128k a 1M tokens.
    * **Security & Code Audit:** Detecção de vulnerabilidades sutis, race conditions e memory leaks antes de commits.
-   * **Technical Writing & Obsidian Curator:** Síntese didática, redação de manuais técnicos bilingues e curadoria estruturada da base de conhecimento Obsidian DB (`C:\Users\rosas\OneDrive\Documentos\Obisidian DB`).
+   * **Technical Writing & Obsidian Curator:** Síntese didática, redação de manuais técnicos bilingues e curadoria estruturada da base de conhecimento Obsidian DB (`%USERPROFILE%\OneDrive\Documentos\Obisidian DB`).
 3. **Desalinhamento Semântico entre Cloud e Silício Local:**  
    Enquanto a `souls_llm_cloud_arena` avalia APIs de nuvem e a `souls_llm_local_arena` avalia pesos GGUF na RTX 2060m/Intel i9, o despachante de subagentes ([`souls_model_router`](file:///Z:/souls_engine/crates/souls_model_router)) necessita de uma **mesma taxonomia semântica de perfis** para saber se uma subtarefa delegada deve rodar no silício local ou na nuvem.
 

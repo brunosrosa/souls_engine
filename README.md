@@ -4,7 +4,7 @@
 > *Exoesqueleto Cognitivo Bare-Metal e Prótese de Função Executiva de Baixo Nível.*
 
 [![Rust](https://img.shields.io/badge/Rust-2021_Edition-orange?logo=rust)](https://www.rust-lang.org/)
-[![Version](https://img.shields.io/badge/Version-0.9.4+8--Canônica-blueviolet)](#-sumário-executivo)
+[![Version](https://img.shields.io/badge/Version-0.9.5--Canônica-blueviolet)](#-sumário-executivo)
 [![Platform](https://img.shields.io/badge/Platform-Windows_11_NT_Bare--Metal-blue?logo=windows)](https://microsoft.com)
 [![Storage](https://img.shields.io/badge/FS-Dev_Drive_ReFS_CoW-darkgreen)](https://learn.microsoft.com/windows/dev-drive/)
 [![Hardware](https://img.shields.io/badge/Hardware-Intel_i9_+_RTX_2060m-76b900?logo=nvidia)](https://nvidia.com)
@@ -21,11 +21,11 @@
 3. [Topologia Canônica das 11 Crates](#-topologia-canônica-das-11-crates)
 4. [Governança Físico-Computacional e Silício (RTX 2060m)](#-governança-físico-computacional-e-silício-rtx-2060m)
 5. [Matriz Simbiótica com o Hermes Agent](#-matriz-simbiótica-com-o-hermes-agent)
-6. [Catálogo MCP e Revelação Progressiva (99 Ferramentas)](#-catálogo-mcp-e-revelação-progressiva-99-ferramentas)
+6. [Catálogo MCP e Revelação Progressiva (104 Ferramentas)](#-catálogo-mcp-e-revelação-progressiva-104-ferramentas)
 7. [Dashboard Web Headless Modular (ADR-012)](#-dashboard-web-headless-modular-adr-012)
 8. [Como Ligar o Souls Engine Hoje](#-como-ligar-o-souls-engine-hoje)
 9. [Como Rodar as Tools via MCP Hoje (Hermes & IDEs)](#-como-rodar-as-tools-via-mcp-hoje-hermes--ides)
-10. [Status Forense da Migração e Esteira Antropofágica (`_donor/`)](#-status-forense-da-migração-e-esteira-antropofágica-_donor)
+10. [Status Final da Migração e Descomissionamento (`_donor/` Extinto)](#-status-final-da-migração-e-descomissionamento-_donor-extinto)
 11. [Comandos de Verificação e Higiene Bare-Metal](#-comandos-de-verificação-e-higiene-bare-metal)
 
 ---
@@ -67,7 +67,7 @@ Qualquer violação das cláusulas abaixo causa **rejeição sumária de código
 | **3** | **Zero Chaveamento Intradiálogo pelo ParetoBandit** | O ParetoBandit atua **exclusivamente** no despacho de subagentes (`delegate_task`) e tarefas auxiliares (`auxiliary.*`). O modelo do chat interativo é imutável durante o diálogo. |
 | **4** | **Zero Poluição fora do Dev Drive ReFS (`Z:\`)** | Proibido gravar dados em `%APPDATA%`, `%LOCALAPPDATA%` ou diretórios temporários arbitrários. Toda a persistência reside estritamente em `Z:\souls_engine\.souls_data\`. |
 | **5** | **Zero Regressão na Topologia de Crates** | O workspace é composto por **exatamente 11 crates canônicas** (formalizadas pelo ADR-010). É proibido criar crates adicionais fora da DAG ou colapsar as existentes. |
-| **6** | **Zero Uso Arbitrário de `unsafe`** | `#![forbid(unsafe_code)]` padrão em todo o workspace. Exceções únicas e estritamente delimitadas em `souls_inference_runtime` (`memmap2`, NVML FFI) e `souls_memory` (`mmap` do LanceDB), sempre com `// SAFETY: <racional>`. |
+| **6** | **Zero Uso Arbitrário de `unsafe`** | `#![forbid(unsafe_code)]` em 8 crates canônicas. Exceções auditadas (`ADR-037`) delimitadas exclusivamente a `souls_core` (`fs.rs` ReFS CoW e `subprocess_guard.rs`), `souls_inference_runtime` (`memmap2`, NVML/Win32 FFI) e `souls_memory` (`chyros.rs`, `mmap` LanceDB), sempre com `// SAFETY: <racional>`. |
 
 ---
 
@@ -149,14 +149,14 @@ graph TD
 | [`souls_protocol`](file:///Z:/souls_engine/crates/souls_protocol) | **0** | Contratos agnósticos, DTOs universais (incluindo `multimodal.rs`), envelopes JSON-RPC 2.0, erros de domínio MCP (`-32000..=-32099`) e métricas $E^3$. Zero I/O. | `serde`, `thiserror`, `arrow` |
 | [`souls_core`](file:///Z:/souls_engine/crates/souls_core) | **1** | Infraestrutura bare-metal, Block Cloning ReFS CoW Win32, leitura LEAN via `tiktoken`, percepção visual O(1) (`vision/`), áudio soberano PT-BR em CPU (`audio/`, `0 MB VRAM`) e logging estruturado. | `tokio`, `tracing`, `windows-sys`, `tiktoken` |
 | [`souls_ast`](file:///Z:/souls_engine/crates/souls_ast) | **2** | Análise sintática estática em memória, esqueleto desidratado (*outlines*), Myers Diff estrutural (`similar`), Frecency de commits (`gitoxide`) e parsers Tree-sitter em sandbox Wasmtime. | `tree-sitter`, `similar`, `gix`, `wasmtime` |
-| [`souls_memory`](file:///Z:/souls_engine/crates/souls_memory) | **2** | Hipocampo L3 soberano: FrankenSQLite STRICT WAL (`16` tabelas), LanceDB vetorial (0 MB VRAM), Grafo LadybugDB, RRF, Chyros Daemon e Rapport Polivagal EMA (`rapport.rs`). | `sqlx`, `lancedb`, `petgraph`, `arc-swap` |
+| [`souls_memory`](file:///Z:/souls_engine/crates/souls_memory) | **2** | Hipocampo L3 soberano: FrankenSQLite STRICT WAL (**20** tabelas: 19 `STRICT` + 1 virtual `FTS5`), LanceDB vetorial (0 MB VRAM), Grafo LadybugDB, RRF, Chyros Daemon, ponte `anthropophagy_bridge` (firewall SPDX fail-closed) e Rapport Polivagal EMA (`rapport.rs`). | `sqlx`, `lancedb`, `petgraph`, `arc-swap` |
 | [`souls_inference_runtime`](file:///Z:/souls_engine/crates/souls_inference_runtime) | **2** | Execução local em silício: ONNX CPU (Tier 0), llama.cpp CPU (Tier 0.5) e CUDA dGPU (Tier 1), parser GGUF $\mathcal{O}(1)$ via `memmap2`, NVML Watchdog, VLM efêmero (`vision_ephemeral.rs`) e JSON Healing. | `ort`, `nvml-wrapper`, `memmap2` |
 | [`souls_model_router`](file:///Z:/souls_engine/crates/souls_model_router) | **3** | Roteador FinOps ParetoBandit multiobjetivo com Thompson Sampling, barreira termodinâmica $\Phi$ e telemetria atômica $\mathcal{O}(1)$ para delegação de subagentes. | `rand`, `rand_distr`, `sqlx` |
 | [`souls_llm_local_arena`](file:///Z:/souls_engine/crates/souls_llm_local_arena) | **3** | Harness de benchmark empírico local, medição de tokens/s reais sob carga e testes de rigidez sintática contra gramáticas JSON com `llguidance`. | `llguidance`, `tokio`, `sqlx` |
 | [`souls_llm_cloud_arena`](file:///Z:/souls_engine/crates/souls_llm_cloud_arena) | **3** | Ingestão diária de tarifas de nuvem, cálculo de Fronteira de Pareto e leaderboard cognitivo de 9 perfis para subagentes. | `reqwest`, `chrono`, `sqlx`, `comfy-table` |
 | [`souls_llm_inventory`](file:///Z:/souls_engine/crates/souls_llm_inventory) | **3** | Catálogo curado de modelos físicos locais GGUF, download atômico HTTP Range, validação SHA-256 e profiling de viabilidade VRAM/RAM. | `reqwest`, `sha2`, `tokio` |
-| [`souls_anthropophagy`](file:///Z:/souls_engine/crates/souls_anthropophagy) | **3** | Esteira de engenharia reversa automatizada: dissecação estática de repositórios, firewall de licenças SPDX e catálogo "The Organ Vault". | `spdx-rs`, `petgraph`, `cargo_metadata` |
-| [`souls_server`](file:///Z:/souls_engine/crates/souls_server) | **4** | Daemon bare-metal headless em `127.0.0.1:9123`: catálogo MCP (**97** tools / **18** skills Switchboard), gateways OpenAI (`/v1/chat/*`, `/v1/audio/*`), Alfândega Hermes, Google Life Hub e Web Dashboard SPA modular. | `axum`, `tower-http`, `tokio` |
+| [`souls_anthropophagy`](file:///Z:/souls_engine/crates/souls_anthropophagy) | **3** | Esteira de engenharia reversa `v0.9.5` (`ADR-036`/`ADR-037`): Radar GitHub ETag, 11 recortes estáticos + 4 sidecars SAST (`opengrep`, `biome`, `ruff`, `oxlint`), parser recursivo SPDX Firewall fail-closed (`CopyleftViral`, `Restrictive`, `Unknown`), 3 Lentes, SGR 5 Blocos e banco isolado `souls_anthropophagy.db` (**10** tabelas `STRICT` + 1 virtual `FTS5` + **3** views). | `sqlx`, `reqwest`, `sha2`, `regex` |
+| [`souls_server`](file:///Z:/souls_engine/crates/souls_server) | **4** | Daemon bare-metal headless em `127.0.0.1:9123`: catálogo MCP (**104** tools / **19** skills Switchboard), gateways OpenAI (`/v1/chat/*`, `/v1/audio/*`), Alfândega Hermes, Google Life Hub, Motor de Antropofagia e Web Dashboard SPA modular (`7` pilares). | `axum`, `tower-http`, `tokio` |
 
 ---
 
@@ -207,7 +207,7 @@ O ecossistema opera através de uma parceria simbiótica estritamente delimitada
 
 ---
 
-## 🛠️ Catálogo MCP e Revelação Progressiva (99 Ferramentas)
+## 🛠️ Catálogo MCP e Revelação Progressiva (104 Ferramentas)
 
 Para anular o paradoxo do inchaço de contexto (*Context Bloat* — onde esquemas estáticos consomem mais de 15.000 tokens no prompt), o Souls Engine adota a **Revelação Progressiva de Ferramentas (Progressive Tool Disclosure)**:
 
@@ -219,21 +219,22 @@ Para anular o paradoxo do inchaço de contexto (*Context Bloat* — onde esquema
                                        │ Invoca 'tool_search(namespace)' + 'tool_dispatch'
                                        ▼
 ┌─────────────────────────────────────────────────────────────────────────────┐
-│            NÍVEL 1: CATÁLOGOS DINÂMICOS (91 Progressivas = 99 Total)        │
-│   code.*     ──► AST Tree-sitter, Callers/Callees, Myers Diff               │
-│   context.*  ──► Compressão LEAN, CCR De/Rehydration, Multi-Read            │
-│   memory.*   ──► Grafo LadybugDB, Observações, SQLite STRICT, LanceDB       │
-│   think.*    ──► Raciocínio Socrático DAG, Sessões, Intent Probing          │
-│   ops.*      ──► Heatmap gitoxide, Impact/Blast Radius, Hardware & FinOps   │
-│   sys.*      ──► Estrutura de Diretórios, Busca Textual, Scraper Web        │
-│   research.* ──► Missões STORM, Chunker BM25 & Extração Web                 │
-│   google.*   ──► Workspace, NotebookLM, Apps Script, Forms, MinionS         │
-│   inbox.*    ──► Governança BMAD & Aprovação Segura de Ações                │
-│   ui.*       ──► Visão AXTree LEAN, SoM Snapshot & Voz Soberana PT-BR       │
+│            NÍVEL 1: CATÁLOGOS DINÂMICOS (96 Progressivas = 104 Total)       │
+│   code.*         ──► AST Tree-sitter, Callers/Callees, Myers Diff           │
+│   context.*      ──► Compressão LEAN, CCR De/Rehydration, Multi-Read        │
+│   memory.*       ──► Grafo LadybugDB, Observações, SQLite STRICT, LanceDB   │
+│   think.*        ──► Raciocínio Socrático DAG, Sessões, Intent Probing      │
+│   ops.*          ──► Heatmap gitoxide, Impact/Blast Radius, FinOps, Harness │
+│   sys.*          ──► Estrutura de Diretórios, Busca Textual, Scraper Web    │
+│   research.*     ──► Missões STORM, Chunker BM25 & Extração Web             │
+│   google.*       ──► Workspace, NotebookLM, Apps Script, Forms, MinionS     │
+│   inbox.*        ──► Governança BMAD & Aprovação Segura de Ações            │
+│   ui.*           ──► Visão AXTree LEAN, SoM Snapshot & Voz Soberana PT-BR   │
+│   anthropophagy.*──► Ingestão GitHub, Dossiê 360°, Estágios & Hipocampo L2  │
 └─────────────────────────────────────────────────────────────────────────────┘
 ```
 
-### Relação Canônica das 99 Ferramentas por Namespace
+### Relação Canônica das 104 Ferramentas por Namespace
 
 - **Meta-Ferramentas (Boot Nível 0):** `tool_search` (busca semântica por namespace/keyword) e `tool_dispatch` (gateway universal para clientes MCP estritos como o Hermes Agent).
 - **`code.*` (Cirurgia de Código & AST):**
@@ -241,7 +242,7 @@ Para anular o paradoxo do inchaço de contexto (*Context Bloat* — onde esquema
   - `symbol`: Resolução de coordenadas exatas (`file:line:col`) e escopo via Tree-sitter.
   - `callers` / `callees`: Mapeamento de quem invoca e quem é consumido pelo símbolo.
   - `get_ast`: Extração de árvore sintática concreta em JSON estruturado.
-  - `edit` / `replace`: Edições Search/Replace cirúrgicas com validação sintática.
+  - `edit` / `replace`: Edições Search/Replace cirúrgicas com lock assíncrono, validação de delimitadores e escrita atômica.
   - `delta_diff`: Myers Diff estrutural de alta fidelidade via crate `similar`.
 - **`context.*` (Engenharia de Contexto LEAN):**
   - `read`: Leitura estruturada TOON com SymbolMap de alta densidade.
@@ -272,15 +273,16 @@ Para anular o paradoxo do inchaço de contexto (*Context Bloat* — onde esquema
   - `shell` / `execute`: Terminal isolado e execução em sandbox AppContainer/JobObject.
   - `fetch_web` / `web_search`: Scraper HTML limpo via `reqwest` e busca sem rastreamento.
   - `repo_meta` / `routes`: Metadados git via `gix` e inspeção de rotas ativas.
-
 - **`ui.*` (Percepção Multimodal Híbrida & Voz Soberana PT-BR — `0 MB VRAM`):**
   - `ui_inspect` / `ui_interact` / `ui_diff` / `ui_snapshot`: Captura AXTree LEAN, cálculo geométrico determinístico, diff estrutural e SoM on-demand.
   - `voice_transcribe` / `voice_synthesize` / `voice_rapport`: Pipeline PCOMP, cascata CPU PT-BR (`edge-tts` / `faster-whisper-base` / SAPI) e Rapport Polivagal EMA.
 - **`harness.*` (Evolutive Harness ADR-034 — `6` Tools):**
-  - `harness_status` / `harness_catnap_pulse` / `harness_cordis_create` / `harness_cordis_rollback` / `harness_tombstone_resolve` / `harness_ralph_crystallize`: Integridade SHA-256 `c1`, fibras táticas efêmeras/persistentes, consolidação ociosa auditada, tombstones lógicos e cristalização Ralph Loop.
+  - `harness_status` / `harness_catnap_pulse` / `harness_cordis_create` / `harness_cordis_rollback` / `harness_tombstone_resolve` / `harness_ralph_crystallize`: Integridade SHA-256 `c1`, fibras táticas efêmeras/persistentes, consolidação ociosa auditada (`obsidian_wiki_sync`, `anthropophagy_drift_check`), tombstones lógicos e cristalização Ralph Loop.
+- **`anthropophagy.*` (Souls Anthropophagy ADR-036 — `5` Tools):**
+  - `anthropophagy_enqueue` / `anthropophagy_query` / `anthropophagy_get_dossier` / `anthropophagy_run_stage` / `anthropophagy_promote_to_memory`: Curadoria de repositórios GitHub, consulta FTS5 econômica, dossiê 360°, pré-voo FinOps e promoção segura ao Hipocampo L2.
 
-### Skills Canônicas no Switchboard (`18` Skills) & Playbooks (`.agents/skills/`)
-As **Skills** ensinam a IA a encadear as ferramentas MCP sem desperdício de tokens (destaque para `souls-code-surgeon`, `souls-context-lean`, `souls-memory-triad`, `souls-socratic-thinking`, `google-life-hub` e `souls-multimodal-perception` para visão O(1) e voz PT-BR).
+### Skills Canônicas no Switchboard (`19` Skills) & Playbooks (`.agents/skills/`)
+As **Skills** ensinam a IA a encadear as ferramentas MCP sem desperdício de tokens (destaque para `souls-code-surgeon`, `souls-context-lean`, `souls-memory-triad`, `souls-socratic-thinking`, `google-life-hub`, `souls-multimodal-perception`, `souls-evolutive-harness` e `souls-anthropophagy`).
 
 ---
 
@@ -290,12 +292,12 @@ O Souls Engine oferece observabilidade visual e governança em tempo real atrav�
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────────┐
-│                   SOULS ENGINE DASHBOARD 0.9.4+8 (HEADLESS)                  │
+│                   SOULS ENGINE DASHBOARD v0.9.5 (HEADLESS)                  │
 ├───────────────┬─────────────────────────────────────────────────────────────┤
 │ 🎯 Cockpit    │ Overview, Voz & Visão Híbrida (1-clique), Agent Inbox, Pulse│
 │ 🌍 Life Hub   │ Google Personal Hub, Gemini Notebooks, Auto-Sync & Pulso    │
 │ 🧠 Modelos    │ Local Model Hub GGUF, Cloud Arena 2.0 & Ledger FinOps Real  │
-│ 🛠️ Operações  │ Skills & Personas, Deep Research STORM & Alfândega Hermes   │
+│ 🛠️ Operações  │ Skills, Personas, Pesquisa STORM & Antropofagia Digital     │
 │ ⚙️ Ajustes    │ Brain, Voz/Visão, Contas OAuth2, Chaves & Política BMAD     │
 └───────────────┴─────────────────────────────────────────────────────────────┘
 ```
@@ -427,7 +429,7 @@ Este é o transporte oficial padronizado pela **ADR-002**. Ele anula qualquer po
    ```powershell
    hermes chat
    ```
-   O Hermes Agent detectará o servidor `souls_mcp` instantaneamente, carregará a meta-ferramenta `tool_search` e as 6 garras base de boot do Nível 0.  
+   O Hermes Agent detectará o servidor `souls_mcp` instantaneamente e carregará as 8 ferramentas base de boot do Nível 0 (incluindo `tool_search` e `tool_dispatch`).  
    Você pode recarregar as ferramentas a quente em qualquer momento digitando no chat do Hermes:
    ```
    /reload-mcp
@@ -435,102 +437,37 @@ Este é o transporte oficial padronizado pela **ADR-002**. Ele anula qualquer po
 
 ---
 
-### Canal 2: Conexão Direta STDIO para IDEs (Cursor, Windsurf, Claude Code, Trae)
+### Canal 2: Conexão MCP HTTP para IDEs e Clientes Compatíveis (Cursor, Windsurf, Claude Code, Antigravity)
 
-Para IDEs locais que executam o servidor MCP diretamente como subprocesso via Standard I/O (`stdio`), utilizamos o executável despachante `souls_mcp_server`.
+Todas as ferramentas MCP do Souls Engine são servidas diretamente pelo daemon nativo **`souls_server.exe`** / **`souls_engine.exe`** em **Localhost TCP Loopback Streamable HTTP/SSE (`http://127.0.0.1:9123/mcp`)**, sem depender de wrappers externos ou código legado.
 
-#### Passo 2.1: Compilar o binário MCP
-Compile o executável otimizado a partir do código do motor:
+#### Passo 2.1: Compilar e instalar o binário nativo
+```powershell
+# Compilação release otimizada (souls_server + souls_arena + assets SAST)
+pwsh -NoProfile -ExecutionPolicy Bypass -File tools\build_souls_release.ps1
+```
+
+#### Passo 2.2: Configurar a IDE (`mcp_config.json`, `.cursor/mcp.json`, etc.)
+```json
+{
+  "mcpServers": {
+    "souls_engine": {
+      "url": "http://127.0.0.1:9123/mcp",
+      "transport": "http"
+    }
+  }
+}
+```
+
+#### Passo 2.3: Testar o endpoint MCP manualmente via PowerShell
+Você pode validar o handshake `initialize` e o catálogo compacto (8 ferramentas Boot Nível 0) via HTTP POST:
 
 ```powershell
-# Compilação release do despachante MCP
-cargo build --release --manifest-path Z:\souls_engine\_donor\souls_mc_core\Cargo.toml --bin souls_mcp_server
-```
-O executável de alta velocidade será gerado em:  
-`Z:\souls_engine\_donor\target\release\souls_mcp_server.exe`
+$initBody = '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"test-client","version":"1.0"}}}'
+Invoke-RestMethod -Uri http://127.0.0.1:9123/mcp -Method Post -ContentType 'application/json' -Body $initBody
 
-#### Passo 2.2: Configurar a IDE (JSON-RPC 2.0 stdio)
-
-Adicione a configuração no arquivo de MCP da sua IDE (ex: `mcp_config.json`, `.cursor/mcp.json` ou Claude Desktop App `claude_desktop_config.json`):
-
-##### Configuração Direta (Executável Compilado — Recomendada):
-```json
-{
-  "mcpServers": {
-    "souls_mcp": {
-      "command": "Z:/souls_engine/_donor/target/release/souls_mcp_server.exe",
-      "env": {
-        "SOULS_DATA_DIR": "Z:/souls_engine/.souls_data",
-        "RUST_LOG": "warn"
-      }
-    }
-  }
-}
-```
-
-##### Configuração via Cargo (Hot-Reload em Desenvolvimento):
-```json
-{
-  "mcpServers": {
-    "souls_mcp": {
-      "command": "cargo",
-      "args": [
-        "run",
-        "--manifest-path",
-        "Z:/souls_engine/_donor/souls_mc_core/Cargo.toml",
-        "--bin",
-        "souls_mcp_server"
-      ],
-      "env": {
-        "SOULS_DATA_DIR": "Z:/souls_engine/.souls_data",
-        "RUST_LOG": "info"
-      }
-    }
-  }
-}
-```
-
-##### Configuração Blindada com `mcp_stdio_guard` (Anti-Deadlock Win32):
-Se o cliente sofrer com travamentos de descritores no Windows NT, utilize o guardião nativo com timeout automático:
-```json
-{
-  "mcpServers": {
-    "souls_mcp": {
-      "command": "cargo",
-      "args": [
-        "run",
-        "--manifest-path",
-        "Z:/souls_engine/_donor/souls_mc_core/Cargo.toml",
-        "--bin",
-        "mcp_stdio_guard",
-        "--",
-        "--timeout-ms",
-        "600000",
-        "--",
-        "Z:/souls_engine/_donor/target/release/souls_mcp_server.exe"
-      ],
-      "env": {
-        "SOULS_DATA_DIR": "Z:/souls_engine/.souls_data"
-      }
-    }
-  }
-}
-```
-
----
-
-### Exemplo Prático de Teste Manual de Chamada MCP (via terminal)
-
-Você pode simular chamadas MCP puras enviando envelopes JSON-RPC 2.0 diretamente pelo pipe stdin do `souls_mcp_server`:
-
-#### 1. Handshake `initialize`
-```json
-{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"test-client","version":"1.0"}}}
-```
-
-#### 2. Listagem de Ferramentas `tools/list`
-```json
-{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}
+$listBody = '{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}'
+Invoke-RestMethod -Uri http://127.0.0.1:9123/mcp -Method Post -ContentType 'application/json' -Body $listBody
 ```
 
 #### 3. Invocação de Ferramenta `tools/call` (Exemplo: `outline` sintático)
@@ -584,44 +521,28 @@ Você pode simular chamadas MCP puras enviando envelopes JSON-RPC 2.0 diretament
 
 ---
 
-## 🔬 Status Forense da Migração e Esteira Antropofágica (`_donor/`)
+## 🔬 Status Final da Migração e Descomissionamento (`_donor/` Extinto)
 
-O código em `_donor/` representa o acervo legado das eras experimentais (v5/v6). Ele passa por um rigoroso processo de **autópsia forense e transplante cirúrgico** regido pelos documentos canônicos em [`docs/migration/autopsy/`](file:///Z:/souls_engine/docs/migration/autopsy):
+Todas as ondas de extração e reescrita nativa da era experimental (`v5`/`v6`) foram encerradas na **`v0.9.5`** (`ADR-036`) após a auditoria **Alfândega Geral**, culminando na remoção definitiva da pasta legada `_donor/`:
 
-```
-┌─────────────────────────────────────────────────────────────────────────────┐
-│                    MATRIZ DE TRIAGEM FORENSE DE ÓRGÃOS                      │
-├──────────────────────┬──────────────────────────────────────────────────────┤
-│ HEALTHY_ORGAN        │ Algoritmo puro, livre de acoplamentos, transplantado │
-│                      │ diretamente com mera higienização CRLF->LF.          │
-├──────────────────────┼──────────────────────────────────────────────────────┤
-│ ORGAN_REPAIR         │ Algoritmo valioso, mas acoplado a I/O síncrono ou    │
-│                      │ structs antigas. Refatorado para Tokio assíncrono.   │
-├──────────────────────┼──────────────────────────────────────────────────────┤
-│ UPGRADE_CANDIDATE    │ Stubs ou mocks que ganham motores bare-metal         │
-│                      │ definitivos no motor (ex: LanceDB, Wasmtime, NVML).     │
-├──────────────────────┼──────────────────────────────────────────────────────┤
-│ NECROSIS_INCINERATE  │ Código tóxico que viola as Linhas Vermelhas (Tauri,  │
-│                      │ Wry/Winit, :3001). INCINERAÇÃO ABSOLUTA E EXPURGO.   │
-└──────────────────────┴──────────────────────────────────────────────────────┘
-```
-
-### O Plano de Ondas de Transplante (Status)
+### O Plano de Ondas de Transplante (Concluído)
 
 - [x] **Onda 1: Estruturas Universais (`souls_protocol`)**  
-  DTOs de telemetria, finops $E^3$, erros de domínio MCP `-32000..=-32099`.
+  DTOs de telemetria, finops $E^3$, erros de domínio MCP `-32000..=-32013`.
 - [x] **Onda 2: Infraestrutura Base (`souls_core`)**  
-  Filtros anti-ANSI, medição de tokens com auto-shrink LEAN, Block Cloning ReFS via NT IOCTL.
+  Filtros anti-ANSI, medição de tokens com auto-shrink LEAN, Block Cloning ReFS via NT IOCTL, percepção visual O(1) e pipeline vocal CPU PT-BR.
 - [x] **Onda 3: Análise Sintática & AST (`souls_ast`)**  
-  Myers Diff estrutural (`similar`), Heatmap Frecency (`gitoxide`/`gix`), parsers Tree-sitter em sandbox Wasmtime.
+  Myers Diff estrutural (`similar`), Heatmap Frecency (`gitoxide`/`gix`), parsers Tree-sitter em RAM sob `#![forbid(unsafe_code)]`.
 - [x] **Onda 4: Memória Triad L3 (`souls_memory`)**  
-  FrankenSQLite STRICT WAL, fusão RRF (BM25 + vetorial), Grafo LadybugDB, Chyros Daemon com Langevin Decay.
+  FrankenSQLite STRICT WAL (`20` tabelas), fusão RRF (BM25 + vetorial), Grafo LadybugDB, Chyros Daemon, Tombstones JIT e ponte `anthropophagy_bridge`.
 - [x] **Onda 5: Inferência & Termodinâmica (`souls_inference_runtime`)**  
   Watchdog NVML da RTX 2060m (500ms EWMA), Tier 0 ONNX, Tier 0.5 CPU llama.cpp, parser GGUF $\mathcal{O}(1)$, JSON Response Healing.
 - [x] **Onda 6: Roteamento FinOps (`souls_model_router`)**  
-  ParetoBandit multiobjetivo (Thompson Sampling), priors bayesianos no SQLite, barreira termodinâmica $\Phi$.
-- [ ] **Onda 7: Transplante Final do Catálogo MCP & SAST (`souls_server` & `souls_anthropophagy`)**  
-  Unificação das rotas MCP `/mcp` e dispatchers no `souls_server.exe` nativo e migração do Harvester SAST poliglota.
+  ParetoBandit multiobjetivo (Thompson Sampling), priors bayesianos no SQLite, escada de custo de 5 degraus.
+- [x] **Onda 7: Unificação do Catálogo MCP (`souls_server`)**  
+  Rotas MCP `/mcp` Streamable HTTP/SSE (`104` ferramentas), `tool_dispatch`, Switchboard (**19** skills) e Web Dashboard SPA modular (`7` pilares).
+- [x] **Onda 8: Motor de Antropofagia Digital & Extinção do `_donor/` (`souls_anthropophagy` & `ADR-036`)**  
+  Pipeline completo de 5 estágios + 2 portões HITL, 11 recortes estáticos, 4 analisadores SAST (`opengrep`, `biome`, `ruff`, `oxlint`), parser recursivo SPDX, banco isolado `souls_anthropophagy.db` (`10` tabelas `STRICT`) e remoção definitiva de `_donor/`.
 
 ---
 
@@ -635,7 +556,7 @@ Em conformidade com a **Single Crate Rule** estipulada em [`AGENTS.md`](file:///
 cargo check
 
 # Bateria de testes unitários e de integração de todas as 11 crates
-cargo test
+cargo test --workspace -- --test-threads=1
 ```
 
 ### Verificação Atômica por Crate Específica
@@ -656,6 +577,10 @@ cargo test -p souls_ast
 cargo check -p souls_memory
 cargo test -p souls_memory
 
+# Engenharia Reversa e SAST
+cargo check -p souls_anthropophagy
+cargo test -p souls_anthropophagy
+
 # Silício, NVML e Inferência
 cargo check -p souls_inference_runtime
 cargo test -p souls_inference_runtime
@@ -666,7 +591,7 @@ cargo test -p souls_model_router
 
 # Daemon Headless Raiz
 cargo check -p souls_server
-cargo test -p souls_server
+cargo test -p souls_server -- --test-threads=1
 ```
 
 ---
@@ -675,12 +600,12 @@ cargo test -p souls_server
 
 Antes de propor novas implementações ou alterar contratos existentes, consulte a documentação canônica:
 
-- **Manifesto Canônico:** [`docs/SOULS_CANON_MANIFEST.md`](file:///Z:/souls_engine/docs/SOULS_CANON_MANIFEST.md)
+- **Manifesto Canônico:** [`docs/planning/SOULS_CANON_MANIFEST.md`](file:///Z:/souls_engine/docs/planning/SOULS_CANON_MANIFEST.md)
 - **Especificação das 11 Crates:** [`docs/architecture/CRATES_SPECIFICATION.md`](file:///Z:/souls_engine/docs/architecture/CRATES_SPECIFICATION.md)
-- **Contratos das Ferramentas MCP (99 atuais):** [`docs/contracts/MCP_TOOL_CONTRACTS.md`](file:///Z:/souls_engine/docs/contracts/MCP_TOOL_CONTRACTS.md)
-- **Esquemas DDL FrankenSQLite & Arrow (`16` Tabelas `STRICT`):** [`docs/storage/SCHEMAS_DDL_MANIFEST.md`](file:///Z:/souls_engine/docs/storage/SCHEMAS_DDL_MANIFEST.md)
-- **Mapa Forense do Código Legado:** [`docs/migration/DONOR_EXTRACTION_MAP.md`](file:///Z:/souls_engine/docs/migration/DONOR_EXTRACTION_MAP.md)
-- **Registros de Decisões Arquiteturais (ADRs):** [`docs/decisions/adrs/`](file:///Z:/souls_engine/docs/decisions/adrs/) (ADR-001 a ADR-034)
+- **Contratos das Ferramentas MCP (`104` atuais):** [`docs/contracts/MCP_TOOL_CONTRACTS.md`](file:///Z:/souls_engine/docs/contracts/MCP_TOOL_CONTRACTS.md)
+- **Esquemas DDL FrankenSQLite & Arrow (`20` tabelas `souls_memory.db` + `10` tabelas `souls_anthropophagy.db`):** [`docs/storage/SCHEMAS_DDL_MANIFEST.md`](file:///Z:/souls_engine/docs/storage/SCHEMAS_DDL_MANIFEST.md)
+- **Histórico Forense da Migração:** [`docs/migration/DONOR_EXTRACTION_MAP.md`](file:///Z:/souls_engine/docs/migration/DONOR_EXTRACTION_MAP.md)
+- **Registros de Decisões Arquiteturais (ADRs):** [`docs/decisions/adrs/`](file:///Z:/souls_engine/docs/decisions/adrs/) (ADR-001 a ADR-037)
 
 ---
 

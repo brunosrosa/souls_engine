@@ -1,10 +1,10 @@
 # SOULS_ENGINE_ROADMAP_NEXT_DELIVERIES.md — Roadmap Canônico de Entregas & Evolução Rumo à v1.0
 
 > **STATUS DO DOCUMENTO:** CANÔNICO & VINCULANTE (DOCS-AS-GUARDRAILS)
-> **VERSÃO CONSOLIDADA:** v0.9.4+8 (Novembro/2026) ➔ Meta Final: v1.0.0 Real
+> **VERSÃO CONSOLIDADA:** v0.9.5 (Dezembro/2026) ➔ Meta Final: v1.0.0 Real
 > **ARQUITETURA:** 11 Crates Canônicas Bare-Metal (Rust/Tokio) • Loopback HTTP/SSE `127.0.0.1:9123`  
 > **SIMBIOSE:** Hermes Agent Desktop (Python 3.11) + Antigravity CLI + Web Dashboard SPA  
-> **SSOT DE DADOS:** `Z:\souls_engine\.souls_data\db\souls_heuristic_vault.db` (FrankenSQLite STRICT WAL)
+> **SSOT DE DADOS:** `Z:\souls_engine\.souls_data\db\souls_memory.db` + `souls_anthropophagy.db` (FrankenSQLite STRICT WAL)
 
 ---
 
@@ -97,12 +97,13 @@ Até a consolidação da **Milestone v0.6.0**, todo o ciclo fundacional de infra
 | **Milestone v0.9.2+3** | **Despacho Universal `tool_dispatch`, Inferência Física & Scanner `llama.cpp`** | **100% CONCLUÍDO** | **v0.9.2+3 (`version = "0.9.2+3"`):** Meta-ferramenta `tool_dispatch`/`dispatch` promovida ao Boot Level 0 (**8** tools visíveis no handshake estático de clientes como Hermes + trava `-32602` de recursão, elevando o catálogo para **86** ferramentas canônicas); extirpação total de mocks em `/v1/chat/completions`; scanner numérico dinâmico de builds CUDA `llama.cpp` (`resolve_latest_llamacpp_binary`). |
 | **Milestone v0.9.3** | **Percepção Multimodal Híbrida, Áudio Soberano PT-BR & Rapport Polivagal** | **100% CONCLUÍDO** | **v0.9.3 Oficial (ADR-033 / `version = "0.9.3"` — Alfândega Grau S+):** Visão AXTree LEAN Windows UIA (`-STA`) + Diff estrutural + Snapshot On-Demand Set-of-Mark (`vision_snapshot_ledger` SHA-256) + `EphemeralVisionRunner` (`Qwen2.5-VL-3B` priorizando `mmproj` irmão e `Auto` sem prompt a `0 MB VRAM`); Áudio Soberano PT-BR em CPU (`ZERO_AUDIO_VRAM_CONSUMPTION_MB = 0`, Silero VAD + PCOMP, SenseVoice + filtro de alucinação, Camada 3 prosódia), cascatas reais TTS (`Kokoro -> Piper -> Edge Neural PT-BR -> Windows SAPI Maria`) e STT (`SenseVoice -> whisper.cpp -> faster-whisper CPU int8 Systran/faster-whisper-base 1-clique -> Windows Speech estrito sem fallback cross-language`), gateway OpenAI (`/v1/audio/speech`, `/v1/audio/transcriptions` c/ `response_format="text"`), Rapport Polivagal EMA (`user_rapport_profile` + `_fetch_voice_rapport_block` `prefix-cache-safe`), Alfândega de Voz multi-perfil (`config.yaml` + `profiles/*` + `.yaml.bak`), **91** ferramentas MCP / **17** skills Switchboard (`souls-multimodal-perception`), sub-aba **Voz & Visão Híbrida** no Cockpit e homologação E2E ao vivo em PT-BR (`88` core / `61` inference / `92` server PASS). |
 | **Milestone v0.9.4** | **Souls Evolutive Harness (Cordis, Catnap, Tombstones & The Ralph Loop)** | **100% CONCLUÍDO** | **v0.9.4+2 Oficial (ADR-034 / `version = "0.9.4+2"` — Auditoria & Hardening Final):** Pinagem SHA-256 LF sobre os 4 arquivos `c1` sob `%LOCALAPPDATA%\hermes` (`AGENTS.md` + `SOUL.md` em `fail_closed`, `MEMORY.md` + `USER.md` em `watch` + botão `POST /api/v1/harness/pins/resign`), normalização estrita POSIX `/` e `SCRUB_ENV`; **Microkernel Reversível DeepSeek Cordis** (`c2`/`c5`/`c7`/`c8` em pilha LIFO `< 1 ms`, reativação 1-clique, `cordis_fibers.json`, coefeitos reativos e guarda Split-Brain em `drift_streak >= 3 || ema < 0.40`) com injeção *prefix-cache-safe* **contextual à intenção** via `/api/v1/harness/cues` em `prefetch()` e `route_subtask`; **Cognitive Catnap Protocol** (loop `45s` round-robin, idle `>= 180s` com `PassiveConnectionGuard` sem auto-contagem, GPU `<= 62.0°C` + histerese `+5.0°C` e `<= 68.0°C` CPU-light, preempção `< 1 ms`, `$0.00` padrão, *Quiet Hours* configurável, backoff isolado e `runmark.fingerprint`); **Tombstones Lógicos JIT** (`action="preview"` somente leitura por padrão, blindagem total de `STABLE` em varreduras automáticas, causalidade temporal anti-ciclo, parser `k: v` sem falsos positivos em `http://`/`2e:`, `LadybugDB` limpo ao restaurar); **Fecho de Loop & DX (`v0.9.4+2`)**: `telemetry_events` no DDL `STRICT`, `sub_agent(complete)` integrando `weevolve_ratings` + `telemetry_events` + `pareto_bandit_priors` (`-32013 ResourceNotFound` sem panic), `route_subtask` diferenciando `-32012 TokenBudgetExceeded` de `-32002 VramThermalThrottled`, **The Ralph Loop -> Quarentena & Chave Top-Level `"quarantine"`**, **96** ferramentas MCP (5 `harness_*` unificadas em `ops`) / **18** skills Switchboard, **19** tabelas `STRICT`, **13** rotas `/api/v1/harness/*`, UI zero-jargão e **Companion Systray Desacoplado** não-bloqueante (`souls_icon_gray.ico` quando parado + *takeover* limpo no atalho). |
+| **Milestone v0.9.5** | **Souls Anthropophagy, SAST Estático, Dossiê 360° & Alfândega Geral** | **100% CONCLUÍDO** | **v0.9.5 Oficial ([ADR-036](file:///Z:/souls_engine/docs/decisions/adrs/ADR-036-Souls-Anthropophagy-Motor-Engenharia-Reversa-e-Dossie-360.md)):** Motor nativo `souls_anthropophagy` com banco isolado `souls_anthropophagy.db` (**10** tabelas `STRICT` + FTS5 + **3** views), Radar GitHub ETag (`$0.00`), parser recursivo descendente SPDX bloqueando extração de código para `CopyleftViral` e `Restrictive`, **11** recortes canônicos (`CANONICAL_BLOB_TYPES`) + **4** sidecars SAST (`opengrep`, `biome`, `ruff`, `oxlint` sob `WindowsJobGuard`), Debate 3 Lentes + SGR 5 Blocos + Anti-Homogenização + Embargo, Matriz 7 slots + FinOps pré-voo, Catnap `anthropophagy_drift_check` (`$0.00`), **5** tools MCP (**104** canônicas = **8** Boot Nível 0 + **96** progressivas) / **19** skills Switchboard (`souls-anthropophagy`), **7º Pilar SPA (`Antropofagia Digital`)** com Super-Tabela, Triagem Relâmpago, Comparador e Dossiê 360° (8 abas) e **descomissionamento definitivo do `_donor/`**. |
 
-### 2.2 Inventário de Ativos Consolidados na v0.9.4+2
-* **Topologia de Crates:** 11 Crates canônicas estritamente sincronizadas via `[workspace.dependencies]`.
-* **Catálogo MCP:** **96** Ferramentas canônicas (**8** Boot Nível 0 com `tool_dispatch` + **88** sob revelação progressiva) divididas nos namespaces (`code.*`, `context.*`, `memory.*`, `think.*`, `ops.*`, `sys.*`, `research.*`, `google.*`, `inbox.*`, `ui.*`, `harness_*`).
-* **Persistência & Skills:** **19** tabelas SQLite `STRICT` (WAL), **18** skills canônicas no Switchboard (`19` playbooks operacionais em `.agents/skills/` espelhados para o Hermes) e sub-perfis Hermes sincronizados em PT-BR (`default`, `financas`, `hiperfocos`, `saude`).
-* **Binários de Produção:** `souls_server.exe` / `souls_engine.exe` compilados em release MSVC, com gateway OpenAI `/v1/*` + `/mcp` + `/api/v1/harness/*` operando em `127.0.0.1:9123` (`Nominal`).
+### 2.2 Inventário de Ativos Consolidados na `v0.9.5`
+* **Topologia de Crates:** 11 Crates canônicas estritamente sincronizadas via `[workspace.dependencies]` (`_donor/` removido permanentemente).
+* **Catálogo MCP:** **104** Ferramentas canônicas (**8** Boot Nível 0 com `tool_dispatch` + **96** sob revelação progressiva) divididas nos namespaces (`code.*`, `context.*`, `memory.*`, `think.*`, `ops.*`, `sys.*`, `research.*`, `google.*`, `inbox.*`, `ui.*`, `harness_*`, `anthropophagy.*`).
+* **Persistência & Skills:** **20** tabelas `STRICT` em `souls_memory.db` + **10** tabelas `STRICT` em `souls_anthropophagy.db`, **19** skills canônicas no Switchboard (`23` diretórios de skills em `.agents/skills/` sincronizáveis via `tools/sync_skills.ps1`) e sub-perfis Hermes sincronizados em PT-BR (`default`, `financas`, `hiperfocos`, `saude`).
+* **Binários de Produção:** `souls_server.exe` / `souls_engine.exe` / `souls_arena.exe` compilados em release MSVC, com gateway OpenAI `/v1/*` + `/mcp` + `/api/v1/harness/*` + `/api/v1/anthropophagy/*` operando em `127.0.0.1:9123` (`Nominal`).
 
 ---
 
@@ -122,7 +123,7 @@ Cruzamento do draft [`docs/reference/lembretes.txt`](file:///Z:/souls_engine/doc
 | **#12 Google Personal & Life Hub** | Workspace (Gmail/Agenda/Docs/Sheets), Gemini Notebooks UI no Dashboard, Tasks/Quick Capture, Contacts, Routes v2 e Gems | **CONCLUÍDO (v0.9.2)** | **Milestone v0.9.2** ➔ Concluído (ADR-030, 80 MCP tools, BMAD Agent Inbox com Myers Diff & Gravity Lock, Google Life Hub & Gemini Notebooks UI). |
 | **#11 Percepção Multimodal Híbrida** | AXTree O(1) + On-Demand Snapshots (Canvas/Figma) + Áudio Soberano Local na CPU i9 (0 MB VRAM) | **CONCLUÍDO (v0.9.3)** | **Milestone v0.9.3** ➔ Concluído (ADR-033, 91 MCP tools, 17ª skill `souls-multimodal-perception`, `ui_inspect`/`ui_interact`/`ui_diff`/`ui_snapshot` com SoM + SHA-256 + `EphemeralVisionRunner` sob Watchdog NVML, Áudio CPU `0 MB VRAM` PCOMP/SenseVoice/Prosódia/Kokoro->Piper->SAPI, Gateway OpenAI `/v1/audio/*`, Rapport Polivagal EMA $\alpha=0.15$ em `prefetch()`, Hermes Voice Customs e sub-aba Cockpit **Voz & Visão Híbrida**). |
 | **#10 Souls Evolutive Harness** | Auto-evolução contínua, Cordis Microkernel, 8 componentes (`c1`–`c8`) e Catnap Protocol | **CONCLUÍDO (v0.9.4)** | **Milestone v0.9.4** ➔ Concluído ([ADR-034](file:///Z:/souls_engine/docs/decisions/adrs/ADR-034-Souls-Evolutive-Harness-Cordis-Catnap-Tombstone-e-Ralph-Loop.md), **96** MCP tools, **18** Switchboard skills, **19** tabelas STRICT, sub-aba **Auto-Evolução & Aprendizado**). |
-| **#8 Souls Anthropophagy** | Ingestão mecânica de repositórios ➔ Essências ➔ Janela de Vidro (85+ colunas Google Sheets) ➔ Deep Analysis & Backlog de Implementação | **GAP IDENTIFICADO** | **Milestone v0.9.5** ➔ Ref.: `_donor/souls_mc_anthropophagy` e `Ideação Curadoria de Contexto Souls MC.md`. |
+| **#8 Souls Anthropophagy** | Radar GitHub, 11 recortes + SAST estático, Dossiê 360°, 80+ colunas na Super-Tabela SPA & Firewall SPDX | **CONCLUÍDO (v0.9.5)** | **Milestone v0.9.5** ➔ Concluído ([ADR-036](file:///Z:/souls_engine/docs/decisions/adrs/ADR-036-Souls-Anthropophagy-Motor-Engenharia-Reversa-e-Dossie-360.md), **104** MCP tools, **19** Switchboard skills, **10** tabelas `STRICT` em `souls_anthropophagy.db` e **7º Pilar SPA `Antropofagia Digital`**). |
 | **#14 Revisões & Refinamentos** | Baterias de testes integrados, correções de feedback real, refinamentos de UX e novas funcionalidades pré-v1 | **BACKLOG ATIVO** | **Milestones v0.9.6 a v0.9.9** (Ciclo de Estabilização & Hardening Contínuo). |
 | **#9 Universal Installer & Hardware Adaptability** | Instalador zero-atrito, piso mínimo na 2060m adaptável a qualquer hardware | **GAP IDENTIFICADO** | **Milestone v1.0.0** (Universal Installer & Release Oficial). |
 
@@ -130,7 +131,7 @@ Cruzamento do draft [`docs/reference/lembretes.txt`](file:///Z:/souls_engine/doc
 
 ## 4. A TRILHA CANÔNICA RUMO À VERSÃO 1.0 REAL
 
-A jornada da versão 0.5.0 até a 1.0.0 é dividida em **5 Milestones Sequenciais**, integrando os estudos de pesquisa aprofundada:
+A jornada da versão 0.5.0 até a 1.0.0 é dividida em **Milestones Sequenciais**, integrando os estudos de pesquisa aprofundada:
 
 ```
 ┌──────────────────────────────────────────────────────────────────────────────────┐
@@ -170,11 +171,9 @@ A jornada da versão 0.5.0 até a 1.0.0 é dividida em **5 Milestones Sequenciai
 ├───────────────┼──────────────────────────────────┼───────────────────────────────┤
 │ v0.9.4        │ Souls Evolutive Harness (Harness)│ [CONCLUÍDO] ADR-034 + 96Tools │
 ├───────────────┼──────────────────────────────────┼───────────────────────────────┤
-│ v0.9.4+3      │ Hardening, Governança & Systray  │ [CONCLUÍDO] P0/P1 + 97 Tools  │
+│ v0.9.4+3..+8  │ Hardening, Wiki L3 & Alfândega   │ [CONCLUÍDO] P0/P1 + 99 Tools  │
 ├───────────────┼──────────────────────────────────┼───────────────────────────────┤
-│ v0.9.4+4..+6  │ Hermes Unblock, Wiki L3 & Alfând.│ [CONCLUÍDO] 99 Tools + Arena  │
-├───────────────┼──────────────────────────────────┼───────────────────────────────┤
-│ v0.9.5 (PRÓX) │ Souls Anthropophagy (Repo Miner) │ 85+ Colunas Google Sheets SSOT│
+│ v0.9.5        │ Souls Anthropophagy & Dossiê 360°│ [CONCLUÍDO] ADR-036 + 104Tools│
 ├───────────────┼──────────────────────────────────┼───────────────────────────────┤
 │ v0.9.6–v0.9.9 │ Revisões, Refinos & Game-Mode    │ Whisper-Quiet SSE/EcoQoS + Fix│
 ├───────────────┼──────────────────────────────────┼───────────────────────────────┤
@@ -382,7 +381,7 @@ A consolidação estética e ergonômica definitiva da interface do usuário (Si
 * **Agnosticismo Total na Apresentação Visual:**
   - Varredura e erradicação de todas as menções estáticas a `"RTX 2060m"`, `"Intel Core i9-9980HK"`, `"5.294 MB"` e `"Dev Drive Z:\"` nos textos descritivos de `local_models.html`, `overview.html`, `subtab_finops.html`, `subtab_router.html` e `dashboard.js`.
   - Toda menção a hardware deve ser vinculada reativamente aos dados reais retornados por `/api/v1/telemetry` e `/api/v1/system/pulse` (exibindo dinamicamente o modelo exato da GPU ou CPU instalada na máquina do usuário, seja uma RTX 4070, Apple Silicon ou CPU host sem dGPU).
-  - Remoção de caminhos absolutos pessoais de teste (`C:\Users\rosas\...`), substituídos pela interpolação de diretórios providos dinamicamente pela API de telemetria.
+  - Remoção de caminhos absolutos pessoais de teste (`%USERPROFILE%\...`), substituídos pela interpolação de diretórios providos dinamicamente pela API de telemetria.
 
 #### 4. Gavetas de Laboratório para os 6 Simuladores Técnicos (`<details class="lab-drawer">`)
 * **Isolamento de Jargão Técnico:**
@@ -626,10 +625,12 @@ Em vez de reescrever ingenuamente o system prompt a cada falha, o sistema partic
 
 ---
 
-### MILESTONE v0.9.5: SOULS ANTHROPOPHAGY (PIPELINE DE CANIBALIZAÇÃO, JANELA DE VIDRO GOOGLE SHEETS & PRIORIZAÇÃO DE FEATURES)
+### MILESTONE v0.9.5: SOULS ANTHROPOPHAGY (SAST ESTÁTICO, 3 LENTES & DOSSIÊ 360°) — **[100% CONCLUÍDO (`ADR-036`)]**
+
+> **Nota de Evolução Arquitetural (`v0.9.5` Realizada):** O esboço inicial de "Janela de Vidro no Google Sheets" evoluiu para uma implementação nativa muito superior, soberana e auditável: banco isolado `souls_anthropophagy.db` (**10** tabelas `STRICT` + FTS5 + **3** views), **7º Pilar SPA (`Antropofagia Digital`)** com Super-Tabela (80+ colunas), Triagem Relâmpago, Comparador e Dossiê 360° em 8 abas, parser recursivo SPDX + Firewall em `souls_memory::anthropophagy_bridge`, **4** sidecars SAST sob `WindowsJobGuard` e descomissionamento integral de `_donor/`.
 
 > **Documentos de Referência Arquiteturais SSOT:**  
-> 📄 `_donor/souls_mc_anthropophagy` (Código Doador Canônico: `ssot_injector.rs`, `repo_heuristics`, 82/84 colunas)  
+> 📄 [ADR-036 — Souls Anthropophagy](file:///Z:/souls_engine/docs/decisions/adrs/ADR-036-Souls-Anthropophagy-Motor-Engenharia-Reversa-e-Dossie-360.md)  
 > 📄 [Ideação Curadoria de Contexto Souls MC.md](file:///Z:/souls_engine/docs/reference/%5BRefinamento%5D%20Ideação%20Curadoria%20de%20Contexto%20Souls%20MC.md)
 
 O **Souls Anthropophagy** é o radar ativo e esteira industrial de **canibalização inteligente** de código e conceitos de repositórios open-source externos catalogados pelo operador. O objetivo é absorver o estado da arte de projetos externos sem duplicar slop nem reinventar a roda.
@@ -981,16 +982,16 @@ flowchart TD
         ShadowProbing["Tombstones JIT + WeEvolve ELO + Ralph Loop"]
     end
 
-    subgraph M095 ["Milestone v0.9.5 — PRÓXIMA (Souls Anthropophagy)"]
-        Anthropophagy["Souls Anthropophagy (Ingestão de Repos & AST)"]
-        GlassWindow["Janela de Vidro (Google Sheets 85+ Colunas SSOT)"]
-        DeepAnalysis["Fila de Deep Analysis & Backlog de PRs"]
+    subgraph M095 ["Milestone v0.9.5 — CONCLUÍDO (Souls Anthropophagy)"]
+        Anthropophagy["Souls Anthropophagy (11 Blobs + 4 SAST + SPDX)"]
+        GlassWindow["Super-Tabela SPA (80+ Colunas + Dossiê 360°)"]
+        DeepAnalysis["Switchboard 19ª Skill + Ponte L2 + _donor/ Extinto"]
     end
 
     subgraph M100 ["Milestone v1.0.0 (Universalização & Distribuição Pública)"]
         AutoTuning["Universal Hardware Profiler (NTFS / ReFS / AVX2)"]
-        Installer["One-Click Installer (setup.ps1 + Defender Exclusions)"]
-        DecomDonor["Descomissionamento Definitivo do _donor/"]
+        Installer["One-Click Installer (setup.ps1 + Inno Setup 0.9.5+)"]
+        PublicDist["Pacote Universal Plug-and-Play v1.0.0"]
     end
 
     v050 --> SkillsHub

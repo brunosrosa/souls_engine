@@ -207,7 +207,7 @@ $$S_{\text{research}} = 0.40 \cdot S(\text{NIAH Context}) + 0.30 \cdot S_{\text{
 $$S_{\text{security}} = 0.45 \cdot S(\text{SecEval / CyberMetric}) + 0.30 \cdot S(\text{Diff Reasoning}) + 0.15 \cdot S_{\text{norm}}(\text{Hard Elo}) + 0.10 \cdot S(\text{IFEval})$$
 
 #### 9. Perfil: Technical Writing & Obsidian Curator ($S_{\text{curation}}$)
-> **Alvo:** Curadoria do Obsidian DB (`C:\Users\rosas\OneDrive\Documentos\Obisidian DB`), geração de verbetes estruturados, ADRs e bilinguismo canônico.  
+> **Alvo:** Curadoria do Obsidian DB (`%USERPROFILE%\OneDrive\Documentos\Obisidian DB`), geração de verbetes estruturados, ADRs e bilinguismo canônico.  
 $$S_{\text{curation}} = 0.40 \cdot S_{\text{norm}}(\text{Writing Elo}) + 0.30 \cdot S(\text{MT-Bench Format}) + 0.20 \cdot S(\text{IFEval}) + 0.10 \cdot S_{\text{norm}}(\text{TTFT})$$
 
 ### 5.3. Custo Ponderado da Carga de Trabalho ($C_{\text{task}}$)

@@ -70,7 +70,7 @@ permitindo que o mesmo modelo seja testado em múltiplos motores (ex: `LlamaCpp(
 
 ### 2.4 Ciclo de Vida em Duas Fases: Standalone ➔ Integrado
 A crate `crates/souls_llm_local_arena` é desenhada com arquitetura dual:
-1. **Fase Standalone:** Expõe o binário executável `src/bin/souls_arena.rs` na CLI do terminal (`cargo run -p souls_llm_local_arena --bin souls_arena -- <comando>`), permitindo qualificar imediatamente os modelos locais baixados no disco (`C:\Users\rosas\.lmstudio\models\` e `.souls_data\models\`).
+1. **Fase Standalone:** Expõe o binário executável `src/bin/souls_arena.rs` na CLI do terminal (`cargo run -p souls_llm_local_arena --bin souls_arena -- <comando>`), permitindo qualificar imediatamente os modelos locais baixados no disco (`%USERPROFILE%\.lmstudio\models\` e `.souls_data\models\`).
 2. **Fase Integrada:** Expõe sua API em `src/lib.rs` para o `souls_server` (rotas REST e garras MCP `ops.arena_benchmark` / `ops.model_leaderboard`) e alimenta diretamente os priors bayesianos ($\alpha$ e $\beta$) do `ParetoBanditRouter`.
 
 ---

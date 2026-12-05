@@ -9,7 +9,7 @@
 ## 1. QUADRO DE TAREFAS ATÔMICAS
 
 - [X] **TASK-LIVE-001: Unificação Física de Modelos via Junction Point NTFS**
-  - **Ação:** Verificar o estado de `%LOCALAPPDATA%\hermes\models` e criar o Junction Point apontando para `C:\Users\rosas\llm_local_models`.
+  - **Ação:** Verificar o estado de `%LOCALAPPDATA%\hermes\models` e criar o Junction Point apontando para `%USERPROFILE%\llm_local_models`.
   - **DoD:** O diretório `%LOCALAPPDATA%\hermes\models` reflete imediatamente o inventário de 15 modelos GGUF com zero bytes duplicados. (CONCLUÍDO)
 
 - [X] **TASK-LIVE-002: Injeção de MCP e Provider Local no `config.yaml` do Hermes**

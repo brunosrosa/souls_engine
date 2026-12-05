@@ -43,7 +43,7 @@ A autonomia agêntica de alto nível requer mais do que apenas expor 52 ferramen
 |:---:|---|---|:---:|---|:---:|
 | **L1** | **Memória Ativa** | RAM / Context Window do LLM | $0\text{ ms}$ | Histórico do turno corrente, variáveis de sessão, raciocínio imediato. | Volátil |
 | **L2** | **Hipocampo Bare-Metal** | Souls Engine (`souls_state.db`, LanceDB, LadybugDB) em ReFS `Z:\` | $< 20\text{ ms}$ | Fatos de arquitetura de código, telemetria FinOps, dependências de AST, grafo ontológico de crates e sessões de subagentes. | Dinâmico / Langevin Decay |
-| **L3** | **Enciclopédia Fria** | Cofre Obsidian (`C:\Users\rosas\OneDrive\Documentos\Obisidian DB`) | $< 100\text{ ms}$ | Conhecimento de longo prazo: saúde, finanças, projetos de vida, deep researchs, diário de decisões e síntese enciclopédica. | Permanente / Auditado |
+| **L3** | **Enciclopédia Fria** | Cofre Obsidian (`%USERPROFILE%\OneDrive\Documentos\Obisidian DB`) | $< 100\text{ ms}$ | Conhecimento de longo prazo: saúde, finanças, projetos de vida, deep researchs, diário de decisões e síntese enciclopédica. | Permanente / Auditado |
 
 ### 2.1 Protocolo de Roteamento de Memória (Quando Ler e Onde Gravar)
 1. **Regra de Consulta Inicial:** Diante de perguntas conceituais ou dúvidas sobre código, o agente consulta **L2** via `semantic_search` ou `knowledge`. Se a pergunta envolver diretrizes do usuário, contexto de projetos ou finanças/saúde, consulta **L3** na `wiki/` do Obsidian.
@@ -103,13 +103,13 @@ A autonomia agêntica de alto nível requer mais do que apenas expor 52 ferramen
 Para garantir que o ecossistema permaneça **100% operacional** mesmo se a partição virtual `Z:` (Dev Drive ReFS) estiver desmontada durante o arranque do Windows:
 
 1. **Lar Primário de Execução das Skills (`C:\`):**  
-   `C:\Users\rosas\AppData\Local\hermes\skills\` (subpastas estruturadas por namespace).
+   `%USERPROFILE%\AppData\Local\hermes\skills\` (subpastas estruturadas por namespace).
 2. **Espelhamento Global do Antigravity (`C:\`):**  
-   `C:\Users\rosas\.gemini\config\skills/` (permite que a IDE execute as skills em qualquer projeto).
+   `%USERPROFILE%\.gemini\config\skills/` (permite que a IDE execute as skills em qualquer projeto).
 3. **Repositório Soberano de Versão (`Z:\`):**  
    `Z:\souls_engine\.agents\skills/` (versionado no Git do repositório Souls Engine).
 4. **Script de Curadoria do Obsidian (`C:\`):**  
-   `C:\Users\rosas\OneDrive\Documentos\Obisidian DB\scripts\curate_obsidian.ps1` (reside diretamente no cofre e é sincronizado pelo OneDrive, independente de `Z:`).
+   `%USERPROFILE%\OneDrive\Documentos\Obisidian DB\scripts\curate_obsidian.ps1` (reside diretamente no cofre e é sincronizado pelo OneDrive, independente de `Z:`).
 
 ---
 
@@ -130,7 +130,7 @@ Para garantir que o ecossistema permaneça **100% operacional** mesmo se a parti
 * **Privacidade Local Absoluta:** Pastas sensíveis (`raw/financas/`, `raw/saude/`) têm tráfego de nuvem bloqueado; a curadoria é executada exclusivamente por modelos locais (Tier 1/Tier 0.5 via Souls Engine).
 
 ### 5.2 O Manifesto de Progresso (`raw_manifest.json`)
-Armazenado em `C:\Users\rosas\OneDrive\Documentos\Obisidian DB\wiki\raw_manifest.json`:
+Armazenado em `%USERPROFILE%\OneDrive\Documentos\Obisidian DB\wiki\raw_manifest.json`:
 * Rastreia o hash SHA-256 de cada documento bruto.
 * Estados de processamento: `PENDING`, `IN_PROGRESS`, `CURATED`, `SKIPPED`.
 * Mapeamento de quais notas em `wiki/` foram derivadas de cada arquivo bruto.
@@ -138,7 +138,7 @@ Armazenado em `C:\Users\rosas\OneDrive\Documentos\Obisidian DB\wiki\raw_manifest
 ### 5.3 Modelo de Disparo Híbrido
 * **Sob Demanda:** Disparado pelo humano ou agente via PowerShell:
   ```powershell
-  pwsh "C:\Users\rosas\OneDrive\Documentos\Obisidian DB\scripts\curate_obsidian.ps1" -BatchSize 5
+  pwsh "%USERPROFILE%\OneDrive\Documentos\Obisidian DB\scripts\curate_obsidian.ps1" -BatchSize 5
   ```
 * **Automático:** Cron job periódico no Hermes Agent (`%LOCALAPPDATA%\hermes\cron`) verificando novos arquivos.
 * **Lote Seguro:** Limite fixo de até 5 arquivos por rodada, cumprindo a regra de autonomia $\le 10$ do cofre.

@@ -12,9 +12,9 @@ Toda a persistência de dados do Souls Engine reside exclusivamente no volume mo
 ```
 Z:\souls_engine\.souls_data\
 ├── db\
-│   ├── souls_state.db           # FrankenSQLite STRICT WAL (Base de dados relacional principal)
-│   ├── souls_state.db-wal       # Write-Ahead Log (Buffer volátil de escrita)
-│   └── souls_state.db-shm       # Shared Memory Index (Ponteiros de coordenação de leitores)
+│   ├── souls_memory.db          # FrankenSQLite STRICT WAL (Base de dados relacional principal)
+│   ├── souls_memory.db-wal      # Write-Ahead Log (Buffer volátil de escrita)
+│   └── souls_memory.db-shm      # Shared Memory Index (Ponteiros de coordenação de leitores)
 ├── vectors\
 │   └── souls_vectors.lance\     # Repositório vetorial colunar Apache Arrow / LanceDB
 ├── models\                      # Pesos quantizados GGUF e modelos ONNX
@@ -45,7 +45,7 @@ O driver de abertura de descritores de arquivo deve especificar as flags de comp
 FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE
 ```
 
-O interpretador Python do Hermes Agent e subagentes externos estão **terminantemente proibidos** de instanciar conexões diretas de escrita no arquivo `souls_state.db` ou abrir descritores em `Z:\souls_engine\.souls_data\vectors\`. Todo o I/O é serializado exclusivamente pela crate `souls_memory` no processo nativo `souls_server.exe`.
+O interpretador Python do Hermes Agent e subagentes externos estão **terminantemente proibidos** de instanciar conexões diretas de escrita no arquivo `souls_memory.db` ou abrir descritores em `Z:\souls_engine\.souls_data\vectors\`. Todo o I/O é serializado exclusivamente pela crate `souls_memory` no processo nativo `souls_server.exe`.
 
 ## 2. DDL CANÔNICO DO FRANKENSQLITE (MODO STRICT)
 
@@ -507,7 +507,7 @@ O Chyros Daemon executa a purga atômica coordenada em duas etapas:
 Ao final da varredura, o daemon **não** executa `VACUUM` síncrono no arquivo em uso (o que causaria locks e fragmentação de páginas no ReFS). Em vez disso, invoca a replicação desfragmentada atômica:
 
 ```
-VACUUM INTO 'Z:\souls_engine\.souls_data\db\souls_state_compact.db';
+VACUUM INTO 'Z:\souls_engine\.souls_data\db\souls_memory_compact.db';
 ```
 
 Após a finalização do comando, o arquivo antigo é rotacionado de forma atômica utilizando primitivos do kernel NT com `MoveFileExW` substituindo o descritor mestre.
@@ -723,8 +723,30 @@ CREATE INDEX IF NOT EXISTS idx_epistemic_observations_entity
     ON epistemic_observations (entity_name, created_at DESC);
 ```
 
-### 8.4 Correspondência em Rust (`crates/souls_protocol/src/harness_evolve.rs`)
+### 8.5 Correspondência em Rust (`crates/souls_protocol/src/harness_evolve.rs`)
 
 - **`MemoryTombstoneDto`:** Espelha `epistemic_memory_tombstones` e é complementado por arestas `conflicts_with` no `LadybugDB`.
 - **`WeEvolveRatingDto`:** Espelha `weevolve_ratings` e alimenta o detector de deriva Split-Brain no `CordisMicrokernel`.
 - **`CatnapSliceRecordDto` & `CatnapConfigDto`:** Espelham `catnap_consolidation_ledger` e a seção persistida `[evolutive_harness]` em `souls_config.toml`.
+
+---
+
+## 9. BANCO ISOLADO `souls_anthropophagy.db` (`v0.9.5` / `ADR-036`)
+
+Definido em `crates/souls_anthropophagy/src/store/schema.rs` (`ANTHROPOPHAGY_DDL_MANIFEST`, isolado de `souls_memory.db` em `Z:\souls_engine\.souls_data\db\souls_anthropophagy.db` — totalizando **10** tabelas `STRICT`, índice FTS5 e **3** views):
+
+| # | Tabela `STRICT` / View | Papel Canônico |
+|---|------------------------|----------------|
+| 1 | `anthropophagy_repos` | Intake de repositórios, estado da máquina de pipeline, ETag GitHub, política SPDX (`permissive`/`copyleft_viral`/`restrictive`/`unknown` — estas três últimas fail-closed para código per `ADR-037`), decisão e prioridade HITL, `retry_count` e `last_error`. |
+| 2 | `anthropophagy_blobs` | 11 artefatos estáticos canônicos (`blob_01_promessa_readme` .. `blob_11_ux_contracts`) com SHA-256, bytes e score 0–100 de densidade/qualidade (`blob_quality.rs`). |
+| 3 | `anthropophagy_essences` | Essências desidratadas em CPU/SLM (`_essence_NN_*`), zona de roteamento, modelo utilizado e contagem de tokens. |
+| 4 | `anthropophagy_packages` | Pacotes contextuais balanceados (`A`, `B`, `C`) para alimentar as 3 Lentes sem estourar janela de contexto. |
+| 5 | `anthropophagy_debates` | Registro estruturado das 3 Lentes (`lens_a_json`, `lens_b_json`, `lens_c_json`) e telemetria de modelos usados. |
+| 6 | `anthropophagy_solutions` | Veredito executivo SGR completo, ouro a extrair, vetores de destino (`landing_vectors_json`), 16 eixos qualitativos, 11 notas base e scores derivados ponderados + FTS5 (`anthropophagy_solutions_fts` + triggers `ai`/`ad`/`au`). |
+| 7 | `anthropophagy_justifications` | Justificativas discriminantes por bloco (`block_3`) exigidas pelo guarda Anti-Homogenização. |
+| 8 | `anthropophagy_solution_history` | Snapshots históricos por versão analisada para auditoria de regressão e evolução temporal. |
+| 9 | `anthropophagy_runs` | Execuções em lote, contagem concluída/falha, consumo de tokens/cache e gasto USD vs `max_budget_usd`. |
+| 10 | `anthropophagy_deep_components` | Decomposição granular de componentes aprovados e contratos públicos de API para incorporação. |
+| V1 | `vw_action_matrix` | Visão filtrada de soluções acionáveis (`STACK_CORE_PLAN_*`, `INTEGRATE_AS_COMPONENT`, `ABSORB_PARTIALLY`) livres de embargo. |
+| V2 | `vw_quarantine_radar` | `LEFT JOIN` cobrindo itens com embargo, risco alto/crítico, licença `copyleft_viral`/`restrictive` ou `version_drift_detected = 1`. |
+| V3 | `vw_ecosystem_topology` | Agregação estatística por macrocategoria, topologia arquitetural e natureza funcional. |

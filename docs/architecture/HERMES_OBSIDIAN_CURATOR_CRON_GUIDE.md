@@ -69,7 +69,7 @@ Você pode configurar a rotina contínua diretamente no Hermes Agent através de
 Na janela de comando ou chat com o **Hermes Bruno**, digite a instrução de agendamento:
 
 ```text
-/schedule cron="*/30 * * * *" prompt="Execute a esteira de curadoria do Obsidian DB: chame o Antigravity CLI via terminal para processar os próximos 2 arquivos pendentes de 'C:\Users\rosas\OneDrive\Documentos\Obisidian DB\raw' conforme a skill obsidian-vault-curator, atualizando o wiki/log.md e o raw_manifest.json."
+/schedule cron="*/30 * * * *" prompt="Execute a esteira de curadoria do Obsidian DB: chame o Antigravity CLI via terminal para processar os próximos 2 arquivos pendentes de '%USERPROFILE%\OneDrive\Documentos\Obisidian DB\raw' conforme a skill obsidian-vault-curator, atualizando o wiki/log.md e o raw_manifest.json."
 ```
 
 ### Método B: Injeção Direta no Arquivo de Cron do Hermes
@@ -81,7 +81,7 @@ Se preferir cadastrar de forma estática no arquivo de cron jobs do Hermes em `%
   "name": "Curadoria Incremental Obsidian DB",
   "cron_expression": "*/30 * * * *",
   "active": true,
-  "command": "agy \"Leia os próximos 2 arquivos com status PENDING no manifesto 'C:\\Users\\rosas\\OneDrive\\Documentos\\Obisidian DB\\wiki\\raw_manifest.json', aplique a skill obsidian-vault-curator sintetizando os verbetes em wiki/concepts/ ou wiki/entities/, anote em wiki/log.md e marque como CURATED no manifesto.\""
+  "command": "agy \"Leia os próximos 2 arquivos com status PENDING no manifesto '%USERPROFILE%\\OneDrive\\Documentos\\Obisidian DB\\wiki\\raw_manifest.json', aplique a skill obsidian-vault-curator sintetizando os verbetes em wiki/concepts/ ou wiki/entities/, anote em wiki/log.md e marque como CURATED no manifesto.\""
 }
 ```
 
@@ -92,7 +92,7 @@ Se preferir cadastrar de forma estática no arquivo de cron jobs do Hermes em `%
 Quando você abrir o Hermes Agent para instruí-lo a assumir essa rotina:
 
 ### Prompt de Inicialização (Copie e Cole no Hermes Bruno):
-> *"Hermes, a partir de agora você é o Maestro da minha LLM Wiki no cofre Obsidian em `C:\Users\rosas\OneDrive\Documentos\Obisidian DB`.  
+> *"Hermes, a partir de agora você é o Maestro da minha LLM Wiki no cofre Obsidian em `%USERPROFILE%\OneDrive\Documentos\Obisidian DB`.  
 > Temos uma esteira de 497 arquivos brutos em `raw/` aguardando curadoria.  
 > As diretrizes são:  
 > 1. Você NÃO deve ler documentos longos no seu próprio chat para não poluir sua memória.  

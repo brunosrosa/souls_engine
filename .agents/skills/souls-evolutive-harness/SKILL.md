@@ -45,7 +45,7 @@ Acione este playbook e suas ferramentas canônicas via `tool_dispatch` sempre qu
 ### 5. Consolidação Cooperativa em Tempo Ocioso (`Catnap Pulse`)
 - Dispare manualmente ou inspecione micro-fatias seguras com:
   `tool_dispatch(tool="harness_catnap_pulse", arguments={"slice_kind": "shadow_probe_ppc", "force_manual": true})`
-- Os valores aceitos para `slice_kind` são: `shadow_probe_ppc`, `ladybug_reconcile`, `langevin_micro_batch`, `diary_distillation`, `ralph_crystallize`.
+- Os valores aceitos para `slice_kind` são: `shadow_probe_ppc`, `ladybug_reconcile`, `obsidian_wiki_sync`, `anthropophagy_drift_check` (`$0.00` ETag check), `langevin_micro_batch`, `diary_distillation`, `ralph_crystallize`.
 
 ## Guardrails & Pitfalls
 

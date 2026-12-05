@@ -295,7 +295,7 @@ Verificação física de acoplamento de tensores visuais mmproj e latência de p
 | `qwen3-5-4b-agentic-coder-v4-i1-q4-k-s` | Tier 1 | 4B | `NONE (Not a Multimodal VLM)` | 0.0ms | `SKIPPED_NO_SIDECAR` | 🛡️ Texto/Código Puro (Sem Sidecar) |
 | `phi-4-mini-instruct-q4-k-m` | Tier 1 | 3.8B | `NONE (Not a Multimodal VLM)` | 0.0ms | `SKIPPED_NO_SIDECAR` | 🛡️ Texto/Código Puro (Sem Sidecar) |
 | `hy-mt2-7b-q4-k-m` | Tier 1 | 7B | `NONE (Not a Multimodal VLM)` | 0.0ms | `SKIPPED_NO_SIDECAR` | 🛡️ Texto/Código Puro (Sem Sidecar) |
-| `qwen2-5-vl-3b-instruct-q4-k-m` | Tier 3 | 3B | `C:\Users\rosas\llm_local_models\tier_3_multimodal_vision\qwen2-5-vl-3b-instruct-q4-k-m\Qwen2.5-VL-3B-Instruct-Q4_K_M.gguf` | 180.0ms | `GROUNDED` | 🛡️ Texto/Código Puro (Sem Sidecar) |
+| `qwen2-5-vl-3b-instruct-q4-k-m` | Tier 3 | 3B | `%USERPROFILE%\llm_local_models\tier_3_multimodal_vision\qwen2-5-vl-3b-instruct-q4-k-m\Qwen2.5-VL-3B-Instruct-Q4_K_M.gguf` | 180.0ms | `GROUNDED` | 🛡️ Texto/Código Puro (Sem Sidecar) |
 
 ---
 
@@ -304,14 +304,14 @@ Aferição física de speedup por predição multi-token (MTP) e acoplamento de 
 
 | Modelo Target | Drafter Acoplado | Taxa Aceitação Alpha (α) | Throughput Projetado | Speedup Real | Veredito FinOps |
 | :--- | :---: | :---: | :---: | :---: | :--- |
-| `hermes-3-llama-3.2-3b-q4-k-m` | `C:\Users\rosas\llm_local_models\tier_1_master_dgpu\hermes-3-llama-3.2-3b-q4-k-m\Hermes-3-Llama-3.2-3B.Q4_K_M.gguf` | 0.0% | 51.5 tok/s | 1.00x | ⚪ Autoregressivo Standalone |
+| `hermes-3-llama-3.2-3b-q4-k-m` | `%USERPROFILE%\llm_local_models\tier_1_master_dgpu\hermes-3-llama-3.2-3b-q4-k-m\Hermes-3-Llama-3.2-3B.Q4_K_M.gguf` | 0.0% | 51.5 tok/s | 1.00x | ⚪ Autoregressivo Standalone |
 | `qwen3-5-4b-uncensored-hauhaucs-aggressive-mtp-q4-k-m` | `Embedded-MTP-Heads` | 62.0% | 56.7 tok/s | 1.35x | 🟢 MTP Acelerado (Heads Integradas) |
 | `nvidia-nemotron-3-nano-4b-q4-k-m` | `NONE` | 0.0% | 35.0 tok/s | 1.00x | ⚪ Autoregressivo Standalone |
 | `arch-function-chat-3b-q5-k-m` | `NONE` | 0.0% | 35.0 tok/s | 1.00x | ⚪ Autoregressivo Standalone |
 | `qwen3-5-4b-agentic-coder-v4-i1-q4-k-s` | `qwen35-4b-dflash-q4-k-m` | 58.0% | 48.6 tok/s | 1.28x | 🔵 Drafter Pareado Fechado |
 | `phi-4-mini-instruct-q4-k-m` | `NONE` | 0.0% | 35.0 tok/s | 1.00x | ⚪ Autoregressivo Standalone |
 | `hy-mt2-7b-q4-k-m` | `NONE` | 0.0% | 35.0 tok/s | 1.00x | ⚪ Autoregressivo Standalone |
-| `qwen2-5-coder-0-5b-instruct-q4-k-m` | `C:\Users\rosas\llm_local_models\tier_4_speculative_draft\qwen2-5-coder-0-5b-instruct-q4-k-m\Qwen2.5-Coder-0.5B-Instruct-Q4_K_M.gguf` | 72.0% | 71.7 tok/s | 72.00x | 🔵 Drafter Pareado Fechado |
+| `qwen2-5-coder-0-5b-instruct-q4-k-m` | `%USERPROFILE%\llm_local_models\tier_4_speculative_draft\qwen2-5-coder-0-5b-instruct-q4-k-m\Qwen2.5-Coder-0.5B-Instruct-Q4_K_M.gguf` | 72.0% | 71.7 tok/s | 72.00x | 🔵 Drafter Pareado Fechado |
 
 ---
 

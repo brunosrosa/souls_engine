@@ -100,11 +100,11 @@ Quando uma LLM for acionada para analisar as essências destiladas de um reposit
     2. **Tradução em Ferramentas e Skills:** Se a ideia for brilhante, como ela se materializa no ecossistema? Ela inspira uma nova **ferramenta MCP** atômica? Dá origem a uma **Skill procedural** canônica que ensina a IA a agir de forma autônoma? Pode inspirar uma visualização analítica no **Hermes Web Dashboard**?
     3. **Economia de Atenção:** A funcionalidade poupa cliques, elimina trocas de contexto manuais e ajuda o humano a permanecer imerso no fluxo criativo?
 ### 4.2 Lente B: Arquiteto Bare-Metal & Estrutura (A Física & A Transmutação)
-- **Pergunta Fundamental:** _"Onde reside a alma matemática desta solução e qual é a fricção exata para transmutá-la em Rust nativo para as 9 crates canônicas?"_
+- **Pergunta Fundamental:** _"Onde reside a alma matemática desta solução e qual é a fricção exata para transmutá-la em Rust nativo para as 11 crates canônicas?"_
 - **Diretrizes de Julgamento:**
     1. **Dissecação Anatômica:** Onde está o algoritmo puro? É possível separar a lógica de negócio da carcaça do framework original (ex: extrair a matemática de um script Python e reescrever em Rust puro)?
     2. **Conformidade Físico-Computacional:** O código transmutado roda com consumo de $0\text{ MB}$ de VRAM? Ele tira proveito de paralelismo Tokio e instruções AVX2 da CPU? Opera com alocação em complexidade assintótica favorável ($\mathcal{O}(1)$ ou $\mathcal{O}(N)$)?
-    3. **Ancoragem nas 9 Crates:** Em qual das crates do workspace o órgão canibalizado deve ser instalado (`souls_ast`, `souls_memory`, `souls_core`, etc.)?
+    3. **Ancoragem nas 11 Crates:** Em qual das crates do workspace o órgão canibalizado deve ser instalado (`souls_ast`, `souls_memory`, `souls_core`, etc.)?
 ### 4.3 Lente C: Operações, Auditoria & FinOps (A Realidade & O Pessimismo)
 - **Pergunta Fundamental:** _"Quais são as armadilhas ocultas, a toxicidade de licença e o custo operacional contínuo desta solução?"_
 - **Diretrizes de Julgamento:**
@@ -124,27 +124,29 @@ O conhecimento, heurística ou algoritmo extraído de um repositório dissecado 
                                        │
                          Transmutação Antropofágica
                                        ▼
- ┌──────────────────┬──────────────────┬──────────────────┬──────────────────┐
- │                  │                  │                  │                  │
- ▼                  ▼                  ▼                  ▼                  ▼
+┌──────────────────┬──────────────────┬──────────────────┬──────────────────┐
+│                  │                  │                  │                  │
+▼                  ▼                  ▼                  ▼                  ▼
 [VETOR 1]          [VETOR 2]          [VETOR 3]          [VETOR 4]          [VETOR 5]
 Módulo em Crate    Garra MCP          Playbook de Skill  Aba de Extensão    Estrutura DDL
-Rust (9 Crates)    Soberana (:9123)   Procedural         Hermes Dashboard   Hipocampal L3
-(ex: souls_ast)    (ex: outline)      (.agents/skills)   (React IIFE)       (STRICT / Lance)
+Rust (11 Crates)   Soberana (:9123)   Procedural         Web Dashboard SPA  Hipocampal L3
+(ex: souls_ast)    (ex: outline)      (.agents/skills)   (Templates Mod.)   (STRICT / Lance)
 ```
 
-1. **Vetor 1: Módulos das 9 Crates Canônicas:**
+1. **Vetor 1: Módulos das 11 Crates Canônicas:**
     - Absorção direta no código-fonte em Rust nativo sob `#![forbid(unsafe_code)]`.
     - Alocação na crate correta conforme as fronteiras do `CRATES_SPECIFICATION.md`.
 2. **Vetor 2: Novas Ferramentas MCP (`souls_mcp`):**
     - Exposição como função atômica no catálogo MCP servido pelo daemon Axum em `127.0.0.1:9123/mcp`.
-    - Envelopes JSON-RPC 2.0 estritos, parâmetros tipados e integração ao mecanismo de revelação progressiva (`tool_search`).
+    - Envelopes JSON-RPC 2.0 estritos, parâmetros tipados e integração ao mecanismo de revelação progressiva (`tool_search` / `tool_dispatch`).
 3. **Vetor 3: Skills Procedurais Canônicas:**
     - Se a inovação for uma metodologia de trabalho ou fluxo de raciocínio, ela é formalizada como um arquivo de Skill (em `.agents/skills/` ou `$HERMES_HOME/skills/`), ensinando a IA a encadear ferramentas existentes com sabedoria.
-4. **Vetor 4: Extensões do Hermes Web Dashboard:**
-    - Se a inovação envolver visualizações de telemetria, gráficos de hardware ou governança de estado, ela aterrissa como endpoint FastAPI (`dashboard/plugin_api.py`) e componente React compilado no formato IIFE consumindo `window.__HERMES_PLUGIN_SDK__`.
+4. **Vetor 4: Extensões do Web Dashboard SPA:**
+    - Se a inovação envolver visualizações analíticas, telemetria, curadoria ou governança de estado, ela aterrissa como rotas REST em `crates/souls_server/src/routes/` e módulo HTML/CSS/JS em `crates/souls_server/src/templates/` (ADR-012 / ADR-036).
 5. **Vetor 5: Estrutura Hipocampal e DDL de Memória:**
     - Se a solução envolver novas formas de indexação, relacionamentos conceituais ou persistência de contexto, ela é transmutada em esquemas relacionais no FrankenSQLite STRICT WAL ou tabelas colunares Apache Arrow no LanceDB.
+
+> **Nota `v0.9.5` (`ADR-036`):** No DTO canônico `LandingVector` (`crates/souls_protocol/src/anthropophagy.rs`), esses vetores se materializam como `rust_crate`, `mcp_tool`, `procedural_skill`, `dashboard_spa`, `memory_ddl_graph`, `evolutive_harness`, `life_automation` e `reference_only`.
 
 ## 6. O SCORECARD ANTROPOFÁGICO E SÍNTESE EXECUTIVA
 
@@ -162,7 +164,7 @@ Ao concluir a análise das essências destiladas de um projeto sob sua respectiv
 Com base na ponderação das quatro notas, a análise deve culminar em um **Veredito Canônico Inequívoco**:
 1. **`ASSIMILAÇÃO_DIRETA`:**
     - _Critério:_ $V_f \ge 4.0$, $P_a \ge 4.0$, $T_r \ge 4.0$ e Licença Permissiva Aprovada.
-    - _Ação:_ O órgão algorítmico deve ser extraído cirurgicamente, reescrito em Rust e integrado imediatamente a uma das 9 crates canônicas.
+    - _Ação:_ O órgão algorítmico deve ser extraído cirurgicamente, reescrito em Rust e integrado imediatamente a uma das 11 crates canônicas.
 2. **`TRANSPLANTE_CIRÚRGICO_REFATORADO`:**
     - _Critério:_ Valor de Flow elevado ($V_f \ge 4.0$), mas a pureza ou facilidade de transplante exige isolamento (código acoplado).
     - _Ação:_ A lógica de negócios é isolada em um módulo independente ou compilada temporariamente em Wasm/Sidecar efêmero, planejando-se sua purificação gradual.

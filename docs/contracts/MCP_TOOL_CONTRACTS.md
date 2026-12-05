@@ -9,10 +9,10 @@
 
 ### 1.1 Vetores de Transporte e Nomenclatura Soberana (ADR-041)
 
-O subsistema MCP do Souls Engine é hospedado pelo binário bare-metal `souls_server.exe` através de dois transportes rigorosamente isolados:
+O subsistema MCP do Souls Engine é hospedado pelo binário bare-metal `souls_server.exe` com transporte primário em produção via **Localhost TCP Loopback Streamable HTTP/SSE** (`http://127.0.0.1:9123/mcp`) e suporte opcional legado em `stdio`:
 
-1. **Localhost TCP Loopback com Streamable HTTP/SSE:** Vinculado em `http://127.0.0.1:9123/mcp` (Canal primário de integração com o Hermes Agent e microsserviços).
-2. **Standard I/O (`stdio`) Descontaminado:** Pipe bare-metal de comunicação direta com IDEs (Cursor, Windsurf, Trae) via JSON-RPC 2.0 puro, com isolamento estrito contra poluição de escape ANSI ou logs de stderr.
+1. **Localhost TCP Loopback com Streamable HTTP/SSE (Canônico em Produção):** Vinculado em `http://127.0.0.1:9123/mcp` (Canal primário de integração com o Hermes Agent, IDEs compatíveis e microsserviços).
+2. **Standard I/O (`stdio`) Descontaminado (Opcional / Legado):** Pipe bare-metal de comunicação direta via JSON-RPC 2.0 puro, com isolamento estrito contra poluição de escape ANSI ou logs de stderr.
 	- **Server Identifier (Servername):** `souls_mcp`
 	- **Disciplina Zero-Brand (ADR-026):** Ferramentas são expostas limpas por padrão (ex: `outline`, `read`, `semantic_search`), com resolução e normalização transparente de aliases no despachante RPC (`souls_<tool>`, `souls_mcp.<tool>`, `ctx_<tool>`).
 	- **Tetos de Caracteres:** Nome da ferramenta $\le 32\text{ caracteres}$; Descrição utilitária $\le 160\text{ caracteres}$.
@@ -47,9 +47,9 @@ Para resolver o inchaço de contexto **sem amputar o silício**, o Souls Engine 
 2. **Ativação Just-in-Time:** Quando a tarefa exige manipulação de memória ontológica profunda, varredura de impacto ou compressão em lote, o agente invoca `tool_search(namespace)` para receber a descrição e o JSON Schema exato das ferramentas especializadas daquele domínio.
 3. **Modo Monolítico para IDEs:** Clientes de desenvolvimento local que implementam janelas amplas ou filtragem nativa de ferramentas recebem o catálogo completo sem restrições.
 
-### 1.3 As 5 Skills Canônicas de Orquestração Procedural
+### 1.3 Playbooks Procedurais (5 Núcleos Base + Expansão para 19 Skills no Switchboard `v0.9.5`)
 
-Ferramentas MCP são as _garras mecânicas_; as **Skills** são os _playbooks procedurais_ que ensinam a IA a encadear as garras sem sangrar tokens. O Souls Engine amarra o catálogo a 5 Skills canônicas (armazenadas em `.agents/skills/` ou `$HERMES_HOME/skills/`):
+Ferramentas MCP são as _garras mecânicas_; as **Skills** são os _playbooks procedurais_ que ensinam a IA a encadear as garras sem sangrar tokens. O núcleo inicial de 5 Skills canônicas (expandido posteriormente para **19 skills** no Two-Stage Semantic Switchboard, armazenadas em `.agents/skills/` ou `$HERMES_HOME/skills/`) compreende:
 
 1. **`souls-code-surgeon`:** Governa o namespace `code.*`. Proíbe leitura de arquivos integrais; impõe o fluxo: `outline` $\rightarrow$ `symbol` / `callers` $\rightarrow$ `delta_diff` / `edit`.
 2. **`souls-context-lean`:** Governa o namespace `context.*`. Impõe medição de tokens com `smart_read`; se o arquivo for volumoso, comuta para `compress` / `fill` com desidratação CCR na RAM.
@@ -57,9 +57,9 @@ Ferramentas MCP são as _garras mecânicas_; as **Skills** são os _playbooks pr
 4. **`souls-socratic-thinking`:** Governa o namespace `think.*`. Ativa o freio cognitivo `thinking` em tarefas de alta entropia, desdobrando hipóteses em grafos DAG antes da escrita de código.
 5. **`souls-ops-finops`:** Governa o namespace `ops.*`. Antes de qualquer refatoração estrutural, calcula o _Blast Radius_ com `repo_impact` e inspeciona a relevância com `repo_heatmap`.
 
-## 2. QUADRO GERAL DAS 52 GARRAS MCP POR NAMESPACE
+## 2. QUADRO BASE DAS FERRAMENTAS MCP NUCLEARES (EXPANSÃO CONSOLIDADA DE 104 TOOLS NAS SEÇÕES 7–11)
 
-Abaixo consta a relação exaustiva de todas as ferramentas operacionais do Souls Engine (`mcp@7.2.0`), sua maturidade clínica, latência média no silício e crate Rust de ancoragem:
+Abaixo consta o núcleo inicial histórico (`mcp@7.2.0`) de ferramentas base operacionais, expandido nas Seções 7–11 até o catálogo consolidado atual de **104 ferramentas canônicas** (**8** Boot Nível 0 + **96** progressivas):
 
 | **#** | **Garra (tool_name)**         | **Namespace** | **O Que Faz no Sistema**                                                                                | **Crate Executora**       | **Maturidade Clínica** | **Latência Típica** |
 | ----- | ----------------------------- | ------------- | ------------------------------------------------------------------------------------------------------- | ------------------------- | ---------------------- | ------------------- |
@@ -133,7 +133,7 @@ Permite ao agente descobrir, pesquisar e inspecionar os esquemas JSON exatos das
   "properties": {
     "namespace": {
       "type": "string",
-      "enum": ["all", "code", "context", "memory", "think", "ops", "sys"],
+      "enum": ["all", "code", "context", "memory", "think", "ops", "sys", "research", "google", "inbox", "ui", "harness", "anthropophagy"],
       "description": "Namespace funcional para listar ferramentas especializadas."
     },
     "query": {
@@ -151,7 +151,7 @@ Permite ao agente descobrir, pesquisar e inspecionar os esquemas JSON exatos das
 
 Criada na versão `v0.9.2+3` em resposta à necessidade de clientes MCP estritos (como o runtime Python do Hermes Agent, cujo validador de chamadas checa o nome da tool contra a lista estática recebida no handshake de boot).
 
-A meta-ferramenta `tool_dispatch` (com o alias canônico `dispatch`) reside permanentemente no **Nível 0 (Boot)**. Ela permite ao agente invocar qualquer uma das 78 ferramentas especializadas sob revelação progressiva (Nível 1) diretamente através do cliente MCP padrão, contornando a validação estática no host sem a necessidade de expor todos os esquemas JSON de uma só vez (economizando ~20k tokens de contexto e preservando o *prefix caching* de >95%).
+A meta-ferramenta `tool_dispatch` (com o alias canônico `dispatch`) reside permanentemente no **Nível 0 (Boot)**. Ela permite ao agente invocar qualquer uma das **96** ferramentas especializadas sob revelação progressiva (Nível 1, dentro do catálogo total de **104** ferramentas canônicas) diretamente através do cliente MCP padrão, contornando a validação estática no host sem a necessidade de expor todos os esquemas JSON de uma só vez (economizando ~20k tokens de contexto e preservando o *prefix caching* de >95%).
 
 #### JSON Schema de Entrada (`inputSchema`)
 
@@ -622,16 +622,19 @@ Qualquer exceção capturada pelas barreiras `catch_unwind` da crate `souls_core
 | **Código**   | **Identificador de Erro**     | **Causa Técnica Primária**                                                                                   | **Ação Recomendada para o Agente / IDE**                                |
 | ------------ | ----------------------------- | ------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------- |
 | **`-32000`** | `InternalEnginePanic`         | Pânico recuperado na thread Tokio via `catch_unwind`.                                                        | Registrar falha crítica; não retentar sem alterar parâmetros.           |
-| **`-32001`** | `FileTooLargeForAST`          | Arquivo físico $> 2\text{ MB}$, excedendo teto de parsing na RAM.                                            | Recuar de modo transparente para leitura de blocos (`smart_read`).      |
-| **`-32002`** | `VramThermalThrottled`        | Watchdog NVML disparou barreira: $T \ge 82^\circ\text{C}$ ou $\text{VRAM}_{\text{livre}} \le 800\text{ MB}$. | Desviar subtarefa para Tier 3 (Nuvem Fast) ou processamento em CPU.     |
-| **`-32003`** | `SymbolNotFound`              | O identificador fornecido em `symbol_query` não foi achado na AST.                                           | Invocar `outline` para verificar a grafia exata dos símbolos.           |
-| **`-32004`** | `AstGrammarParseError`        | Erro fatal na gramática Tree-sitter decorrente de código quebrado.                                           | Inspecionar arquivo manualmente ou tentar `delta_diff` parcial.         |
-| **`-32005`** | `OntologicalBarrierViolation` | LadybugDB detectou conflito com regra `STABLE` via aresta `conflicts_with`.                                  | Descartar memória candidata; ela viola diretrizes do projeto.           |
-| **`-32006`** | `InvalidInputParameters`      | Violação de tipagem, parâmetro obrigatório ausente ou string vazia.                                          | Ajustar os parâmetros conforme o JSON Schema formal da ferramenta.      |
-| **`-32007`** | `RefsPathLeakViolation`       | Caminho fornecido tenta escapar da partição `Z:\` via `..` ou aponta para `C:\`.                             | Corrigir caminho relativo para residir estritamente no workspace `Z:`.  |
-| **`-32008`** | `GitoxideRepositoryError`     | Falha ao inspecionar o repositório Git bare-metal via biblioteca `gix`.                                      | Verificar se o diretório `.git` está acessível e não corrompido.        |
-| **`-32009`** | `SqlStrictViolation`          | Violação de tipo de dado ou instrução de escrita proibida em `sqlite_query`.                                 | Executar estritamente consultas `SELECT` aderentes ao DDL STRICT.       |
-| **`-32010`** | `ToolNotFoundInNamespace`     | Ferramenta solicitada não existe ou não pertence ao namespace ativado.                                       | Invocar `tool_search` para verificar o catálogo e nomes de ferramentas. |
+| **`-32001`** | `SymbolNotFound`              | O identificador fornecido em `symbol_query` não foi achado na AST.                                           | Invocar `outline` para verificar a grafia exata dos símbolos.           |
+| **`-32002`** | `VramThermalThrottled`        | Watchdog NVML disparou barreira de VRAM ou temperatura.                                                      | Desviar subtarefa para CPU AVX2 ou provedor remoto autorizado.          |
+| **`-32003`** | `FileTooLargeForAST`          | Arquivo físico $> 2\text{ MB}$, excedendo teto de parsing na RAM.                                            | Recuar de modo transparente para leitura de blocos (`smart_read`).      |
+| **`-32004`** | `HitlDenied`                  | Operação negada ou pendente de aprovação humana (HITL / Gravity Lock).                                       | Encaminhar proposta para revisão humana no Painel Web / BMAD Inbox.     |
+| **`-32005`** | `StructuredFailure`           | Falha estruturada capturada no isolamento de runtime sandbox (Wasmtime).                                     | Inspecionar detalhes retornados sem retry cego.                         |
+| **`-32006`** | `OntologicalBarrierViolation` | LadybugDB detectou violação de integridade ontológica ou conflito com `STABLE`.                              | Descartar memória candidata; ela viola diretrizes do projeto.           |
+| **`-32007`** | `InvalidInputParameters`      | Violação de tipagem, chave desconhecida, parâmetro obrigatório ausente ou string vazia.                      | Ajustar os parâmetros conforme o JSON Schema formal da ferramenta.      |
+| **`-32008`** | `RefsPathLeakViolation`       | Caminho fornecido tenta escapar da partição `Z:\` via `..` ou aponta para `C:\`.                             | Corrigir caminho relativo para residir estritamente no workspace `Z:`.  |
+| **`-32009`** | `GitoxideRepositoryError`     | Falha ao inspecionar o repositório Git bare-metal via biblioteca `gix`.                                      | Verificar se o diretório `.git` está acessível e não corrompido.        |
+| **`-32010`** | `SqlStrictViolation` / `ToolDisabledByGovernance` | Violação SQL `STRICT`/escrita proibida em `sqlite_query` **ou** ferramenta desabilitada pela governança MCP persistente (`McpGovernanceStore`). | Em `sqlite_query`, usar apenas `SELECT` aderente ao DDL; se desabilitada, verificar `GET /api/v1/mcp/governance`. |
+| **`-32011`** | `ToolNotFoundInNamespace`     | Ferramenta solicitada não existe ou não pertence ao namespace ativado.                                       | Invocar `tool_search` para verificar o catálogo e nomes de ferramentas. |
+| **`-32012`** | `TokenBudgetExceeded`         | Volume de tokens excede a janela ativa dos modelos elegíveis; exige chunking/map-reduce.                     | Reduzir escopo abaixo de `max_active_context_tokens` e reenviar.        |
+| **`-32013`** | `ResourceNotFound`            | Sessão, subagente, run ou registro solicitado não foi encontrado.                                            | Consultar listagem ou verificar identificador antes de continuar.       |
 
 ## 6. LINHAS VERMELHAS E ANTI-PATTERNS NAS FERRAMENTAS MCP
 
@@ -1460,6 +1463,32 @@ Em `crates/souls_server/src/mcp/switchboard.rs` (`CANONICAL_SKILLS`), a 16ª ski
 - **`harness_catnap_pulse` (`slice_kind: "obsidian_wiki_sync"`):** Novo micro-slice leve (`0 MB VRAM`, `CATNAP_LIGHT_SLICE_MAX_TEMP_C = 68.0°C`) integrado ao round-robin Catnap (`max_notes = 25` em modo `auto`, `500` em `force_manual`).
 - **`hermes_kanban_audit` (Namespace `ops`, `GET /api/v1/hermes/kanban/audit`, embutido em `GET /api/v1/hermes/customs`):** Inspeção estritamente somente-leitura (`read_only=true`, `create_if_missing=false`) de `<hermes_root>/kanban.db`, expondo contagens reais por `tasks.status`, `active_runs`, `archived_with_residual_block_kind`, `notify_subs_on_archived`, `stale_events_on_archived` e `stale_echo_risk`.
 - **`google_accounts(action="doctor", refresh?)` (`GET /api/v1/google/doctor`):** Inclui a sonda paralela `agy mcp list` (eliminando falso negativo de NotebookLM MCP no Antigravity), redige PII de e-mails nos avisos/notas e documenta `staging/inbox/` para Quick Capture (`BUG-002`).
+
+---
+
+## 11. EXPANSÃO CANÔNICA DA MILESTONE `v0.9.5` — SOULS ANTHROPOPHAGY (`ADR-036`)
+
+> **CATÁLOGO TOTAL CONSOLIDADO (`v0.9.5`):** **104 Ferramentas Canônicas** (**8** Boot Level 0 com `tool_dispatch` + **96** Progressivas sob demanda) + **19 Skills Canônicas** no Two-Stage Semantic Switchboard (`souls_server::mcp::switchboard`).  
+> **REFERÊNCIA ARQUITETURAL:** [ADR-036](file:///Z:/souls_engine/docs/decisions/adrs/ADR-036-Souls-Anthropophagy-Motor-Engenharia-Reversa-e-Dossie-360.md) • Implementação: `crates/souls_server/src/mcp/tools_anthropophagy.rs`, `crates/souls_server/src/mcp/registry.rs`, `crates/souls_anthropophagy/`.
+
+### 11.1 Catálogo do Namespace `anthropophagy` (`is_level_0: false` — 5 Tools)
+
+| **Tool** | **Função Canônica** | **Comportamento de Segurança & Economia** |
+| :--- | :--- | :--- |
+| **`anthropophagy_enqueue`** | Enfileira URLs GitHub ou slugs `owner/repo` em `souls_anthropophagy.db`, com tags, nota inicial e flags `auto_radar` / `auto_triage`. | Rejeita chaves desconhecidas; deduplica repositórios canônicos e valida entrada rigorosamente (`-32007 InvalidInputParameters`). |
+| **`anthropophagy_query`** | Consulta a Super-Tabela via FTS5, views pré-configuradas (`hitl1_triage`, `hitl2_decision`, `action_matrix`, `quarantine_radar`, etc.) ou filtros de licença/classificação. | Modo `compact: true` por padrão; valida `limit` (`1..=200`), `offset`, `sort_by` em whitelist e rejeita chaves desconhecidas. |
+| **`anthropophagy_get_dossier`** | Recupera o Dossiê 360° de um projeto com notas, justificativas e explicabilidade ponderada. | `include_blobs`, `include_essences`, `include_debate`, `include_history` e `include_markdown` são `false` por padrão para preservar tokens. |
+| **`anthropophagy_run_stage`** | Estima custos (`estimate_only: true`) ou dispara execução em segundo plano até o estágio-alvo (`radar_only`, `up_to_triage`, `up_to_harvest`, `up_to_swarm`, `full_to_verdict`, `re_run_stage_only`). | Exige `estimate_only` booleano estrito, teto `max_batch_cost_usd >= 0`, `max_concurrency` (`1..=8`) e escopo explícito (`project_names`, `batch_id`, `status_filter` ou `all_eligible: true`). |
+| **`anthropophagy_promote_to_memory`** | Promove uma solução sintetizada e aprovada para `OrganVault` + memória `STABLE` (`epistemic_memories`) + arestas no `LadybugDB`. | Bloqueia itens não analisados, rejeitados ou embargados salvo `force: true`; **Firewall SPDX fail-closed** bloqueia código para `CopyleftViral`, `Restrictive` e `Unknown` (`ADR-037`). |
+
+- **Governança Persistente MCP (`v0.9.5` / `ADR-037`):** `GET/POST /api/v1/mcp/governance` persiste `disabled_tools` e `domain_overrides` em `Z:\souls_engine\.souls_data\config\mcp_governance.json`, aplicando bloqueio real em `tools/list` e `tools/call` (`-32010`).
+
+### 11.2 19ª Skill Canônica no Switchboard (`switchboard.rs`)
+
+- **Identificador:** `souls-anthropophagy`
+- **Primary Tools (5):** `anthropophagy_enqueue`, `anthropophagy_query`, `anthropophagy_get_dossier`, `anthropophagy_run_stage`, `anthropophagy_promote_to_memory`
+- **Catnap Extension (`v0.9.5`):** `harness_catnap_pulse` passa a aceitar também `slice_kind: "anthropophagy_drift_check"` para verificação `$0.00` via GitHub ETag em ócio.
+
 
 
 
