@@ -79,6 +79,22 @@ fn spdx_license_classifier_enforces_firewall() {
         classify_spdx_license("PERMITTED"),
         LicensePolicyStatus::Unknown
     );
+    assert_eq!(
+        classify_spdx_license("GPL-3.0-only AND (MIT OR Apache-2.0)"),
+        LicensePolicyStatus::CopyleftViral
+    );
+    assert_eq!(
+        classify_spdx_license("(MIT OR Apache-2.0) AND GPL-3.0-only"),
+        LicensePolicyStatus::CopyleftViral
+    );
+    assert_eq!(
+        classify_spdx_license("(GPL-3.0-only AND MIT) OR Apache-2.0"),
+        LicensePolicyStatus::Permissive
+    );
+    assert_eq!(
+        classify_spdx_license("Apache-2.0 WITH LLVM-exception"),
+        LicensePolicyStatus::Permissive
+    );
 }
 
 #[test]
@@ -360,4 +376,104 @@ async fn harvester_clears_readonly_pack_files_detects_copying_agpl_and_hydrates_
         "Expected hydrated stars in blob_09, got: {}",
         b09.payload_text
     );
+}
+
+#[tokio::test]
+async fn alfandega_b_noassertion_unc_skill_library_and_sast_rule_packs() {
+    use souls_anthropophagy::harvester::detect::{scan_repository, StackKind};
+    use souls_anthropophagy::harvester::process::strip_unc_prefix;
+    use souls_anthropophagy::harvester::sast::collect_security_rule_configs;
+    use souls_anthropophagy::GitHubRadarSnapshot;
+
+    // 1. strip_unc_prefix
+    assert_eq!(
+        strip_unc_prefix(Path::new(r"\\?\Z:\souls_engine")),
+        Path::new(r"Z:\souls_engine")
+    );
+    assert_eq!(
+        strip_unc_prefix(Path::new(r"\?\UNC\srv\share\repo")),
+        Path::new(r"\\srv\share\repo")
+    );
+    assert_eq!(
+        strip_unc_prefix(Path::new("//?/C:/temp/repo")),
+        Path::new("C:/temp/repo")
+    );
+
+    // 2. collect_security_rule_configs picks up custom + official rules without _manifest.json
+    let crate_assets = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let rust_configs = collect_security_rule_configs(crate_assets, &[StackKind::Rust]);
+    let joined: Vec<String> = rust_configs
+        .iter()
+        .map(|p| p.to_string_lossy().replace('\\', "/"))
+        .collect();
+    assert!(joined.iter().any(|p| p.ends_with("semgrep/blob_06_security.yml")));
+    assert!(joined.iter().any(|p| p.ends_with("semgrep/rules/soda-golden-patterns.yaml")));
+    assert!(joined.iter().any(|p| p.ends_with("semgrep/rules/soda-toxic-transmutation.yaml")));
+    assert!(joined.iter().any(|p| p.ends_with("official-semgrep-rules/generic")));
+    assert!(joined.iter().any(|p| p.ends_with("official-semgrep-rules/rust")));
+    assert!(!joined.iter().any(|p| p.contains("_manifest.json")));
+
+    // 3. NOASSERTION from GitHub must NOT shadow local AGPL-3.0-only manifest license
+    let tmp = tempdir().unwrap();
+    let repo_dir = tmp.path().join("noassertion_agpl");
+    std::fs::create_dir_all(repo_dir.join("src")).unwrap();
+    std::fs::write(
+        repo_dir.join("Cargo.toml"),
+        "[package]\nname = \"viral\"\nversion = \"0.1.0\"\nlicense = \"AGPL-3.0-only\"\n",
+    )
+    .unwrap();
+    std::fs::write(repo_dir.join("src/lib.rs"), "pub fn ping() -> u8 { 1 }\n").unwrap();
+
+    let store = AnthropophagyStore::open(&tmp.path().join("anthro.db"))
+        .await
+        .unwrap();
+    store
+        .upsert_repo_intake(
+            "acme/noassertion-agpl",
+            "https://github.com/acme/noassertion-agpl",
+            "batch_rad",
+            &[],
+            None,
+        )
+        .await
+        .unwrap();
+    let engine = HarvesterEngine::new(HarvesterConfig::new(tmp.path().join("workspaces")));
+    let noassert_snap = GitHubRadarSnapshot {
+        canonical_project_name: "acme/noassertion-agpl".to_string(),
+        spdx_license: "NOASSERTION".to_string(),
+        license_policy: LicensePolicyStatus::Unknown,
+        ..Default::default()
+    };
+    engine
+        .harvest_local_directory(
+            &store,
+            "acme/noassertion-agpl",
+            "https://github.com/acme/noassertion-agpl",
+            &repo_dir,
+            "v0.1.0",
+            &StrategicFocusConfigDto::default(),
+            Some(&noassert_snap),
+        )
+        .await
+        .unwrap();
+    let d = store
+        .get_dossier("acme/noassertion-agpl", &ScoringWeightsDto::default())
+        .await
+        .unwrap();
+    assert_eq!(d.solution.spdx_license, "AGPL-3.0-only");
+    assert_eq!(d.solution.license_policy_status, LicensePolicyStatus::CopyleftViral);
+
+    // 4. 2-layer SkillLibrary detection without literal SKILL.md
+    let skill_dir = tmp.path().join("prompt_pack");
+    std::fs::create_dir_all(skill_dir.join("prompts")).unwrap();
+    std::fs::create_dir_all(skill_dir.join("skills")).unwrap();
+    std::fs::write(
+        skill_dir.join("README.md"),
+        "# Curated Skills for AI\nReusable prompts for coding agents.\n",
+    )
+    .unwrap();
+    std::fs::write(skill_dir.join("prompts/triage.md"), "# Triage Prompt\n").unwrap();
+    std::fs::write(skill_dir.join("skills/review.md"), "# Review Skill\n").unwrap();
+    let scanned_skill = scan_repository(&skill_dir).unwrap();
+    assert_eq!(scanned_skill.repo_kind, RepoKind::SkillLibrary);
 }

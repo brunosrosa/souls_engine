@@ -104,6 +104,10 @@ async fn intake_dedup_and_hitl_decisions_preserve_human_fields() {
         .unwrap();
     assert!(!inserted_again);
 
+    // Synthesize initial solution first so Gate 2 transition (`ApprovedForDeepAnalysis`) is valid
+    let sol_v1 = make_sample_solution("acme/alpha", "v1.1.0");
+    store.upsert_solution(&sol_v1).await.unwrap();
+
     let next = store
         .set_human_decision(&HumanDecisionUpdateDto {
             project_name: "acme/alpha".to_string(),
@@ -116,7 +120,7 @@ async fn intake_dedup_and_hitl_decisions_preserve_human_fields() {
         .unwrap();
     assert_eq!(next, PipelineStatus::ApprovedForDeepAnalysis);
 
-    // Re-upserting solution must NOT overwrite human_decision / human_notes / human_priority
+    // Re-upserting solution must NOT overwrite Gate 2 human_decision / human_notes / human_priority
     let sol = make_sample_solution("acme/alpha", "v1.2.0");
     store.upsert_solution(&sol).await.unwrap();
 
@@ -648,4 +652,223 @@ async fn radar_meta_preserves_copyleft_and_undo_restores_hitl_queue() {
         .await
         .unwrap();
     assert_eq!(undone_gate2, PipelineStatus::ReadyForHitlDecision);
+}
+
+#[tokio::test]
+async fn alfandega_general_store_state_machine_quarantine_and_runs_filtering() {
+    let dir = tempdir().unwrap();
+    let store = AnthropophagyStore::open(&dir.path().join("anthro.db"))
+        .await
+        .unwrap();
+
+    // 1. Pre-synthesis CopyleftViral, Restrictive, and Drift repos MUST appear in vw_quarantine_radar
+    store
+        .upsert_repo_intake(
+            "acme/pre-gpl",
+            "https://github.com/acme/pre-gpl",
+            "batch_alpha",
+            &[],
+            None,
+        )
+        .await
+        .unwrap();
+    store
+        .update_repo_radar_meta(
+            "acme/pre-gpl",
+            None,
+            Some("v1.0.0"),
+            false,
+            200,
+            "GPL-3.0-only",
+            LicensePolicyStatus::CopyleftViral,
+        )
+        .await
+        .unwrap();
+
+    store
+        .upsert_repo_intake(
+            "acme/pre-busl",
+            "https://github.com/acme/pre-busl",
+            "batch_alpha",
+            &[],
+            None,
+        )
+        .await
+        .unwrap();
+    store
+        .update_repo_radar_meta(
+            "acme/pre-busl",
+            None,
+            Some("v2.0.0"),
+            false,
+            150,
+            "BUSL-1.1",
+            LicensePolicyStatus::Restrictive,
+        )
+        .await
+        .unwrap();
+
+    store
+        .upsert_repo_intake(
+            "acme/pre-drift",
+            "https://github.com/acme/pre-drift",
+            "batch_beta",
+            &[],
+            None,
+        )
+        .await
+        .unwrap();
+    store
+        .update_repo_radar_meta(
+            "acme/pre-drift",
+            None,
+            Some("v2.1.0"),
+            true,
+            90,
+            "MIT",
+            LicensePolicyStatus::Permissive,
+        )
+        .await
+        .unwrap();
+
+    let ov = store.get_overview_metrics().await.unwrap();
+    assert_eq!(ov.quarantine_count, 3);
+    let q_page = store
+        .query_solutions(&AnthropophagyQueryFilterDto {
+            view: AnthropophagyViewPreset::QuarantineRadar,
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    assert_eq!(q_page.total_count, 3);
+
+    // 2. Gate 1 vs Gate 2 transition guards
+    let err_gate2_early = store
+        .set_human_decision(&HumanDecisionUpdateDto {
+            project_name: "acme/pre-drift".to_string(),
+            decision: HumanDecision::ApprovedForDeepAnalysis,
+            priority: None,
+            notes: None,
+            user_tags: None,
+        })
+        .await;
+    assert!(matches!(err_gate2_early, Err(AnthropophagyError::Validation(_))));
+
+    let mut synth = make_sample_solution("acme/pre-drift", "v2.1.0");
+    synth.batch_id = "batch_beta".to_string();
+    store.upsert_solution(&synth).await.unwrap();
+    let err_gate1_late = store
+        .set_human_decision(&HumanDecisionUpdateDto {
+            project_name: "acme/pre-drift".to_string(),
+            decision: HumanDecision::ApprovedForHarvest,
+            priority: None,
+            notes: None,
+            user_tags: None,
+        })
+        .await;
+    assert!(matches!(err_gate1_late, Err(AnthropophagyError::Validation(_))));
+
+    // 3. Undo on IntakePending -> Rejected restores IntakePending
+    store
+        .upsert_repo_intake(
+            "acme/undo-intake",
+            "https://github.com/acme/undo-intake",
+            "batch_alpha",
+            &[],
+            None,
+        )
+        .await
+        .unwrap();
+    let rej_st = store
+        .set_human_decision(&HumanDecisionUpdateDto {
+            project_name: "acme/undo-intake".to_string(),
+            decision: HumanDecision::Rejected,
+            priority: None,
+            notes: None,
+            user_tags: None,
+        })
+        .await
+        .unwrap();
+    assert_eq!(rej_st, PipelineStatus::Rejected);
+    let restored_st = store
+        .set_human_decision(&HumanDecisionUpdateDto {
+            project_name: "acme/undo-intake".to_string(),
+            decision: HumanDecision::Undecided,
+            priority: None,
+            notes: None,
+            user_tags: None,
+        })
+        .await
+        .unwrap();
+    assert_eq!(restored_st, PipelineStatus::IntakePending);
+
+    // 4. Priority-only update preserves StageError without overwriting pipeline_status
+    store
+        .update_repo_status(
+            "acme/pre-gpl",
+            PipelineStatus::StageError,
+            Some(AnthropophagyStage::ScoutTriage),
+            Some("Simulated error"),
+            true,
+        )
+        .await
+        .unwrap();
+    let prio_st = store
+        .set_human_decision(&HumanDecisionUpdateDto {
+            project_name: "acme/pre-gpl".to_string(),
+            decision: HumanDecision::Undecided,
+            priority: Some(HumanPriority::P1High),
+            notes: None,
+            user_tags: None,
+        })
+        .await
+        .unwrap();
+    assert_eq!(prio_st, PipelineStatus::StageError);
+
+    // 5. get_dossier filters runs by repository's batch_id
+    store
+        .record_run_start(&AnthropophagyRunRecordDto {
+            run_id: "run_alpha".to_string(),
+            batch_id: "batch_alpha".to_string(),
+            target_stage: RunTargetStage::RadarOnly,
+            status: "completed".to_string(),
+            repos_total: 1,
+            repos_completed: 1,
+            repos_failed: 0,
+            input_tokens: 0,
+            cached_input_tokens: 0,
+            output_tokens: 0,
+            total_cost_usd: 0.0,
+            max_budget_usd: 0.0,
+            started_at: 100,
+            finished_at: Some(101),
+        })
+        .await
+        .unwrap();
+    store
+        .record_run_start(&AnthropophagyRunRecordDto {
+            run_id: "run_beta".to_string(),
+            batch_id: "batch_beta".to_string(),
+            target_stage: RunTargetStage::FullToVerdict,
+            status: "completed".to_string(),
+            repos_total: 1,
+            repos_completed: 1,
+            repos_failed: 0,
+            input_tokens: 0,
+            cached_input_tokens: 0,
+            output_tokens: 0,
+            total_cost_usd: 0.0,
+            max_budget_usd: 0.0,
+            started_at: 200,
+            finished_at: Some(201),
+        })
+        .await
+        .unwrap();
+
+    let dossier_beta = store
+        .get_dossier("acme/pre-drift", &ScoringWeightsDto::default())
+        .await
+        .unwrap();
+    assert_eq!(dossier_beta.runs.len(), 1);
+    assert_eq!(dossier_beta.runs[0].run_id, "run_beta");
 }

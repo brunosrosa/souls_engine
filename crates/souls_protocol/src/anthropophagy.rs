@@ -262,6 +262,26 @@ pub enum LicensePolicyStatus {
     Unknown,
 }
 
+impl LicensePolicyStatus {
+    /// Fail-closed SPDX policy gate: only explicitly `Permissive` repositories
+    /// are allowed to undergo direct code/organ absorption.
+    #[must_use]
+    pub const fn blocks_code_absorption(self) -> bool {
+        matches!(self, Self::CopyleftViral | Self::Restrictive | Self::Unknown)
+    }
+
+    /// Returns the clean-room firewall banner prepended when code absorption is blocked.
+    #[must_use]
+    pub const fn firewall_banner(self) -> &'static str {
+        match self {
+            Self::CopyleftViral => "[CLEAN-ROOM CONCEPT ONLY — COPYLEFT FIREWALL]\n\n",
+            Self::Restrictive => "[CLEAN-ROOM CONCEPT ONLY — RESTRICTIVE LICENSE FIREWALL]\n\n",
+            Self::Unknown => "[CLEAN-ROOM CONCEPT ONLY — UNKNOWN LICENSE FIREWALL]\n\n",
+            Self::Permissive => "",
+        }
+    }
+}
+
 /// High-level nature of the analyzed repository detected by Harvester.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
@@ -290,6 +310,21 @@ pub enum TerminalClassification {
     Unknown,
 }
 
+impl TerminalClassification {
+    /// Returns `true` when this terminal classification implies absorbing source/implementation artifacts.
+    #[must_use]
+    pub const fn is_code_absorption(self) -> bool {
+        matches!(
+            self,
+            Self::StackCorePlanA1
+                | Self::StackCorePlanA2
+                | Self::StackCorePlanB
+                | Self::IntegrateAsComponent
+                | Self::AbsorbPartially
+        )
+    }
+}
+
 /// Primary cannibalization mechanism prescribed for the target repository.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
@@ -310,6 +345,25 @@ pub enum CannibalizationAction {
     NoAbsorption,
     #[default]
     Unknown,
+}
+
+impl CannibalizationAction {
+    /// Returns `true` when this action prescribes concrete code/schema/mechanism absorption.
+    #[must_use]
+    pub const fn is_code_absorption(self) -> bool {
+        matches!(
+            self,
+            Self::RustCrateModule
+                | Self::McpTool
+                | Self::ProceduralSkill
+                | Self::DashboardSpaSurface
+                | Self::MemoryDdlGraphSchema
+                | Self::EvolutiveHarnessFiber
+                | Self::LifeAutomationWorkflow
+                | Self::DataModelSchema
+                | Self::SandboxMechanism
+        )
+    }
 }
 
 /// Unified macro-category resolving legacy Scout (47) vs Synthesizer (8) divergence.
@@ -2043,5 +2097,65 @@ mod tests {
         assert_eq!(canon_empty.updated_at, 0);
         assert!(canon_empty.priorities_markdown.is_empty());
         assert!(canon_empty.deprioritize_markdown.is_empty());
+    }
+
+    #[test]
+    fn license_firewall_helpers_fail_closed_for_non_permissive_and_classify_actions() {
+        assert!(!LicensePolicyStatus::Permissive.blocks_code_absorption());
+        assert!(LicensePolicyStatus::Permissive.firewall_banner().is_empty());
+
+        for blocked in [
+            LicensePolicyStatus::CopyleftViral,
+            LicensePolicyStatus::Restrictive,
+            LicensePolicyStatus::Unknown,
+        ] {
+            assert!(blocked.blocks_code_absorption());
+            assert!(!blocked.firewall_banner().is_empty());
+        }
+
+        for code_action in [
+            CannibalizationAction::RustCrateModule,
+            CannibalizationAction::McpTool,
+            CannibalizationAction::ProceduralSkill,
+            CannibalizationAction::DashboardSpaSurface,
+            CannibalizationAction::MemoryDdlGraphSchema,
+            CannibalizationAction::EvolutiveHarnessFiber,
+            CannibalizationAction::LifeAutomationWorkflow,
+            CannibalizationAction::DataModelSchema,
+            CannibalizationAction::SandboxMechanism,
+        ] {
+            assert!(code_action.is_code_absorption());
+        }
+
+        for non_code_action in [
+            CannibalizationAction::PromptHeuristicSeed,
+            CannibalizationAction::ProtocolStandard,
+            CannibalizationAction::Concept,
+            CannibalizationAction::UxPattern,
+            CannibalizationAction::NoAbsorption,
+            CannibalizationAction::Unknown,
+        ] {
+            assert!(!non_code_action.is_code_absorption());
+        }
+
+        for code_term in [
+            TerminalClassification::StackCorePlanA1,
+            TerminalClassification::StackCorePlanA2,
+            TerminalClassification::StackCorePlanB,
+            TerminalClassification::IntegrateAsComponent,
+            TerminalClassification::AbsorbPartially,
+        ] {
+            assert!(code_term.is_code_absorption());
+        }
+
+        for non_code_term in [
+            TerminalClassification::AbsorbConcept,
+            TerminalClassification::UseAsInspirationOnly,
+            TerminalClassification::Reject,
+            TerminalClassification::ShortCircuit,
+            TerminalClassification::Unknown,
+        ] {
+            assert!(!non_code_term.is_code_absorption());
+        }
     }
 }

@@ -300,10 +300,8 @@ impl CloudArenaRepository {
                         best_val = Some(entry);
                     }
                 }
-                "UltraLowCost" => {
-                    if ultra_low.is_none() {
-                        ultra_low = Some(entry);
-                    }
+                "UltraLowCost" if ultra_low.is_none() => {
+                    ultra_low = Some(entry);
                 }
                 _ => {}
             }
@@ -339,11 +337,23 @@ fn normalize_hermes_provider_slug(raw: &str) -> String {
     let lower = raw.trim().to_lowercase();
     if lower.contains("nous") {
         "nous".to_string()
-    } else if lower.contains("openrouter") {
-        "openrouter".to_string()
-    } else if lower.is_empty() {
+    } else if lower.is_empty() || lower.contains("openrouter") {
         "openrouter".to_string()
     } else {
         lower
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_normalize_hermes_provider_slug() {
+        assert_eq!(normalize_hermes_provider_slug("Nous Portal"), "nous");
+        assert_eq!(normalize_hermes_provider_slug("openrouter_api"), "openrouter");
+        assert_eq!(normalize_hermes_provider_slug(""), "openrouter");
+        assert_eq!(normalize_hermes_provider_slug("   "), "openrouter");
+        assert_eq!(normalize_hermes_provider_slug("deepseek"), "deepseek");
     }
 }

@@ -84,11 +84,17 @@ pub enum JsonParserState {
     SyntaxError,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ContainerKind {
+    Object,
+    Array,
+}
+
 /// High-throughput streaming constraint decoder with sub-50µs logit masking and in-stream healing.
 #[derive(Debug, Clone)]
 pub struct StreamConstraintDecoder {
     state: JsonParserState,
-    depth: usize,
+    containers: Vec<ContainerKind>,
     buffer: String,
     pub expected_keys: HashSet<String>,
     pub seen_keys: HashSet<String>,
@@ -109,7 +115,7 @@ impl StreamConstraintDecoder {
 
         Self {
             state: JsonParserState::ExpectRoot,
-            depth: 0,
+            containers: Vec::new(),
             buffer: String::with_capacity(1024),
             expected_keys,
             seen_keys: HashSet::new(),
@@ -121,7 +127,7 @@ impl StreamConstraintDecoder {
     pub fn unconstrained_json() -> Self {
         Self {
             state: JsonParserState::ExpectRoot,
-            depth: 0,
+            containers: Vec::new(),
             buffer: String::with_capacity(1024),
             expected_keys: HashSet::new(),
             seen_keys: HashSet::new(),
@@ -179,6 +185,9 @@ impl StreamConstraintDecoder {
                 mask.allow(b'"');
                 mask.allow(b'{');
                 mask.allow(b'[');
+                if self.containers.last() == Some(&ContainerKind::Array) {
+                    mask.allow(b']');
+                }
                 mask.allow(b't'); // true
                 mask.allow(b'f'); // false
                 mask.allow(b'n'); // null
@@ -218,8 +227,11 @@ impl StreamConstraintDecoder {
                 mask.allow(b'+');
                 mask.allow(b'-');
                 mask.allow(b',');
-                mask.allow(b'}');
-                mask.allow(b']');
+                match self.containers.last() {
+                    Some(ContainerKind::Object) => mask.allow(b'}'),
+                    Some(ContainerKind::Array) => mask.allow(b']'),
+                    None => {}
+                }
                 mask.allow(b' ');
                 mask.allow(b'\n');
             }
@@ -228,14 +240,20 @@ impl StreamConstraintDecoder {
                     mask.allow(b);
                 }
                 mask.allow(b',');
-                mask.allow(b'}');
-                mask.allow(b']');
+                match self.containers.last() {
+                    Some(ContainerKind::Object) => mask.allow(b'}'),
+                    Some(ContainerKind::Array) => mask.allow(b']'),
+                    None => {}
+                }
                 mask.allow(b' ');
             }
             JsonParserState::ExpectObjectCommaOrEnd => {
                 mask.allow(b',');
-                mask.allow(b'}');
-                mask.allow(b']');
+                match self.containers.last() {
+                    Some(ContainerKind::Object) => mask.allow(b'}'),
+                    Some(ContainerKind::Array) => mask.allow(b']'),
+                    None => {}
+                }
                 mask.allow(b' ');
                 mask.allow(b'\n');
                 mask.allow(b'\t');
@@ -274,12 +292,12 @@ impl StreamConstraintDecoder {
         match self.state {
             JsonParserState::ExpectRoot => match b {
                 b'{' => {
-                    self.depth += 1;
+                    self.containers.push(ContainerKind::Object);
                     self.state = JsonParserState::ExpectObjectKeyOrEnd;
                     true
                 }
                 b'[' => {
-                    self.depth += 1;
+                    self.containers.push(ContainerKind::Array);
                     self.state = JsonParserState::ExpectValue;
                     true
                 }
@@ -292,8 +310,11 @@ impl StreamConstraintDecoder {
                     true
                 }
                 b'}' => {
-                    self.depth = self.depth.saturating_sub(1);
-                    if self.depth == 0 {
+                    if self.containers.last() != Some(&ContainerKind::Object) {
+                        return false;
+                    }
+                    self.containers.pop();
+                    if self.containers.is_empty() {
                         self.state = JsonParserState::Complete;
                     } else {
                         self.state = JsonParserState::ExpectObjectCommaOrEnd;
@@ -331,13 +352,25 @@ impl StreamConstraintDecoder {
                     true
                 }
                 b'{' => {
-                    self.depth += 1;
+                    self.containers.push(ContainerKind::Object);
                     self.state = JsonParserState::ExpectObjectKeyOrEnd;
                     true
                 }
                 b'[' => {
-                    self.depth += 1;
+                    self.containers.push(ContainerKind::Array);
                     self.state = JsonParserState::ExpectValue;
+                    true
+                }
+                b']' => {
+                    if self.containers.last() != Some(&ContainerKind::Array) {
+                        return false;
+                    }
+                    self.containers.pop();
+                    if self.containers.is_empty() {
+                        self.state = JsonParserState::Complete;
+                    } else {
+                        self.state = JsonParserState::ExpectObjectCommaOrEnd;
+                    }
                     true
                 }
                 b't' | b'f' | b'n' => {
@@ -367,13 +400,35 @@ impl StreamConstraintDecoder {
             }
             JsonParserState::InNumber => match b {
                 b'0'..=b'9' | b'.' | b'e' | b'E' | b'+' | b'-' => true,
-                b',' => {
-                    self.state = JsonParserState::ExpectObjectKeyOrEnd;
+                b',' => match self.containers.last() {
+                    Some(ContainerKind::Object) => {
+                        self.state = JsonParserState::ExpectObjectKeyOrEnd;
+                        true
+                    }
+                    Some(ContainerKind::Array) => {
+                        self.state = JsonParserState::ExpectValue;
+                        true
+                    }
+                    None => false,
+                },
+                b'}' => {
+                    if self.containers.last() != Some(&ContainerKind::Object) {
+                        return false;
+                    }
+                    self.containers.pop();
+                    if self.containers.is_empty() {
+                        self.state = JsonParserState::Complete;
+                    } else {
+                        self.state = JsonParserState::ExpectObjectCommaOrEnd;
+                    }
                     true
                 }
-                b'}' | b']' => {
-                    self.depth = self.depth.saturating_sub(1);
-                    if self.depth == 0 {
+                b']' => {
+                    if self.containers.last() != Some(&ContainerKind::Array) {
+                        return false;
+                    }
+                    self.containers.pop();
+                    if self.containers.is_empty() {
                         self.state = JsonParserState::Complete;
                     } else {
                         self.state = JsonParserState::ExpectObjectCommaOrEnd;
@@ -388,13 +443,35 @@ impl StreamConstraintDecoder {
             },
             JsonParserState::InLiteral => match b {
                 b'a'..=b'z' => true,
-                b',' => {
-                    self.state = JsonParserState::ExpectObjectKeyOrEnd;
+                b',' => match self.containers.last() {
+                    Some(ContainerKind::Object) => {
+                        self.state = JsonParserState::ExpectObjectKeyOrEnd;
+                        true
+                    }
+                    Some(ContainerKind::Array) => {
+                        self.state = JsonParserState::ExpectValue;
+                        true
+                    }
+                    None => false,
+                },
+                b'}' => {
+                    if self.containers.last() != Some(&ContainerKind::Object) {
+                        return false;
+                    }
+                    self.containers.pop();
+                    if self.containers.is_empty() {
+                        self.state = JsonParserState::Complete;
+                    } else {
+                        self.state = JsonParserState::ExpectObjectCommaOrEnd;
+                    }
                     true
                 }
-                b'}' | b']' => {
-                    self.depth = self.depth.saturating_sub(1);
-                    if self.depth == 0 {
+                b']' => {
+                    if self.containers.last() != Some(&ContainerKind::Array) {
+                        return false;
+                    }
+                    self.containers.pop();
+                    if self.containers.is_empty() {
                         self.state = JsonParserState::Complete;
                     } else {
                         self.state = JsonParserState::ExpectObjectCommaOrEnd;
@@ -408,13 +485,33 @@ impl StreamConstraintDecoder {
                 _ => false,
             },
             JsonParserState::ExpectObjectCommaOrEnd => match b {
-                b',' => {
-                    self.state = JsonParserState::ExpectObjectKeyOrEnd;
+                b',' => match self.containers.last() {
+                    Some(ContainerKind::Object) => {
+                        self.state = JsonParserState::ExpectObjectKeyOrEnd;
+                        true
+                    }
+                    Some(ContainerKind::Array) => {
+                        self.state = JsonParserState::ExpectValue;
+                        true
+                    }
+                    None => false,
+                },
+                b'}' => {
+                    if self.containers.last() != Some(&ContainerKind::Object) {
+                        return false;
+                    }
+                    self.containers.pop();
+                    if self.containers.is_empty() {
+                        self.state = JsonParserState::Complete;
+                    }
                     true
                 }
-                b'}' | b']' => {
-                    self.depth = self.depth.saturating_sub(1);
-                    if self.depth == 0 {
+                b']' => {
+                    if self.containers.last() != Some(&ContainerKind::Array) {
+                        return false;
+                    }
+                    self.containers.pop();
+                    if self.containers.is_empty() {
                         self.state = JsonParserState::Complete;
                     }
                     true
@@ -596,5 +693,24 @@ mod tests {
             "Logit mask application took {}µs (must be < 50µs)",
             elapsed.as_micros()
         );
+    }
+
+    #[test]
+    fn test_stream_constraint_decoder_arrays_and_nested_containers() {
+        for valid in [
+            "[]",
+            "[1, 2, 3]",
+            r#"["a", "b"]"#,
+            r#"{"items": [1, "x", true, {"k": [2, 3]}]}"#,
+        ] {
+            let mut d = StreamConstraintDecoder::unconstrained_json();
+            assert!(d.feed(valid), "expected valid JSON array case: {valid}");
+            assert_eq!(d.state, JsonParserState::Complete);
+        }
+
+        for invalid in [r#"{"a": [1}}"#, "[1, 2}"] {
+            let mut d = StreamConstraintDecoder::unconstrained_json();
+            assert!(!d.feed(invalid), "expected delimiter mismatch to fail: {invalid}");
+        }
     }
 }

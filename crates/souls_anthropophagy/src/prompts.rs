@@ -3,7 +3,7 @@
 //! Keeps editable analytical criteria (`PromptOverridesDto`) strictly separated from locked JSON
 //! contracts, and places variable repository inputs strictly in the prompt suffix.
 
-use souls_protocol::PromptOverridesDto;
+use souls_protocol::{PromptOverridesDto, RepoKind};
 
 fn with_override(default_criteria: &str, custom: Option<&str>) -> String {
     match custom.map(str::trim).filter(|s| !s.is_empty()) {
@@ -92,11 +92,31 @@ pub fn distiller_system_prompt(artifact_type: &str, overrides: &PromptOverridesD
     )
 }
 
-/// Builds `(system_prompt, user_prompt)` for Stage 4b Swarm Lenses (`product_ux`, `architecture`, `operations`).
+/// Builds `(system_prompt, user_prompt)` for Stage 4b Swarm Lenses (`product_ux`, `architecture`, `operations`),
+/// delegating with `RepoKind::CodeRepo` by default.
 pub fn lens_prompts(
     lens_name: &str,
     overrides: &PromptOverridesDto,
     project_name: &str,
+    intake_note: Option<&str>,
+    package_text: &str,
+) -> (String, String) {
+    lens_prompts_for_repo_kind(
+        lens_name,
+        overrides,
+        project_name,
+        RepoKind::CodeRepo,
+        intake_note,
+        package_text,
+    )
+}
+
+/// Builds `(system_prompt, user_prompt)` for Stage 4b Swarm Lenses tailored to the repository's `RepoKind`.
+pub fn lens_prompts_for_repo_kind(
+    lens_name: &str,
+    overrides: &PromptOverridesDto,
+    project_name: &str,
+    repo_kind: RepoKind,
     intake_note: Option<&str>,
     package_text: &str,
 ) -> (String, String) {
@@ -121,11 +141,20 @@ pub fn lens_prompts(
         ),
     };
 
+    let kind_guidance = match repo_kind {
+        RepoKind::SkillLibrary | RepoKind::ContentRepo => match lens_name {
+            "product_ux" => "\n\n## Content/Skill Repo Directive\nThis repository is a prompt/skill/content collection rather than compiled runtime code. Evaluate its prompt I/O contracts, trigger precision, workflow ergonomics, and direct reusability as a Souls Engine Procedural Skill (`.agents/skills/`).",
+            "architecture" => "\n\n## Content/Skill Repo Directive\nThis repository is a SkillLibrary/ContentRepo without heavy native source code. Do NOT invent or force-fit a Rust crate extraction; instead inspect skill decomposition, progressive-disclosure structure, `target_crates` (prefer `none` or `souls_server` for Switchboard wiring), and conceptual novelty over existing Souls skills.",
+            _ => "\n\n## Content/Skill Repo Directive\nThis repository is a SkillLibrary/ContentRepo. Explicitly audit prompt-injection / untrusted-instruction surface inside markdown/prompts, temporal drift / dead external links, and ongoing human curation burden.",
+        },
+        RepoKind::CodeRepo | RepoKind::Unknown => "",
+    };
+
     let criteria = with_override(base_criteria, custom_ov);
     let system = format!(
         "You are {role} for Souls Anthropophagy (Souls Engine v0.9.5).\n\
          Use the Living Constitution (`blob_10`) provided in cached context.\n\
-         {criteria}\n\n\
+         {criteria}{kind_guidance}\n\n\
          Return STRICTLY a valid JSON object with:\n\
          - \"lens_summary\": sharp analytical synthesis in PT-BR (max 1200 chars)\n\
          - \"key_findings\": [\"3-6 concise bullets in PT-BR\"]\n\

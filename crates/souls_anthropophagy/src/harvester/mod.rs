@@ -8,6 +8,8 @@ pub mod process;
 pub mod sast;
 pub mod workspace;
 
+pub use crate::harvester::process::strip_unc_prefix;
+
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -115,6 +117,7 @@ impl HarvesterEngine {
         {
             Ok(sha) => sha,
             Err(err) => {
+                ws.cleanup().await;
                 let _ = store
                     .update_repo_status(
                         project_name,
@@ -273,8 +276,13 @@ impl HarvesterEngine {
 
         let effective_spdx = effective_radar
             .as_ref()
-            .map(|r| r.spdx_license.clone())
-            .filter(|s| !s.trim().is_empty())
+            .map(|r| r.spdx_license.trim().to_string())
+            .filter(|s| {
+                !s.is_empty()
+                    && !s.eq_ignore_ascii_case("NOASSERTION")
+                    && !s.eq_ignore_ascii_case("NONE")
+                    && !s.eq_ignore_ascii_case("UNKNOWN")
+            })
             .or(inferred_spdx)
             .unwrap_or_default();
         let license_policy_str = serde_json::to_value(classify_spdx_license(&effective_spdx))

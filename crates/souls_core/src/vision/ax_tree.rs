@@ -479,6 +479,23 @@ pub fn standard_base64_encode(input: &[u8]) -> String {
     out
 }
 
+/// Escapes a string for safe interpolation inside a PowerShell single-quoted literal (`'...'`),
+/// neutralizing both ASCII `'` and Unicode curly single quotes (`\u{2018}`..`\u{201B}`)
+/// which the PowerShell lexer treats as string delimiters.
+#[cfg(windows)]
+#[must_use]
+pub(crate) fn escape_powershell_single_quoted(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    for ch in input.chars() {
+        match ch {
+            '\0' => {}
+            '\'' | '\u{2018}' | '\u{2019}' | '\u{201A}' | '\u{201B}' => out.push_str("''"),
+            other => out.push(other),
+        }
+    }
+    out
+}
+
 /// Encodes a PowerShell script as UTF-16LE Base64 for `-EncodedCommand`.
 #[cfg(windows)]
 pub(crate) fn encode_powershell_utf16le_base64(script: &str) -> String {
@@ -519,6 +536,9 @@ pub(crate) fn run_bounded_subprocess(
     let mut child = cmd.spawn().map_err(|e| {
         CoreError::SubprocessError(format!("Failed to spawn subprocess '{program}': {e}"))
     })?;
+    let _job_guard = crate::subprocess_guard::WindowsJobGuard::new()
+        .ok()
+        .and_then(|g| g.assign_std_child(&child).ok().map(|()| g));
 
     let stdout_pipe = child.stdout.take();
     let stderr_pipe = child.stderr.take();
@@ -752,8 +772,18 @@ fn build_deterministic_test_ax_tree(target_window: Option<&str>) -> AXNode {
     desktop
 }
 
+const MAX_UIA_JSON_DEPTH: usize = 32;
+
 #[cfg(windows)]
 fn parse_uia_json_node(val: &serde_json::Value) -> Option<AXNode> {
+    parse_uia_json_node_bounded(val, 0)
+}
+
+#[cfg(windows)]
+fn parse_uia_json_node_bounded(val: &serde_json::Value, depth: usize) -> Option<AXNode> {
+    if depth > MAX_UIA_JSON_DEPTH {
+        return None;
+    }
     let id = val
         .get("id")
         .and_then(|v| v.as_str())
@@ -807,7 +837,7 @@ fn parse_uia_json_node(val: &serde_json::Value) -> Option<AXNode> {
 
     if let Some(children) = val.get("children").and_then(|v| v.as_array()) {
         for child in children {
-            if let Some(c) = parse_uia_json_node(child) {
+            if let Some(c) = parse_uia_json_node_bounded(child, depth + 1) {
                 node.add_child(c);
             }
         }
@@ -821,9 +851,7 @@ fn capture_windows_uia_live(
     target_window: Option<&str>,
     cursor_pos: Option<(f64, f64)>,
 ) -> AXNode {
-    let target_escaped = target_window
-        .unwrap_or("")
-        .replace('\'', "''");
+    let target_escaped = escape_powershell_single_quoted(target_window.unwrap_or(""));
     let cursor_script = if let Some((cx, cy)) = cursor_pos {
         format!("$useCursor = $true; $cx = {cx}; $cy = {cy};")
     } else {
@@ -1000,6 +1028,17 @@ pub fn capture_live_windows_ax_tree(
             AXNode::new("win_non_windows", "Window", [0.0, 0.0, 1920.0, 1080.0])
                 .with_name(target_window.unwrap_or("Non-Windows Host")),
         )
+    }
+}
+
+#[cfg(all(test, windows))]
+mod ps_escape_tests {
+    use super::*;
+
+    #[test]
+    fn test_escape_powershell_single_quoted_neutralizes_ascii_and_curly_quotes() {
+        let malicious = "a'b\u{2018}c\u{2019}d\u{201A}e\u{201B}f\0g";
+        assert_eq!(escape_powershell_single_quoted(malicious), "a''b''c''d''e''fg");
     }
 }
 

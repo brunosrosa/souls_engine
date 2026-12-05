@@ -28,8 +28,10 @@ pub fn default_hermes_models_dir() -> PathBuf {
             .join("Local")
             .join("hermes")
             .join("models")
+    } else if let Ok(home_dir) = std::env::var("HOME") {
+        PathBuf::from(home_dir).join(".hermes").join("models")
     } else {
-        PathBuf::from(r"C:\Users\rosas\AppData\Local\hermes\models")
+        PathBuf::from(r"Z:\souls_engine\.souls_data\hermes_models")
     }
 }
 
@@ -77,15 +79,13 @@ pub fn sync_hermes_model_links(
             if path.is_file() {
                 if let Some(file_name) = path.file_name() {
                     let name_str = file_name.to_string_lossy().to_string();
-                    if name_str.ends_with(".gguf") {
-                        if !expected_files.contains_key(&name_str) {
-                            // File not in active set -> Purge!
-                            if let Err(e) = std::fs::remove_file(&path) {
-                                warn!("Failed to purge obsolete Hermes link {}: {}", path.display(), e);
-                            } else {
-                                info!("Purged obsolete Hermes model link: {}", name_str);
-                                report.links_removed += 1;
-                            }
+                    if name_str.ends_with(".gguf") && !expected_files.contains_key(&name_str) {
+                        // File not in active set -> Purge!
+                        if let Err(e) = std::fs::remove_file(&path) {
+                            warn!("Failed to purge obsolete Hermes link {}: {}", path.display(), e);
+                        } else {
+                            info!("Purged obsolete Hermes model link: {}", name_str);
+                            report.links_removed += 1;
                         }
                     }
                 }

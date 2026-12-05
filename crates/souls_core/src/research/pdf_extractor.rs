@@ -343,7 +343,9 @@ fn clean_pdf_string(obj: &lopdf::Object) -> Option<String> {
             if bytes.starts_with(&[0xFE, 0xFF]) {
                 // UTF-16BE
                 let u16_chars: Vec<u16> = bytes[2..]
-                    .chunks_exact(2)
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
                     .map(|pair| ((pair[0] as u16) << 8) | (pair[1] as u16))
                     .collect();
                 String::from_utf16(&u16_chars).ok()
@@ -364,7 +366,6 @@ fn clean_pdf_string(obj: &lopdf::Object) -> Option<String> {
 /// 2. Performs SipHash deduplication against the research registry.
 /// 3. Chunks the document into sliding window passages (~500 words).
 /// 4. Ranks the passages using Okapi BM25 against the Scout's query.
-#[must_use]
 pub fn process_raw_pdf_passage(
     pdf_bytes: &[u8],
     source_id: &str,

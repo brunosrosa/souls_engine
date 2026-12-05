@@ -94,6 +94,11 @@ impl AnthropophagyStore {
             .connect_with(options)
             .await?;
 
+        // Drop and recreate views on open so schema view updates apply seamlessly to existing DBs.
+        sqlx::raw_sql("DROP VIEW IF EXISTS vw_quarantine_radar;")
+            .execute(&pool)
+            .await?;
+
         sqlx::raw_sql(ANTHROPOPHAGY_DDL_MANIFEST)
             .execute(&pool)
             .await?;
@@ -726,6 +731,9 @@ impl AnthropophagyStore {
             .last_completed_stage
             .map(|s| s.as_str().to_string());
 
+        let is_complete_synthesis = solution.sgr_checkpoint_block == 5
+            && solution.pipeline_status == PipelineStatus::ReadyForHitlDecision;
+
         sqlx::query(
             "UPDATE anthropophagy_repos SET
                 analyzed_version = CASE WHEN ? != '' THEN ? ELSE analyzed_version END,
@@ -737,6 +745,7 @@ impl AnthropophagyStore {
                 stack_base_json = ?,
                 repo_kind = ?,
                 pipeline_status = CASE WHEN pipeline_status = 'rejected' THEN pipeline_status ELSE ? END,
+                human_decision = CASE WHEN ? = 1 AND human_decision = 'approved_for_harvest' THEN 'undecided' ELSE human_decision END,
                 last_completed_stage = COALESCE(?, last_completed_stage),
                 last_error = ?,
                 updated_at = ?
@@ -755,6 +764,7 @@ impl AnthropophagyStore {
         .bind(&stack_base_json)
         .bind(&repo_kind_str)
         .bind(solution.pipeline_status.as_str())
+        .bind(if is_complete_synthesis { 1i64 } else { 0i64 })
         .bind(last_stage_str)
         .bind(&solution.last_error)
         .bind(now)
@@ -1478,25 +1488,53 @@ impl AnthropophagyStore {
 
         let mut out = Vec::with_capacity(rows.len());
         for row in rows {
-            let stage_raw: String = row.try_get("target_stage")?;
-            out.push(AnthropophagyRunRecordDto {
-                run_id: row.try_get("run_id")?,
-                batch_id: row.try_get("batch_id")?,
-                target_stage: db_to_enum(&stage_raw),
-                status: row.try_get("status")?,
-                repos_total: row.try_get::<i64, _>("repos_total")?.max(0) as usize,
-                repos_completed: row.try_get::<i64, _>("repos_completed")?.max(0) as usize,
-                repos_failed: row.try_get::<i64, _>("repos_failed")?.max(0) as usize,
-                input_tokens: row.try_get::<i64, _>("input_tokens")?.max(0) as u64,
-                cached_input_tokens: row.try_get::<i64, _>("cached_input_tokens")?.max(0) as u64,
-                output_tokens: row.try_get::<i64, _>("output_tokens")?.max(0) as u64,
-                total_cost_usd: row.try_get("total_cost_usd")?,
-                max_budget_usd: row.try_get("max_budget_usd")?,
-                started_at: row.try_get("started_at")?,
-                finished_at: row.try_get("finished_at")?,
-            });
+            out.push(row_to_run_record(&row)?);
         }
         Ok(out)
+    }
+
+    /// Lists recent pipeline runs filtered to a specific `batch_id`, ordered newest first.
+    pub async fn list_runs_for_batch(
+        &self,
+        batch_id: &str,
+        limit: usize,
+    ) -> Result<Vec<AnthropophagyRunRecordDto>, AnthropophagyError> {
+        let rows = sqlx::query(
+            "SELECT run_id, batch_id, target_stage, status, repos_total, repos_completed, repos_failed, \
+                    input_tokens, cached_input_tokens, output_tokens, total_cost_usd, max_budget_usd, \
+                    started_at, finished_at \
+             FROM anthropophagy_runs WHERE batch_id = ? ORDER BY started_at DESC LIMIT ?",
+        )
+        .bind(batch_id)
+        .bind(limit.clamp(1, 200) as i64)
+        .fetch_all(&self.pool)
+        .await?;
+
+        let mut out = Vec::with_capacity(rows.len());
+        for row in rows {
+            out.push(row_to_run_record(&row)?);
+        }
+        Ok(out)
+    }
+
+    /// Resets `human_decision` to `undecided` when re-running synthesis on a post-Gate-2 repo.
+    pub async fn reset_human_decision_for_rerun(
+        &self,
+        project_name: &str,
+    ) -> Result<(), AnthropophagyError> {
+        let now = Utc::now().timestamp();
+        sqlx::query(
+            "UPDATE anthropophagy_repos SET
+                human_decision = 'undecided',
+                human_decided_at = NULL,
+                updated_at = ?
+             WHERE project_name = ?",
+        )
+        .bind(now)
+        .bind(project_name)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
     }
 
     /// Applies an explicit HITL decision for a single repository and transitions its pipeline status.
@@ -1506,7 +1544,7 @@ impl AnthropophagyStore {
     ) -> Result<PipelineStatus, AnthropophagyError> {
         let now = Utc::now().timestamp();
         let row = sqlx::query(
-            "SELECT r.pipeline_status, r.last_completed_stage, \
+            "SELECT r.pipeline_status, r.human_decision, r.human_decided_at, r.last_completed_stage, \
                     COALESCE(s.sgr_checkpoint_block, 0) AS sgr_checkpoint_block \
              FROM anthropophagy_repos r \
              LEFT JOIN anthropophagy_solutions s ON s.project_name = r.project_name \
@@ -1524,21 +1562,45 @@ impl AnthropophagyStore {
         };
 
         let current_raw: String = row.try_get("pipeline_status")?;
+        let current_decision_raw: String = row.try_get("human_decision")?;
+        let prev_decided_at: Option<i64> = row.try_get("human_decided_at")?;
         let last_stage_raw: Option<String> = row.try_get("last_completed_stage")?;
         let checkpoint: i64 = row.try_get("sgr_checkpoint_block")?;
         let current_status = PipelineStatus::from_str_lossy(&current_raw);
+        let current_decision: HumanDecision = db_to_enum(&current_decision_raw);
+
         if current_status.is_transient() && update.decision != HumanDecision::Rejected {
             return Err(AnthropophagyError::Validation(format!(
                 "Cannot set decision while '{}' is actively processing",
                 update.project_name
             )));
         }
-        let next_status = map_decision_to_status(
-            update.decision,
-            current_status,
-            last_stage_raw.as_deref(),
-            checkpoint,
-        );
+
+        let decision_changed = update.decision != current_decision;
+        let (next_status, next_decided_at) = if !decision_changed {
+            (current_status, prev_decided_at)
+        } else {
+            validate_decision_transition(
+                &update.project_name,
+                update.decision,
+                current_status,
+                last_stage_raw.as_deref(),
+                checkpoint,
+            )?;
+            let mapped = map_decision_to_status(
+                update.decision,
+                current_status,
+                last_stage_raw.as_deref(),
+                checkpoint,
+            );
+            let ts = if update.decision == HumanDecision::Undecided {
+                None
+            } else {
+                Some(now)
+            };
+            (mapped, ts)
+        };
+
         let decision_str = enum_to_db(&update.decision);
         let priority_str = update.priority.map(|p| enum_to_db(&p));
         let tags_json = update
@@ -1562,7 +1624,7 @@ impl AnthropophagyStore {
         .bind(priority_str)
         .bind(&update.notes)
         .bind(tags_json)
-        .bind(now)
+        .bind(next_decided_at)
         .bind(next_status.as_str())
         .bind(now)
         .bind(&update.project_name)
@@ -1585,7 +1647,7 @@ impl AnthropophagyStore {
         let mut tx = self.pool.begin().await?;
         for project_name in &batch.project_names {
             let row = sqlx::query(
-                "SELECT r.pipeline_status, r.last_completed_stage, \
+                "SELECT r.pipeline_status, r.human_decision, r.human_decided_at, r.last_completed_stage, \
                         COALESCE(s.sgr_checkpoint_block, 0) AS sgr_checkpoint_block \
                  FROM anthropophagy_repos r \
                  LEFT JOIN anthropophagy_solutions s ON s.project_name = r.project_name \
@@ -1599,18 +1661,43 @@ impl AnthropophagyStore {
                 continue;
             };
             let current_raw: String = row.try_get("pipeline_status")?;
+            let current_decision_raw: String = row.try_get("human_decision")?;
+            let prev_decided_at: Option<i64> = row.try_get("human_decided_at")?;
             let last_stage_raw: Option<String> = row.try_get("last_completed_stage")?;
             let checkpoint: i64 = row.try_get("sgr_checkpoint_block")?;
             let current_status = PipelineStatus::from_str_lossy(&current_raw);
+            let current_decision: HumanDecision = db_to_enum(&current_decision_raw);
+
             if current_status.is_transient() && batch.decision != HumanDecision::Rejected {
                 continue;
             }
-            let next_status = map_decision_to_status(
-                batch.decision,
-                current_status,
-                last_stage_raw.as_deref(),
-                checkpoint,
-            );
+            let (next_status, next_decided_at) = if batch.decision == current_decision {
+                (current_status, prev_decided_at)
+            } else {
+                if validate_decision_transition(
+                    project_name,
+                    batch.decision,
+                    current_status,
+                    last_stage_raw.as_deref(),
+                    checkpoint,
+                )
+                .is_err()
+                {
+                    continue;
+                }
+                let mapped = map_decision_to_status(
+                    batch.decision,
+                    current_status,
+                    last_stage_raw.as_deref(),
+                    checkpoint,
+                );
+                let ts = if batch.decision == HumanDecision::Undecided {
+                    None
+                } else {
+                    Some(now)
+                };
+                (mapped, ts)
+            };
 
             let res = sqlx::query(
                 "UPDATE anthropophagy_repos SET
@@ -1625,7 +1712,7 @@ impl AnthropophagyStore {
             .bind(&decision_str)
             .bind(&priority_str)
             .bind(&batch.notes)
-            .bind(now)
+            .bind(next_decided_at)
             .bind(next_status.as_str())
             .bind(now)
             .bind(project_name)
@@ -1743,7 +1830,9 @@ impl AnthropophagyStore {
                     "(COALESCE(s.embargo_status, 'free') = 'embargoed' \
                       OR COALESCE(s.entropy_lockin_risk, 'low') IN ('high', 'critical') \
                       OR COALESCE(s.design_misuse_risk, 'low') IN ('high', 'critical') \
-                      OR COALESCE(s.ethics_regulatory_risk, 'low') IN ('high', 'critical'))"
+                      OR COALESCE(s.ethics_regulatory_risk, 'low') IN ('high', 'critical') \
+                      OR r.license_policy_status IN ('copyleft_viral', 'restrictive') \
+                      OR r.version_drift_detected = 1)"
                         .to_string(),
                 );
             }
@@ -1978,7 +2067,11 @@ impl AnthropophagyStore {
         let debate = self.get_debate(project_name).await?;
         let justifications = self.list_justifications(project_name).await?;
         let history = self.list_history(project_name).await?;
-        let runs = self.list_recent_runs(20).await?;
+        let runs = if !solution.batch_id.trim().is_empty() {
+            self.list_runs_for_batch(&solution.batch_id, 10).await?
+        } else {
+            self.list_recent_runs(5).await?
+        };
 
         Ok(AnthropophagyDossierDto {
             solution,
@@ -2170,6 +2263,56 @@ fn escape_like_pattern(raw: &str) -> String {
     out
 }
 
+fn row_to_run_record(row: &SqliteRow) -> Result<AnthropophagyRunRecordDto, AnthropophagyError> {
+    let stage_raw: String = row.try_get("target_stage")?;
+    Ok(AnthropophagyRunRecordDto {
+        run_id: row.try_get("run_id")?,
+        batch_id: row.try_get("batch_id")?,
+        target_stage: db_to_enum(&stage_raw),
+        status: row.try_get("status")?,
+        repos_total: row.try_get::<i64, _>("repos_total")?.max(0) as usize,
+        repos_completed: row.try_get::<i64, _>("repos_completed")?.max(0) as usize,
+        repos_failed: row.try_get::<i64, _>("repos_failed")?.max(0) as usize,
+        input_tokens: row.try_get::<i64, _>("input_tokens")?.max(0) as u64,
+        cached_input_tokens: row.try_get::<i64, _>("cached_input_tokens")?.max(0) as u64,
+        output_tokens: row.try_get::<i64, _>("output_tokens")?.max(0) as u64,
+        total_cost_usd: row.try_get("total_cost_usd")?,
+        max_budget_usd: row.try_get("max_budget_usd")?,
+        started_at: row.try_get("started_at")?,
+        finished_at: row.try_get("finished_at")?,
+    })
+}
+
+fn validate_decision_transition(
+    project_name: &str,
+    decision: HumanDecision,
+    current: PipelineStatus,
+    last_stage: Option<&str>,
+    checkpoint: i64,
+) -> Result<(), AnthropophagyError> {
+    let is_synthesized = checkpoint == 5
+        || matches!(last_stage, Some("synthesis" | "deep_analysis"))
+        || matches!(
+            current,
+            PipelineStatus::ReadyForHitlDecision
+                | PipelineStatus::ApprovedForDeepAnalysis
+                | PipelineStatus::InspirationReference
+        );
+    match decision {
+        HumanDecision::ApprovedForHarvest if is_synthesized => Err(AnthropophagyError::Validation(
+            format!(
+                "Repository '{project_name}' is already synthesized (Gate 2); use ReRunStageOnly or Gate 2 decisions instead of ApprovedForHarvest"
+            ),
+        )),
+        HumanDecision::ApprovedForDeepAnalysis if !is_synthesized => Err(
+            AnthropophagyError::Validation(format!(
+                "Repository '{project_name}' has not completed Stage 5 Synthesis yet (Gate 1); approve for harvest first"
+            )),
+        ),
+        _ => Ok(()),
+    }
+}
+
 fn map_decision_to_status(
     decision: HumanDecision,
     current: PipelineStatus,
@@ -2189,6 +2332,15 @@ fn map_decision_to_status(
                 PipelineStatus::Harvested
             } else if last_stage == Some("intake_radar") {
                 PipelineStatus::QueuedForTriage
+            } else if matches!(
+                current,
+                PipelineStatus::Rejected
+                    | PipelineStatus::Watchlist
+                    | PipelineStatus::InspirationReference
+                    | PipelineStatus::ApprovedForHarvest
+                    | PipelineStatus::ApprovedForDeepAnalysis
+            ) {
+                PipelineStatus::IntakePending
             } else {
                 current
             }

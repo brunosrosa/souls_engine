@@ -552,7 +552,7 @@ impl EphemeralVisionRunner {
             .stdout(Stdio::piped())
             .stderr(Stdio::null());
 
-        let run_result = spawn_command_with_timeout(&mut cmd, EPHEMERAL_VLM_TIMEOUT);
+        let run_result = crate::inference::spawn_command_with_timeout(&mut cmd, EPHEMERAL_VLM_TIMEOUT);
 
         if let Some(ref pf) = temp_prompt_file {
             let _ = std::fs::remove_file(pf);
@@ -609,7 +609,13 @@ fn collect_gguf_files(dir: &Path, depth: usize, max_depth: usize, out: &mut Vec<
 
     for entry in entries.flatten() {
         let path = entry.path();
-        if path.is_file() {
+        let Ok(meta) = std::fs::symlink_metadata(&path) else {
+            continue;
+        };
+        if meta.file_type().is_symlink() {
+            continue;
+        }
+        if meta.is_file() {
             let is_gguf = path
                 .extension()
                 .and_then(|e| e.to_str())
@@ -617,58 +623,10 @@ fn collect_gguf_files(dir: &Path, depth: usize, max_depth: usize, out: &mut Vec<
             if is_gguf {
                 out.push(path);
             }
-        } else if path.is_dir() && depth < max_depth {
+        } else if meta.is_dir() && depth < max_depth {
             collect_gguf_files(&path, depth + 1, max_depth, out);
         }
     }
-}
-
-/// Spawns `cmd`, drains `stdout` on a dedicated OS thread to avoid Windows 4KB pipe deadlock,
-/// polls `try_wait()` until `timeout`, and forcefully kills + reaps the child if exceeded.
-fn spawn_command_with_timeout(
-    cmd: &mut Command,
-    timeout: Duration,
-) -> std::io::Result<(bool, Vec<u8>, bool)> {
-    let mut child = cmd.spawn()?;
-    let stdout_pipe = child.stdout.take();
-    let stdout_handle = std::thread::spawn(move || -> Vec<u8> {
-        use std::io::Read;
-        let mut buf = Vec::new();
-        if let Some(mut reader) = stdout_pipe {
-            let _ = reader.read_to_end(&mut buf);
-        }
-        buf
-    });
-
-    let deadline = Instant::now() + timeout;
-    let mut exited_ok = false;
-    let mut timed_out = false;
-
-    loop {
-        match child.try_wait() {
-            Ok(Some(status)) => {
-                exited_ok = status.success();
-                break;
-            }
-            Ok(None) => {
-                if Instant::now() >= deadline {
-                    timed_out = true;
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    break;
-                }
-                std::thread::sleep(Duration::from_millis(40));
-            }
-            Err(_) => {
-                let _ = child.kill();
-                let _ = child.wait();
-                break;
-            }
-        }
-    }
-
-    let stdout_bytes = stdout_handle.join().unwrap_or_default();
-    Ok((exited_ok, stdout_bytes, timed_out))
 }
 
 /// Formats a compact, deterministic Set-of-Mark accessibility summary with blind-spot context.

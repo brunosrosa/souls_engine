@@ -8,7 +8,7 @@
 
 use crate::error::CoreError;
 #[cfg(windows)]
-use crate::vision::ax_tree::encode_powershell_utf16le_base64;
+use crate::vision::ax_tree::{encode_powershell_utf16le_base64, escape_powershell_single_quoted};
 use crate::vision::ax_tree::{is_test_mode, run_bounded_subprocess, standard_base64_encode};
 use serde::{Deserialize, Serialize};
 use souls_protocol::multimodal::{
@@ -359,17 +359,14 @@ fn strip_markdown_for_speech(raw: &str) -> String {
         while l.starts_with('#') {
             l = l[1..].trim_start();
         }
-        if l.starts_with("> ") {
-            l = l[2..].trim_start();
-        } else if l.starts_with("- ") || l.starts_with("* ") {
+        if l.starts_with("> ") || l.starts_with("- ") || l.starts_with("* ") {
             l = l[2..].trim_start();
         }
 
         let cleaned_line = l
             .replace("**", "")
             .replace("__", "")
-            .replace('`', "")
-            .replace('*', "");
+            .replace(['`', '*'], "");
 
         let cleaned_line = strip_underscore_emphasis(&cleaned_line);
         let normalized = normalize_spaces(&cleaned_line);
@@ -988,8 +985,8 @@ pub fn probe_audio_engines(data_dir: &Path) -> AudioEngineInventory {
 
 #[cfg(windows)]
 fn synthesize_windows_sapi_wav(text: &str, out_wav: &Path) -> Option<Vec<u8>> {
-    let escaped_out = out_wav.to_string_lossy().replace('\'', "''");
-    let escaped_text = text.replace('\'', "''");
+    let escaped_out = escape_powershell_single_quoted(&out_wav.to_string_lossy());
+    let escaped_text = escape_powershell_single_quoted(text);
     let ps_script = format!(
         r#"Add-Type -AssemblyName System.Speech
 $synth = New-Object System.Speech.Synthesis.SpeechSynthesizer
@@ -1103,6 +1100,12 @@ pub fn synthesize_speech_cascade(
 
     let duration_ms = ((shaped_text.chars().count() as u32) * 35).clamp(180, 6000);
 
+    let safe_cli_text = if shaped_text.starts_with('-') {
+        format!(" {shaped_text}")
+    } else {
+        shaped_text.clone()
+    };
+
     let (wav_bytes, engine_tier, engine_name) = if is_test_mode() || shaped_text.is_empty() {
         let bytes = generate_pcm_wav_buffer(duration_ms, 440.0, 0.25);
         std::fs::write(&out_wav_path, &bytes)?;
@@ -1133,7 +1136,7 @@ pub fn synthesize_speech_cascade(
                 let out_arg = format!("--output-filename={}", out_wav_path.to_string_lossy());
                 if let Ok(res) = run_bounded_subprocess(
                     &bin.to_string_lossy(),
-                    &[&model_arg, &out_arg, &shaped_text],
+                    &[&model_arg, &out_arg, &safe_cli_text],
                     8000,
                 ) {
                     if res.exit_code == Some(0) && out_wav_path.is_file() {
@@ -1165,7 +1168,7 @@ pub fn synthesize_speech_cascade(
                 let out_s = out_wav_path.to_string_lossy().to_string();
                 if let Ok(res) = run_bounded_subprocess(
                     bin,
-                    &["--model", &voice_s, "--output_file", &out_s, &shaped_text],
+                    &["--model", &voice_s, "--output_file", &out_s, &safe_cli_text],
                     8000,
                 ) {
                     if res.exit_code == Some(0) && out_wav_path.is_file() {
@@ -1231,6 +1234,8 @@ pub fn synthesize_speech_cascade(
         }
     };
 
+    enforce_audio_cache_retention(&cache_dir, 50);
+
     let audio_bytes_len = wav_bytes.len();
     let audio_base64 = standard_base64_encode(&wav_bytes);
     let latency_ms = started.elapsed().as_secs_f64() * 1000.0;
@@ -1289,14 +1294,12 @@ print(txt)
 
 #[cfg(windows)]
 fn transcribe_windows_speech_wav(wav_path: &Path, language: &str) -> Option<String> {
-    let escaped_wav = wav_path.to_string_lossy().replace('\'', "''");
+    let escaped_wav = escape_powershell_single_quoted(&wav_path.to_string_lossy());
     let bcp47 = normalize_stt_bcp47_language(language);
-    let escaped_lang = bcp47.replace('\'', "''");
-    let short_prefix = bcp47
-        .split('-')
-        .next()
-        .unwrap_or("pt")
-        .replace('\'', "''");
+    let escaped_lang = escape_powershell_single_quoted(&bcp47);
+    let short_prefix = escape_powershell_single_quoted(
+        bcp47.split('-').next().unwrap_or("pt"),
+    );
 
     let ps_script = format!(
         r#"[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
@@ -1494,6 +1497,7 @@ pub fn transcribe_audio_cascade(
         if wav_path != input_path {
             let _ = std::fs::remove_file(&wav_path);
         }
+        enforce_audio_cache_retention(&cache_dir, 50);
 
         transcribed.unwrap_or_else(|| {
             (
@@ -1523,4 +1527,32 @@ pub fn transcribe_audio_cascade(
         vram_consumed_mb: ZERO_AUDIO_VRAM_CONSUMPTION_MB,
         latency_ms,
     })
+}
+
+fn enforce_audio_cache_retention(dir: &Path, max_files: usize) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    let mut files: Vec<(std::time::SystemTime, PathBuf)> = entries
+        .filter_map(|e| e.ok())
+        .filter_map(|entry| {
+            let p = entry.path();
+            if !p.is_file() {
+                return None;
+            }
+            let modified = entry
+                .metadata()
+                .and_then(|m| m.modified())
+                .unwrap_or(std::time::SystemTime::UNIX_EPOCH);
+            Some((modified, p))
+        })
+        .collect();
+    if files.len() <= max_files {
+        return;
+    }
+    files.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+    let excess = files.len() - max_files;
+    for (_, old_path) in files.into_iter().take(excess) {
+        let _ = std::fs::remove_file(old_path);
+    }
 }

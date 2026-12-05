@@ -901,7 +901,7 @@ pub async fn run_speculative_draft(
                     let acceptance_rate_alpha = best_stats.acceptance_rate_alpha.unwrap_or(0.0);
                     let mean_accepted = best_stats
                         .mean_accepted_tokens
-                        .unwrap_or_else(|| 1.0 + acceptance_rate_alpha * (*best_k as f64));
+                        .unwrap_or(1.0 + acceptance_rate_alpha * (*best_k as f64));
 
                     let is_beneficial = speedup_ratio > 1.05;
                     let verdict = if speedup_ratio > 1.05 {
@@ -1088,6 +1088,7 @@ mod tests {
         assert!(src.contains(".arg(\"-v\")"));
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn make_gguf_desc(
         id: &str,
         tier: ModelTier,

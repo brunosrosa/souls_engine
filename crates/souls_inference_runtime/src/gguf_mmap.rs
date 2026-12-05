@@ -511,27 +511,38 @@ pub fn parse_gguf_slice(slice: &[u8], file_size_bytes: u64) -> Result<GgufMetada
 
     // 5. Parse KV entries up to the header boundary
     for _ in 0..kv_pairs_count {
-        if cursor + 8 > slice.len() {
+        if cursor.checked_add(8).is_none_or(|e| e > slice.len()) {
             kv_completed = false;
             break;
         }
 
         // Read key length (u64)
-        let key_len = u64::from_le_bytes(
+        let key_len_u64 = u64::from_le_bytes(
             slice[cursor..cursor + 8]
                 .try_into()
                 .map_err(|_| InferenceError::GgufParseError("Malformed key length".into()))?,
-        ) as usize;
+        );
+        let key_len = usize::try_from(key_len_u64).map_err(|_| {
+            InferenceError::GgufParseError("GGUF key length exceeds platform address space".into())
+        })?;
         cursor += 8;
 
-        if cursor + key_len + 4 > slice.len() {
+        let Some(key_end) = cursor.checked_add(key_len) else {
+            return Err(InferenceError::GgufParseError("GGUF key length overflow".into()));
+        };
+        let Some(val_type_end) = key_end.checked_add(4) else {
+            return Err(InferenceError::GgufParseError(
+                "GGUF key/value header overflow".into(),
+            ));
+        };
+        if val_type_end > slice.len() {
             kv_completed = false;
             break;
         }
 
-        let key_str = std::str::from_utf8(&slice[cursor..cursor + key_len])
+        let key_str = std::str::from_utf8(&slice[cursor..key_end])
             .map_err(|e| InferenceError::GgufParseError(format!("Invalid UTF-8 in key: {}", e)))?;
-        cursor += key_len;
+        cursor = key_end;
 
         // Read value type (u32)
         let val_type = u32::from_le_bytes(
@@ -614,7 +625,7 @@ pub fn parse_gguf_slice(slice: &[u8], file_size_bytes: u64) -> Result<GgufMetada
             || key_str == "eagle.target_layers"
             || key_str.ends_with(".target_layers"))
             && val_type == 9
-            && cursor + 12 <= slice.len()
+            && cursor.checked_add(12).is_some_and(|e| e <= slice.len())
         {
             let item_type = u32::from_le_bytes(slice[cursor..cursor + 4].try_into().unwrap_or([0; 4]));
             let arr_len = u64::from_le_bytes(slice[cursor + 4..cursor + 12].try_into().unwrap_or([0; 8])) as usize;
@@ -643,7 +654,10 @@ pub fn parse_gguf_slice(slice: &[u8], file_size_bytes: u64) -> Result<GgufMetada
                 cursor = next;
                 continue;
             }
-        } else if key_str == "tokenizer.ggml.tokens" && val_type == 9 && cursor + 12 <= slice.len() {
+        } else if key_str == "tokenizer.ggml.tokens"
+            && val_type == 9
+            && cursor.checked_add(12).is_some_and(|e| e <= slice.len())
+        {
             let item_type = u32::from_le_bytes(slice[cursor..cursor + 4].try_into().unwrap_or([0; 4]));
             let arr_len = u64::from_le_bytes(slice[cursor + 4..cursor + 12].try_into().unwrap_or([0; 8])) as usize;
             if item_type == 8 {
@@ -764,19 +778,54 @@ pub fn parse_gguf_slice(slice: &[u8], file_size_bytes: u64) -> Result<GgufMetada
     })
 }
 
+const MAX_GGUF_ARRAY_DEPTH: usize = 16;
+
 /// Helper to advance cursor past a GGUF value type.
-fn skip_gguf_value(slice: &[u8], mut cursor: usize, val_type: u32) -> Result<usize, InferenceError> {
+fn skip_gguf_value(slice: &[u8], cursor: usize, val_type: u32) -> Result<usize, InferenceError> {
+    skip_gguf_value_with_depth(slice, cursor, val_type, 0)
+}
+
+fn skip_gguf_value_with_depth(
+    slice: &[u8],
+    mut cursor: usize,
+    val_type: u32,
+    depth: usize,
+) -> Result<usize, InferenceError> {
+    if depth > MAX_GGUF_ARRAY_DEPTH {
+        return Err(InferenceError::GgufParseError(
+            "GGUF array nesting depth exceeded".into(),
+        ));
+    }
+
     match val_type {
-        0 | 1 | 7 => cursor += 1, // uint8, int8, bool
-        2 | 3 => cursor += 2,     // uint16, int16
-        4..=6 => cursor += 4,     // uint32, int32, float32
-        10..=12 => cursor += 8,   // uint64, int64, float64
+        0 | 1 | 7 => {
+            cursor = cursor
+                .checked_add(1)
+                .ok_or_else(|| InferenceError::GgufParseError("GGUF scalar cursor overflow".into()))?;
+        }
+        2 | 3 => {
+            cursor = cursor
+                .checked_add(2)
+                .ok_or_else(|| InferenceError::GgufParseError("GGUF scalar cursor overflow".into()))?;
+        }
+        4..=6 => {
+            cursor = cursor
+                .checked_add(4)
+                .ok_or_else(|| InferenceError::GgufParseError("GGUF scalar cursor overflow".into()))?;
+        }
+        10..=12 => {
+            cursor = cursor
+                .checked_add(8)
+                .ok_or_else(|| InferenceError::GgufParseError("GGUF scalar cursor overflow".into()))?;
+        }
         8 => {
             // string: len (u64) + bytes
-            if cursor + 8 > slice.len() {
+            if cursor.checked_add(8).is_none_or(|e| e > slice.len()) {
                 return Err(InferenceError::GgufParseError("Unexpected EOF in string value".into()));
             }
-            let s_len = u64::from_le_bytes(slice[cursor..cursor + 8].try_into().unwrap_or([0; 8])) as usize;
+            let s_len_u64 = u64::from_le_bytes(slice[cursor..cursor + 8].try_into().unwrap_or([0; 8]));
+            let s_len = usize::try_from(s_len_u64)
+                .map_err(|_| InferenceError::GgufParseError("GGUF string length overflow".into()))?;
             cursor = cursor
                 .checked_add(8)
                 .and_then(|c| c.checked_add(s_len))
@@ -784,11 +833,13 @@ fn skip_gguf_value(slice: &[u8], mut cursor: usize, val_type: u32) -> Result<usi
         }
         9 => {
             // array: item_type (u32) + len (u64) + items
-            if cursor + 12 > slice.len() {
+            if cursor.checked_add(12).is_none_or(|e| e > slice.len()) {
                 return Err(InferenceError::GgufParseError("Unexpected EOF in array header".into()));
             }
             let item_type = u32::from_le_bytes(slice[cursor..cursor + 4].try_into().unwrap_or([0; 4]));
-            let arr_len = u64::from_le_bytes(slice[cursor + 4..cursor + 12].try_into().unwrap_or([0; 8])) as usize;
+            let arr_len_u64 = u64::from_le_bytes(slice[cursor + 4..cursor + 12].try_into().unwrap_or([0; 8]));
+            let arr_len = usize::try_from(arr_len_u64)
+                .map_err(|_| InferenceError::GgufParseError("GGUF array length overflow".into()))?;
             cursor += 12;
 
             let fixed_elem_size = match item_type {
@@ -807,7 +858,7 @@ fn skip_gguf_value(slice: &[u8], mut cursor: usize, val_type: u32) -> Result<usi
                 })?;
             } else {
                 for _ in 0..arr_len {
-                    cursor = skip_gguf_value(slice, cursor, item_type)?;
+                    cursor = skip_gguf_value_with_depth(slice, cursor, item_type, depth + 1)?;
                 }
             }
         }
@@ -1116,5 +1167,44 @@ mod tests {
             info_a.vocab_fingerprint, info_b.vocab_fingerprint,
             "Changing a sampled token in tail-50 must alter vocab_fingerprint"
         );
+    }
+
+    #[test]
+    fn test_gguf_crafted_key_len_overflow_rejected() {
+        let mut buf = Vec::new();
+        buf.extend_from_slice(&GGUF_MAGIC);
+        buf.extend_from_slice(&3u32.to_le_bytes()); // v3
+        buf.extend_from_slice(&0u64.to_le_bytes()); // tensors
+        buf.extend_from_slice(&1u64.to_le_bytes()); // 1 kv pair
+        buf.extend_from_slice(&u64::MAX.to_le_bytes()); // crafted key_len = u64::MAX
+        buf.extend_from_slice(&[0u8; 16]);
+
+        let err = parse_gguf_slice(&buf, buf.len() as u64)
+            .expect_err("overflowing GGUF key_len must return GgufParseError");
+        assert!(matches!(err, InferenceError::GgufParseError(_)));
+    }
+
+    #[test]
+    fn test_gguf_deeply_nested_array_depth_capped() {
+        let mut buf = Vec::new();
+        buf.extend_from_slice(&GGUF_MAGIC);
+        buf.extend_from_slice(&3u32.to_le_bytes());
+        buf.extend_from_slice(&0u64.to_le_bytes());
+        buf.extend_from_slice(&1u64.to_le_bytes());
+        let key = b"nested.bomb";
+        buf.extend_from_slice(&(key.len() as u64).to_le_bytes());
+        buf.extend_from_slice(key);
+        buf.extend_from_slice(&9u32.to_le_bytes()); // array value
+        // 20 nested array-of-array headers (> MAX_GGUF_ARRAY_DEPTH = 16)
+        for _ in 0..20 {
+            buf.extend_from_slice(&9u32.to_le_bytes()); // item_type = array
+            buf.extend_from_slice(&1u64.to_le_bytes()); // len = 1
+        }
+        buf.extend_from_slice(&4u32.to_le_bytes()); // inner uint32
+        buf.extend_from_slice(&0u64.to_le_bytes());
+
+        let err = parse_gguf_slice(&buf, buf.len() as u64)
+            .expect_err("deeply nested GGUF array must fail depth guard");
+        assert!(matches!(err, InferenceError::GgufParseError(_)));
     }
 }

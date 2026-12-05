@@ -6,15 +6,44 @@
 
 use std::collections::BTreeMap;
 use std::io::Read;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-use souls_core::scrub_candidate_environment;
+use souls_core::{scrub_candidate_environment, WindowsJobGuard};
 
 use crate::error::AnthropophagyError;
 
 const MAX_PIPE_CAPTURE_BYTES: usize = 8 * 1024 * 1024;
+
+/// Deterministically strips Windows UNC extended-path prefixes (`\\?\`, `\?\`, `//?/`)
+/// so external static analyzers and `current_dir` never choke on verbatim namespaces.
+#[must_use]
+pub fn strip_unc_prefix(path: &Path) -> PathBuf {
+    let raw = path.to_string_lossy();
+    let cleaned = raw.as_ref();
+
+    if let Some(stripped) = cleaned.strip_prefix(r"\\?\UNC\") {
+        return PathBuf::from(format!(r"\\{stripped}"));
+    }
+    if let Some(stripped) = cleaned.strip_prefix(r"\?\UNC\") {
+        return PathBuf::from(format!(r"\\{stripped}"));
+    }
+    if let Some(stripped) = cleaned.strip_prefix("//?/UNC/") {
+        return PathBuf::from(format!("//{stripped}"));
+    }
+    if let Some(stripped) = cleaned.strip_prefix("/?/UNC/") {
+        return PathBuf::from(format!("//{stripped}"));
+    }
+
+    for prefix in [r"\\?\", r"\?\", "//?/", "/?/"] {
+        if let Some(stripped) = cleaned.strip_prefix(prefix) {
+            return PathBuf::from(stripped);
+        }
+    }
+
+    path.to_path_buf()
+}
 
 /// Result of executing a bounded external command.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -52,9 +81,9 @@ pub async fn run_bounded_command(
     timeout: Duration,
     scrub_env: bool,
 ) -> Result<BoundedCommandOutput, AnthropophagyError> {
-    let program_buf = program.to_path_buf();
+    let program_buf = strip_unc_prefix(program);
     let args_vec = args.to_vec();
-    let cwd_buf = cwd.map(Path::to_path_buf);
+    let cwd_buf = cwd.map(strip_unc_prefix);
 
     tokio::task::spawn_blocking(move || {
         let mut cmd = Command::new(&program_buf);
@@ -90,6 +119,9 @@ pub async fn run_bounded_command(
                 program_buf.display()
             ))
         })?;
+        let mut job_guard = WindowsJobGuard::new()
+            .ok()
+            .and_then(|g| g.assign_std_child(&child).ok().map(|()| g));
 
         let stdout_handle = child
             .stdout
@@ -113,6 +145,7 @@ pub async fn run_bounded_command(
                 Ok(None) => {
                     if started.elapsed() >= timeout {
                         timed_out = true;
+                        drop(job_guard.take());
                         #[cfg(windows)]
                         {
                             let pid = child.id();
@@ -130,6 +163,7 @@ pub async fn run_bounded_command(
                     std::thread::sleep(Duration::from_millis(25));
                 }
                 Err(e) => {
+                    drop(job_guard.take());
                     #[cfg(windows)]
                     {
                         let pid = child.id();
@@ -149,9 +183,13 @@ pub async fn run_bounded_command(
                 }
             }
         }
+        drop(job_guard);
 
         let (stdout, stderr) = if timed_out {
-            (String::new(), String::new())
+            (
+                join_with_short_wait(stdout_handle, Duration::from_millis(500)),
+                join_with_short_wait(stderr_handle, Duration::from_millis(500)),
+            )
         } else {
             (
                 stdout_handle
@@ -172,4 +210,22 @@ pub async fn run_bounded_command(
     })
     .await
     .map_err(|e| AnthropophagyError::Subprocess(format!("spawn_blocking join error: {e}")))?
+}
+
+fn join_with_short_wait(
+    handle: Option<std::thread::JoinHandle<String>>,
+    max_wait: Duration,
+) -> String {
+    let Some(h) = handle else {
+        return String::new();
+    };
+    let start = Instant::now();
+    while !h.is_finished() && start.elapsed() < max_wait {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    if h.is_finished() {
+        h.join().unwrap_or_default()
+    } else {
+        String::new()
+    }
 }

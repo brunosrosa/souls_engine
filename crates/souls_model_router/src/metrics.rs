@@ -13,9 +13,21 @@ pub const E3_EPSILON: f64 = 1e-6;
 ///   With structural_score = 1.0, $E^3 = 1{,}000{,}000.0$, heavily rewarding zero-cost local execution.
 /// - For cloud tiers, $E^3$ scales inversely with direct cost in USD and execution latency in seconds.
 pub fn calculate_e3_metric(structural_score: f64, direct_cost: f64, latency_sec: f64) -> f64 {
-    let score = structural_score.clamp(0.0, 1.0);
-    let cost = direct_cost.max(0.0);
-    let latency = latency_sec.max(0.0001);
+    let score = if structural_score.is_finite() {
+        structural_score.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    let cost = if direct_cost.is_finite() {
+        direct_cost.max(0.0)
+    } else {
+        0.0
+    };
+    let latency = if latency_sec.is_finite() {
+        latency_sec.max(0.0001)
+    } else {
+        0.0001
+    };
 
     score / ((cost * latency) + E3_EPSILON)
 }
@@ -61,7 +73,7 @@ impl TaskOutcome {
     /// If execution failed catastrophically, reward is 0.0.
     /// Otherwise, uses the normalized structural score.
     pub fn fractional_reward(&self) -> f64 {
-        if !self.success {
+        if !self.success || !self.structural_score.is_finite() {
             0.0
         } else {
             self.structural_score.clamp(0.0, 1.0)

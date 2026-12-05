@@ -160,6 +160,15 @@ impl ToolCallResult {
 /// Alias for MCP tool result envelope conforming to CRATES_SPECIFICATION.md.
 pub type McpToolResult = ToolCallResult;
 
+/// Persistent server-side MCP tool disablement and domain routing overrides
+/// (replaces browser-only `localStorage` state).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct McpGovernanceOverridesDto {
+    pub disabled_tools: Vec<String>,
+    pub domain_overrides: std::collections::BTreeMap<String, String>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -202,5 +211,24 @@ mod tests {
 
         let err_res = ToolCallResult::error("failed");
         assert!(err_res.is_error);
+    }
+
+    #[test]
+    fn test_mcp_governance_overrides_roundtrip_and_empty_default() {
+        let empty: McpGovernanceOverridesDto =
+            serde_json::from_str("{}").expect("deserialize empty governance overrides");
+        assert!(empty.disabled_tools.is_empty());
+        assert!(empty.domain_overrides.is_empty());
+
+        let mut domain_overrides = std::collections::BTreeMap::new();
+        domain_overrides.insert("coding".to_string(), "qwen-coder".to_string());
+        let dto = McpGovernanceOverridesDto {
+            disabled_tools: vec!["agentic_cli_dispatch".to_string()],
+            domain_overrides,
+        };
+        let json = serde_json::to_string(&dto).expect("serialize governance overrides");
+        let parsed: McpGovernanceOverridesDto =
+            serde_json::from_str(&json).expect("deserialize governance overrides");
+        assert_eq!(parsed, dto);
     }
 }

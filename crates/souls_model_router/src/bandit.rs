@@ -200,6 +200,14 @@ pub fn pack_gpu_telemetry(vram_mb: u32, gpu_temp_c: f32, zone: OperationalZone) 
     vram_part | (temp_part << 20) | (zone_part << 30)
 }
 
+#[inline]
+pub(crate) fn sanitize_beta_params(alpha: f64, beta: f64) -> (f64, f64) {
+    if !alpha.is_finite() || alpha <= 0.0 || !beta.is_finite() || beta <= 0.0 {
+        return (1.0, 1.0);
+    }
+    (alpha.clamp(0.5, 1_000_000.0), beta.clamp(0.5, 1_000_000.0))
+}
+
 /// Main Contextual ParetoBandit Router governing zero-context subagent and auxiliary requests.
 #[derive(Clone)]
 pub struct ParetoBanditRouter {
@@ -520,16 +528,30 @@ impl ParetoBanditRouter {
 
             // 4. Thompson Sampling from Beta(\alpha, \beta) anchored by Empirical-Bayes CapQ prior in cold-start
             let prior = fetch_prior(&self.pool, &model.model_id, &task.category).await?;
-            let prior_mean = (prior.alpha / (prior.alpha + prior.beta)).clamp(0.0, 1.0);
+            let (safe_alpha, safe_beta) = sanitize_beta_params(prior.alpha, prior.beta);
+            let prior_mean = (safe_alpha / (safe_alpha + safe_beta)).clamp(0.0, 1.0);
             let capability_quality =
                 estimate_arm_capability_quality(&model, task, prior_mean, rung);
-            let observed_trials = (prior.alpha + prior.beta - 2.0).max(0.0);
+            let safe_cap_q = if capability_quality.is_finite() {
+                capability_quality.clamp(0.0, 1.0)
+            } else {
+                prior_mean
+            };
+            let observed_trials = (safe_alpha + safe_beta - 2.0).max(0.0);
             let cold_anchor_strength = (10.0 - observed_trials).clamp(0.0, 10.0);
-            let eff_alpha = (prior.alpha + cold_anchor_strength * capability_quality).max(0.5);
-            let eff_beta =
-                (prior.beta + cold_anchor_strength * (1.0 - capability_quality)).max(0.5);
+            let (eff_alpha, eff_beta) = sanitize_beta_params(
+                safe_alpha + cold_anchor_strength * safe_cap_q,
+                safe_beta + cold_anchor_strength * (1.0 - safe_cap_q),
+            );
             let sampled_quality = match Beta::new(eff_alpha, eff_beta) {
-                Ok(dist) => dist.sample(&mut rng),
+                Ok(dist) => {
+                    let s = dist.sample(&mut rng);
+                    if s.is_finite() {
+                        s.clamp(0.0, 1.0)
+                    } else {
+                        prior_mean
+                    }
+                }
                 Err(e) => {
                     warn!("Invalid Beta parameters ({}, {}): {}", eff_alpha, eff_beta, e);
                     prior_mean
@@ -569,12 +591,17 @@ impl ParetoBanditRouter {
 
             // 7. Scalarized utility calculation U(k | x_i) with bounded latency term
             let bounded_latency_ms = projected_latency_ms.min(800.0);
-            let utility = (self.weights.w_quality * sampled_quality)
-                + (0.30 * capability_quality)
+            let raw_utility = (self.weights.w_quality * sampled_quality)
+                + (0.30 * safe_cap_q)
                 - (self.weights.w_cost * projected_cost_usd)
                 - (self.weights.w_latency * bounded_latency_ms)
                 - (barrier_phi as f64)
                 - cooldown_penalty;
+            let utility = if raw_utility.is_finite() {
+                raw_utility
+            } else {
+                -1_000_000.0
+            };
 
             let requires_human_approval = rung == CostLadderRung::Rung5CloudFrontier;
             let rationale = format!(
@@ -635,20 +662,12 @@ impl ParetoBanditRouter {
             evaluated
                 .into_iter()
                 .filter(|c| c.rung == target_rung && c.capability_quality >= quality_floor)
-                .max_by(|a, b| {
-                    a.utility
-                        .partial_cmp(&b.utility)
-                        .unwrap_or(std::cmp::Ordering::Equal)
-                })
+                .max_by(|a, b| a.utility.total_cmp(&b.utility))
                 .map(|c| c.decision)
         } else {
             evaluated
                 .into_iter()
-                .max_by(|a, b| {
-                    a.utility
-                        .partial_cmp(&b.utility)
-                        .unwrap_or(std::cmp::Ordering::Equal)
-                })
+                .max_by(|a, b| a.utility.total_cmp(&b.utility))
                 .map(|c| c.decision)
         };
 
@@ -778,7 +797,8 @@ impl ParetoBanditRouter {
 
             // Expected quality E[Q] = alpha / (alpha + beta) for deterministic Pareto fallback ranking
             let prior = fetch_prior(&self.pool, &model.model_id, &task.category).await?;
-            let expected_quality = (prior.alpha / (prior.alpha + prior.beta)).clamp(0.0, 1.0);
+            let (safe_alpha, safe_beta) = sanitize_beta_params(prior.alpha, prior.beta);
+            let expected_quality = (safe_alpha / (safe_alpha + safe_beta)).clamp(0.0, 1.0);
             let capability_quality =
                 estimate_arm_capability_quality(&model, task, expected_quality, rung);
             let floor_penalty = if capability_quality < quality_floor {
@@ -797,13 +817,18 @@ impl ParetoBanditRouter {
             let (in_cooldown, remaining_cd) = self.cooldown_manager.is_quarantined(&model.model_id);
             let cooldown_penalty = if in_cooldown { 10_000.0 } else { 0.0 };
 
-            let utility = (self.weights.w_quality * expected_quality)
+            let raw_utility = (self.weights.w_quality * expected_quality)
                 + (0.15 * capability_quality)
                 - (self.weights.w_cost * projected_cost_usd)
                 - (self.weights.w_latency * bounded_latency_ms)
                 - (barrier_phi as f64)
                 - floor_penalty
                 - cooldown_penalty;
+            let utility = if raw_utility.is_finite() {
+                raw_utility
+            } else {
+                -1_000_000.0
+            };
 
             candidates.push(FallbackCandidate {
                 model_id: model.model_id,
@@ -824,15 +849,10 @@ impl ParetoBanditRouter {
         }
 
         // Sort by health first (healthy models ahead of quarantined models), then by utility descending
-        candidates.sort_by(|a, b| {
-            match (a.in_cooldown, b.in_cooldown) {
-                (false, true) => std::cmp::Ordering::Less,
-                (true, false) => std::cmp::Ordering::Greater,
-                _ => b
-                    .utility_score
-                    .partial_cmp(&a.utility_score)
-                    .unwrap_or(std::cmp::Ordering::Equal),
-            }
+        candidates.sort_by(|a, b| match (a.in_cooldown, b.in_cooldown) {
+            (false, true) => std::cmp::Ordering::Less,
+            (true, false) => std::cmp::Ordering::Greater,
+            _ => b.utility_score.total_cmp(&a.utility_score),
         });
 
         let primary = candidates.remove(0);
@@ -970,5 +990,48 @@ mod tests {
             specialist_wins >= 24,
             "Expected specialist coding+tools arm to win >= 24/30 cold-start runs, got {specialist_wins}/30"
         );
+    }
+
+    #[tokio::test]
+    async fn test_thompson_sampling_e3_and_priors_sanitize_non_finite_inputs() {
+        for (a, b) in [
+            (f64::NAN, 2.0),
+            (2.0, f64::INFINITY),
+            (f64::NEG_INFINITY, 1.0),
+            (0.0, 1.0),
+            (-5.0, 3.0),
+        ] {
+            let (sa, sb) = sanitize_beta_params(a, b);
+            assert!(sa.is_finite() && sa >= 0.5);
+            assert!(sb.is_finite() && sb >= 0.5);
+            assert!(Beta::new(sa, sb).is_ok());
+        }
+
+        assert_eq!(crate::metrics::calculate_e3_metric(f64::NAN, 1.0, 1.0), 0.0);
+        let finite_e3 = crate::metrics::calculate_e3_metric(1.0, f64::INFINITY, f64::NAN);
+        assert!(finite_e3.is_finite() && finite_e3 > 0.0);
+
+        let nan_outcome = crate::metrics::TaskOutcome {
+            task_id: "t_nan".to_string(),
+            tier_name: "tier1".to_string(),
+            task_category: "code".to_string(),
+            success: true,
+            structural_score: f64::NAN,
+            direct_cost_usd: 0.0,
+            latency_ms: 10.0,
+            tokens_input: 10,
+            tokens_output: 10,
+            is_rate_limit: false,
+            retry_after_secs: None,
+        };
+        assert_eq!(nan_outcome.fractional_reward(), 0.0);
+
+        let pool = create_in_memory_sqlite_pool().await.unwrap();
+        ensure_router_tables(&pool).await.unwrap();
+        let prior = update_bayesian_prior(&pool, "tier1_qwen", "code", f64::NAN, 1_700_000_000)
+            .await
+            .unwrap();
+        assert!(prior.alpha.is_finite() && prior.beta.is_finite());
+        assert_eq!(prior.cumulative_reward, 0.0);
     }
 }

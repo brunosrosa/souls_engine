@@ -2119,10 +2119,12 @@ async fn test_proactive_pulse_store_cadence_quiet_hours_backoff_and_dispatch() {
     let store = ProactivePulseStore::open(tmp.path()).unwrap();
 
     // Config clamping + secret isolation
-    let mut custom_cfg = PulseConfigDto::default();
-    custom_cfg.interval_mins = 1; // clamped to 5
-    custom_cfg.quiet_hours_start = 29; // clamped to 23
-    custom_cfg.webhook_configured = true; // ignored when secret missing
+    let custom_cfg = PulseConfigDto {
+        interval_mins: 1,         // clamped to 5
+        quiet_hours_start: 29,    // clamped to 23
+        webhook_configured: true, // ignored when secret missing
+        ..PulseConfigDto::default()
+    };
     let saved_cfg = store.update_config(custom_cfg).unwrap();
     assert_eq!(saved_cfg.interval_mins, 5);
     assert_eq!(saved_cfg.quiet_hours_start, 23);

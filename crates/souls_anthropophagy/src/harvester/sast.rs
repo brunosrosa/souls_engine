@@ -4,6 +4,7 @@
 //! `SubprocessGuard`-style processes (`Stdio::null()`, `SCRUB_ENV`, timeout) plus a deterministic
 //! in-process Rust scanner. Never executes `cargo clippy` or target repository code.
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -12,11 +13,117 @@ use souls_protocol::SidecarHealthDto;
 
 use crate::error::AnthropophagyError;
 use crate::harvester::detect::{ScannedRepo, StackKind};
-use crate::harvester::process::run_bounded_command;
+use crate::harvester::process::{run_bounded_command, strip_unc_prefix};
 
 const SIDECAR_NAMES: [&str; 4] = ["opengrep", "biome", "ruff", "oxlint"];
 const MAX_SAST_BLOB_BYTES: usize = 120 * 1024;
 const MAX_NATIVE_SCAN_FILE_BYTES: u64 = 512 * 1024;
+
+/// Canonical noise/vendor/test/minified exclusions applied to Opengrep static scans.
+pub const SEMGREP_SCAN_EXCLUDES: &[&str] = &[
+    ".git",
+    "node_modules",
+    "target",
+    "dist",
+    "build",
+    "vendor",
+    "libs",
+    "public/libs",
+    "tests",
+    "__tests__",
+    "test",
+    "spec",
+    "specs",
+    "mock",
+    "mocks",
+    "__mocks__",
+    "fixture",
+    "fixtures",
+    "__fixtures__",
+    "snapshot",
+    "snapshots",
+    "__snapshots__",
+    "sample",
+    "samples",
+    "example",
+    "examples",
+    "playground",
+    "playgrounds",
+    "benchmark",
+    "bench",
+    "benches",
+    "benchmarking",
+    "generated",
+    "test_support",
+    "e2e",
+    "testutil",
+    "docs",
+    "documentation",
+    "*.generated.*",
+    "*.min.js",
+    "*.iife.js",
+    "*.umd.js",
+    "*.min.cjs",
+    "*.min.mjs",
+    "*.bundle.js",
+    "*.pack.js",
+    "*.vendor.js",
+    "*.spec.*",
+    "*.test.*",
+    "*test.go",
+    "*test.rs",
+];
+
+/// Collects all applicable Semgrep/Opengrep security rule files and directories for the detected stacks.
+///
+/// Includes `blob_06_security.yml`, custom Souls packs (`soda-golden-patterns.yaml`,
+/// `soda-toxic-transmutation.yaml`), cross-cutting rules (`generic`, `trailofbits-community`),
+/// and stack-specific packs under `semgrep/rules/official-semgrep-rules/`. Never includes `_manifest.json`.
+#[must_use]
+pub fn collect_security_rule_configs(assets_root: &Path, stacks: &[StackKind]) -> Vec<PathBuf> {
+    let semgrep_dir = assets_root.join("semgrep");
+    let rules_dir = semgrep_dir.join("rules");
+    let official_dir = rules_dir.join("official-semgrep-rules");
+    let mut configs = Vec::new();
+    let mut seen = HashSet::new();
+
+    let mut push_unique = |p: PathBuf, expect_dir: bool| {
+        let valid = if expect_dir { p.is_dir() } else { p.is_file() };
+        if valid && seen.insert(p.clone()) {
+            configs.push(p);
+        }
+    };
+
+    push_unique(semgrep_dir.join("blob_06_security.yml"), false);
+    push_unique(rules_dir.join("soda-golden-patterns.yaml"), false);
+    push_unique(rules_dir.join("soda-toxic-transmutation.yaml"), false);
+    push_unique(official_dir.join("generic"), true);
+    push_unique(rules_dir.join("trailofbits-community"), true);
+
+    if stacks.is_empty() {
+        for sub in ["rust", "python", "javascript", "typescript", "go", "c"] {
+            push_unique(official_dir.join(sub), true);
+        }
+        push_unique(rules_dir.join("local"), true);
+    } else {
+        for stack in stacks {
+            match stack {
+                StackKind::Rust => push_unique(official_dir.join("rust"), true),
+                StackKind::Python => push_unique(official_dir.join("python"), true),
+                StackKind::NodeJs => {
+                    push_unique(official_dir.join("javascript"), true);
+                    push_unique(official_dir.join("typescript"), true);
+                }
+                StackKind::Go => push_unique(official_dir.join("go"), true),
+                StackKind::CCpp => push_unique(official_dir.join("c"), true),
+                StackKind::Elixir => push_unique(rules_dir.join("local"), true),
+                StackKind::Jvm | StackKind::DotNet => {}
+            }
+        }
+    }
+
+    configs
+}
 
 /// Resolves the root folder containing `bin/` and `semgrep/` across dev and installed environments.
 pub fn resolve_assets_root(explicit: Option<&Path>) -> PathBuf {
@@ -140,34 +247,40 @@ pub async fn run_static_sast(
     security_lines.extend(native_sec);
     health_lines.extend(native_health);
 
-    // 2. Opengrep (Semgrep YAML rules) if bundled binary & configs exist
+    // 2. Opengrep (Semgrep YAML rules + custom & official rule packs) if bundled binary & configs exist
+    let clean_repo_root = strip_unc_prefix(&repo.root);
+    let clean_repo_str = clean_repo_root.to_string_lossy().to_string();
     if let Some(opengrep_bin) = resolve_sidecar_binary(&root, "opengrep") {
         let sec_yml = root.join("semgrep").join("blob_06_security.yml");
-        if sec_yml.is_file() {
-            let findings = run_opengrep_config(
-                &opengrep_bin,
-                &sec_yml,
-                &repo.root,
-                timeout,
-                strict_fail_closed,
-            )
-            .await?;
-            security_lines.extend(findings);
-        } else if strict_fail_closed {
+        let sec_configs = collect_security_rule_configs(&root, &repo.stacks);
+        if !sec_yml.is_file() && strict_fail_closed {
             return Err(AnthropophagyError::Subprocess(format!(
                 "Missing required Semgrep rule file: {}",
                 sec_yml.display()
             )));
         }
+        if !sec_configs.is_empty() {
+            let findings = run_opengrep_configs(
+                &opengrep_bin,
+                &sec_configs,
+                &clean_repo_root,
+                timeout,
+                strict_fail_closed,
+                true,
+            )
+            .await?;
+            security_lines.extend(findings);
+        }
 
         let health_yml = root.join("semgrep").join("blob_08_health.yml");
         if health_yml.is_file() {
-            let findings = run_opengrep_config(
+            let findings = run_opengrep_configs(
                 &opengrep_bin,
-                &health_yml,
-                &repo.root,
+                &[health_yml],
+                &clean_repo_root,
                 timeout,
                 strict_fail_closed,
+                false,
             )
             .await?;
             health_lines.extend(findings);
@@ -189,11 +302,11 @@ pub async fn run_static_sast(
             let args = vec![
                 "--format".to_string(),
                 "json".to_string(),
-                repo.root.to_string_lossy().to_string(),
+                clean_repo_str.clone(),
             ];
             match run_bounded_command(&oxlint_bin, &args, None, timeout, true).await {
                 Ok(out) if !out.timed_out => {
-                    parse_oxlint_json(&out.stdout, &repo.root, &mut health_lines);
+                    parse_oxlint_json(&out.stdout, &clean_repo_root, &mut health_lines);
                 }
                 Ok(_) => tracing::warn!("oxlint timed out during static harvest"),
                 Err(e) => tracing::warn!("oxlint invocation failed: {e}"),
@@ -203,11 +316,11 @@ pub async fn run_static_sast(
             let args = vec![
                 "lint".to_string(),
                 "--reporter=json".to_string(),
-                repo.root.to_string_lossy().to_string(),
+                clean_repo_str.clone(),
             ];
             match run_bounded_command(&biome_bin, &args, None, timeout, true).await {
                 Ok(out) if !out.timed_out => {
-                    parse_biome_json(&out.stdout, &repo.root, &mut health_lines);
+                    parse_biome_json(&out.stdout, &clean_repo_root, &mut health_lines);
                 }
                 Ok(_) => tracing::warn!("biome timed out during static harvest"),
                 Err(e) => tracing::warn!("biome invocation failed: {e}"),
@@ -221,11 +334,11 @@ pub async fn run_static_sast(
                 "check".to_string(),
                 "--output-format".to_string(),
                 "json".to_string(),
-                repo.root.to_string_lossy().to_string(),
+                clean_repo_str,
             ];
             match run_bounded_command(&ruff_bin, &args, None, timeout, true).await {
                 Ok(out) if !out.timed_out => {
-                    parse_ruff_json(&out.stdout, &repo.root, &mut health_lines);
+                    parse_ruff_json(&out.stdout, &clean_repo_root, &mut health_lines);
                 }
                 Ok(_) => tracing::warn!("ruff timed out during static harvest"),
                 Err(e) => tracing::warn!("ruff invocation failed: {e}"),
@@ -276,28 +389,46 @@ fn truncate_sast_utf8(input: &str, max_bytes: usize) -> String {
     format!("{}\n... [TRUNCATED AT CAP]\n", &input[..end])
 }
 
-async fn run_opengrep_config(
+async fn run_opengrep_configs(
     bin: &Path,
-    config_yml: &Path,
+    configs: &[PathBuf],
     repo_root: &Path,
     timeout: Duration,
     strict_fail_closed: bool,
+    is_security: bool,
 ) -> Result<Vec<String>, AnthropophagyError> {
-    let args = vec![
-        "scan".to_string(),
-        "--config".to_string(),
-        config_yml.to_string_lossy().to_string(),
-        "--json".to_string(),
-        "--no-git-ignore".to_string(),
-        "--quiet".to_string(),
-        repo_root.to_string_lossy().to_string(),
-    ];
+    if configs.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    let mut args = vec!["scan".to_string()];
+    for cfg in configs {
+        args.push("--config".to_string());
+        args.push(strip_unc_prefix(cfg).to_string_lossy().to_string());
+    }
+    args.push("--json".to_string());
+    args.push("--jobs".to_string());
+    args.push("1".to_string());
+    args.push("--disable-version-check".to_string());
+    args.push("--allow-rule-timeout-control".to_string());
+    args.push("--exclude-minified-files".to_string());
+    args.push("--force-exclude".to_string());
+    args.push("--quiet".to_string());
+    if is_security {
+        args.push("--taint-intrafile".to_string());
+    }
+    for pattern in SEMGREP_SCAN_EXCLUDES {
+        args.push(format!("--exclude={pattern}"));
+    }
+    let clean_root = strip_unc_prefix(repo_root);
+    args.push(clean_root.to_string_lossy().to_string());
+
     let out = run_bounded_command(bin, &args, None, timeout, true).await?;
     if out.timed_out {
         if strict_fail_closed {
             return Err(AnthropophagyError::Subprocess(format!(
-                "opengrep timed out running {}",
-                config_yml.display()
+                "opengrep timed out running {} config(s)",
+                configs.len()
             )));
         }
         return Ok(Vec::new());
@@ -327,11 +458,12 @@ async fn run_opengrep_config(
             return Ok(Vec::new());
         }
     };
+    let mut seen = HashSet::new();
     let mut lines = Vec::new();
     if let Some(results) = val.get("results").and_then(|r| r.as_array()) {
         for item in results.iter().take(200) {
             let path = item.get("path").and_then(|v| v.as_str()).unwrap_or("unknown");
-            let rel = normalize_rel_path(path, repo_root);
+            let rel = normalize_rel_path(path, &clean_root);
             let line = item
                 .get("start")
                 .and_then(|s| s.get("line"))
@@ -352,9 +484,10 @@ async fn run_opengrep_config(
                 .and_then(|v| v.as_str())
                 .unwrap_or("")
                 .replace('\n', " ");
-            lines.push(format!(
-                "- [{severity}] [opengrep] {rel}::L{line} ({check_id}): {msg}"
-            ));
+            let formatted = format!("- [{severity}] [opengrep] {rel}::L{line} ({check_id}): {msg}");
+            if seen.insert(formatted.clone()) {
+                lines.push(formatted);
+            }
         }
     }
     Ok(lines)

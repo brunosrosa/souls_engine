@@ -6,7 +6,9 @@
 
 use crate::error::CoreError;
 #[cfg(windows)]
-use crate::vision::ax_tree::{encode_powershell_utf16le_base64, run_bounded_subprocess};
+use crate::vision::ax_tree::{
+    encode_powershell_utf16le_base64, escape_powershell_single_quoted, run_bounded_subprocess,
+};
 use crate::vision::ax_tree::{
     capture_live_windows_ax_tree, is_actionable_role, is_test_mode, standard_base64_encode,
     AXNode, ZERO_VLM_VRAM_CONSUMPTION_MB,
@@ -308,10 +310,10 @@ fn generate_deterministic_png(seed_key: &str, region: Option<[i32; 4]>) -> (Vec<
 
 #[cfg(windows)]
 fn capture_gdi_png_windows(out_path: &Path, region: Option<[i32; 4]>) -> Option<(Vec<u8>, u32, u32)> {
-    let escaped_path = out_path.to_string_lossy().replace('\'', "''");
+    let escaped_path = escape_powershell_single_quoted(&out_path.to_string_lossy());
     let region_block = if let Some([x, y, w, h]) = region {
-        let rw = w.max(1);
-        let rh = h.max(1);
+        let rw = w.clamp(1, 7680);
+        let rh = h.clamp(1, 4320);
         format!("$x = {x}; $y = {y}; $w = {rw}; $h = {rh};")
     } else {
         "$bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds; $x = $bounds.X; $y = $bounds.Y; $w = $bounds.Width; $h = $bounds.Height;".to_string()
@@ -320,9 +322,20 @@ fn capture_gdi_png_windows(out_path: &Path, region: Option<[i32; 4]>) -> Option<
     let ps_script = format!(
         r#"Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
+Add-Type @"
+using System;
+using System.Runtime.InteropServices;
+public static class Win32Dpi {{
+    [DllImport("user32.dll")]
+    public static extern bool SetProcessDPIAware();
+}}
+"@
+try {{ [void][Win32Dpi]::SetProcessDPIAware() }} catch {{}}
 {region_block}
 if ($w -le 0) {{ $w = 1920 }}
 if ($h -le 0) {{ $h = 1080 }}
+if ($w -gt 7680) {{ $w = 7680 }}
+if ($h -gt 4320) {{ $h = 4320 }}
 $bmp = New-Object System.Drawing.Bitmap($w, $h)
 $gfx = [System.Drawing.Graphics]::FromImage($bmp)
 $gfx.CopyFromScreen($x, $y, 0, 0, $bmp.Size)
@@ -358,11 +371,19 @@ Write-Output "$w,$h"
     Some((bytes, w, h))
 }
 
+fn parse_snapshot_sort_key(path: &Path) -> (u64, u64) {
+    let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("");
+    let mut parts = stem.rsplit('_');
+    let seq = parts.next().and_then(|s| s.parse::<u64>().ok()).unwrap_or(0);
+    let ts = parts.next().and_then(|s| s.parse::<u64>().ok()).unwrap_or(0);
+    (ts, seq)
+}
+
 fn enforce_snapshot_retention(dir: &Path, max_files: usize) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
     };
-    let mut pngs: Vec<(std::time::SystemTime, PathBuf)> = entries
+    let mut pngs: Vec<(std::time::SystemTime, (u64, u64), PathBuf)> = entries
         .filter_map(|e| e.ok())
         .filter_map(|entry| {
             let path = entry.path();
@@ -377,7 +398,8 @@ fn enforce_snapshot_retention(dir: &Path, max_files: usize) {
                 .metadata()
                 .and_then(|m| m.modified())
                 .unwrap_or(std::time::SystemTime::UNIX_EPOCH);
-            Some((modified, path))
+            let sort_key = parse_snapshot_sort_key(&path);
+            Some((modified, sort_key, path))
         })
         .collect();
 
@@ -385,9 +407,13 @@ fn enforce_snapshot_retention(dir: &Path, max_files: usize) {
         return;
     }
 
-    pngs.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+    pngs.sort_by(|a, b| {
+        a.0.cmp(&b.0)
+            .then_with(|| a.1.cmp(&b.1))
+            .then_with(|| a.2.cmp(&b.2))
+    });
     let excess = pngs.len() - max_files;
-    for (_, old_path) in pngs.into_iter().take(excess) {
+    for (_, _, old_path) in pngs.into_iter().take(excess) {
         let _ = std::fs::remove_file(old_path);
     }
 }
@@ -421,7 +447,7 @@ fn extract_window_metadata(root: &AXNode, fallback_target: Option<&str>) -> (Str
 
     let app_name = window_title
         .split(['-', '—', '|'])
-        .last()
+        .next_back()
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .unwrap_or(window_title.as_str())
@@ -459,30 +485,25 @@ pub fn capture_on_demand_snapshot(
     let snapshot_id = format!("snap_{ts_ms}_{seq}");
     let png_path = snapshots_dir.join(format!("{snapshot_id}.png"));
 
-    let (png_bytes, width, height, engine_used) = if is_test_mode() {
+    let (png_bytes, width, height, engine_used, wrote_to_disk) = if is_test_mode() {
         let (bytes, w, h) = generate_deterministic_png(&window_title, region);
-        std::fs::write(&png_path, &bytes)?;
-        (bytes, w, h, "deterministic_som_zero_vram".to_string())
+        (bytes, w, h, "deterministic_som_zero_vram".to_string(), false)
     } else {
         #[cfg(windows)]
         {
             if let Some((bytes, w, h)) = capture_gdi_png_windows(&png_path, region) {
-                (bytes, w, h, "windows_gdi_zero_vram".to_string())
+                (bytes, w, h, "windows_gdi_zero_vram".to_string(), true)
             } else {
                 let (bytes, w, h) = generate_deterministic_png(&window_title, region);
-                std::fs::write(&png_path, &bytes)?;
-                (bytes, w, h, "windows_headless_fallback_zero_vram".to_string())
+                (bytes, w, h, "windows_headless_fallback_zero_vram".to_string(), false)
             }
         }
         #[cfg(not(windows))]
         {
             let (bytes, w, h) = generate_deterministic_png(&window_title, region);
-            std::fs::write(&png_path, &bytes)?;
-            (bytes, w, h, "headless_fallback_zero_vram".to_string())
+            (bytes, w, h, "headless_fallback_zero_vram".to_string(), false)
         }
     };
-
-    enforce_snapshot_retention(&snapshots_dir, MAX_RETAINED_SNAPSHOTS);
 
     let digest = Sha256::digest(&png_bytes);
     let mut sha256_hash = String::with_capacity(64);
@@ -491,6 +512,19 @@ pub fn capture_on_demand_snapshot(
     }
 
     let screen_unchanged = last_sha256.is_some_and(|prev| prev.eq_ignore_ascii_case(&sha256_hash));
+
+    let saved_image_path = if screen_unchanged {
+        if wrote_to_disk {
+            let _ = std::fs::remove_file(&png_path);
+        }
+        None
+    } else {
+        if !wrote_to_disk {
+            std::fs::write(&png_path, &png_bytes)?;
+        }
+        enforce_snapshot_retention(&snapshots_dir, MAX_RETAINED_SNAPSHOTS);
+        Some(png_path.to_string_lossy().to_string())
+    };
 
     let image_base64_png = if screen_unchanged || !include_base64 {
         None
@@ -510,7 +544,7 @@ pub fn capture_on_demand_snapshot(
         screen_unchanged,
         som_marks,
         blind_spot,
-        image_path: Some(png_path.to_string_lossy().to_string()),
+        image_path: saved_image_path,
         image_base64_png,
         visual_analysis: None,
         analysis_engine_used: engine_used,

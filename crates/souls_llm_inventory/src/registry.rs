@@ -1629,7 +1629,7 @@ pub fn build_dynamic_hf_catalog_item(
         .map(|f| (f.clone(), normalize_stem(f), extract_quant_tag(f)))
         .collect();
 
-    let repo_short = hf.repo_id.split('/').last().unwrap_or(&hf.repo_id).to_string();
+    let repo_short = hf.repo_id.split('/').next_back().unwrap_or(&hf.repo_id).to_string();
     let author = hf
         .author
         .clone()

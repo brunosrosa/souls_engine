@@ -23,8 +23,6 @@ pub enum AgenticCliKind {
     ClaudeCode,
     /// OpenAI Codex CLI (`codex`).
     Codex,
-    /// Custom external CLI executable.
-    Custom(String),
 }
 
 impl AgenticCliKind {
@@ -35,7 +33,6 @@ impl AgenticCliKind {
             Self::Antigravity => "agy",
             Self::ClaudeCode => "claude",
             Self::Codex => "codex",
-            Self::Custom(name) => name.as_str(),
         }
     }
 
@@ -46,7 +43,6 @@ impl AgenticCliKind {
             Self::Antigravity => "Antigravity CLI (agy)",
             Self::ClaudeCode => "Claude Code (claude)",
             Self::Codex => "Codex CLI (codex)",
-            Self::Custom(name) => name.as_str(),
         }
     }
 
@@ -56,7 +52,6 @@ impl AgenticCliKind {
             Self::Antigravity => vec!["accept-edits".to_string(), "plan".to_string()],
             Self::ClaudeCode => vec!["acceptEdits".to_string(), "default".to_string()],
             Self::Codex => vec!["workspace-write".to_string(), "read-only".to_string()],
-            Self::Custom(_) => vec!["default".to_string()],
         }
     }
 }
@@ -371,7 +366,7 @@ pub async fn probe_agentic_cli(kind: AgenticCliKind) -> AgenticCliInfo {
     let mut version = None;
 
     if let Some(ref path) = resolved {
-        // Attempt quick non-blocking version check
+        // Attempt quick non-blocking version check guarded by WindowsJobGuard
         let mut cmd = Command::new(path);
         cmd.arg("--version")
             .stdin(Stdio::null())
@@ -379,14 +374,30 @@ pub async fn probe_agentic_cli(kind: AgenticCliKind) -> AgenticCliInfo {
             .stderr(Stdio::piped())
             .kill_on_drop(true);
         apply_headless_git_env(&mut cmd);
-        let version_cmd = cmd.output();
 
-        if let Ok(Ok(out)) = tokio::time::timeout(Duration::from_secs(3), version_cmd).await {
-            if out.status.success() {
-                let v = String::from_utf8_lossy(&out.stdout).trim().to_string();
-                if !v.is_empty() {
-                    version = Some(v);
+        if let Ok(mut child) = cmd.spawn() {
+            let _job_guard = crate::subprocess_guard::WindowsJobGuard::new()
+                .ok()
+                .and_then(|g| g.assign_child(&child).ok().map(|()| g));
+            if let Ok(Ok(status)) = tokio::time::timeout(Duration::from_secs(3), child.wait()).await {
+                if status.success() {
+                    if let Some(mut stdout) = child.stdout.take() {
+                        use tokio::io::AsyncReadExt;
+                        let mut buf = Vec::new();
+                        if tokio::time::timeout(Duration::from_millis(500), stdout.read_to_end(&mut buf))
+                            .await
+                            .is_ok()
+                        {
+                            let v = String::from_utf8_lossy(&buf).trim().to_string();
+                            if !v.is_empty() {
+                                version = Some(v);
+                            }
+                        }
+                    }
                 }
+            } else {
+                let _ = child.start_kill();
+                let _ = child.wait().await;
             }
         }
     }
@@ -496,12 +507,6 @@ impl AgenticHarnessDispatcher {
                     args.push(model.clone());
                 }
             }
-            AgenticCliKind::Custom(_) => {
-                if !use_stdin {
-                    args.push("-p".to_string());
-                    args.push(cmd.prompt.clone());
-                }
-            }
         }
 
         args.extend(cmd.extra_args.clone());
@@ -553,6 +558,9 @@ impl AgenticHarnessDispatcher {
                 executable_path.display()
             ))
         })?;
+        let _job_guard = crate::subprocess_guard::WindowsJobGuard::new()
+            .ok()
+            .and_then(|g| g.assign_child(&child).ok().map(|()| g));
 
         let stdin_writer_task = if use_stdin {
             child.stdin.take().map(|mut stdin| {
@@ -731,11 +739,31 @@ impl AgenticHarnessDispatcher {
             .arg("--porcelain")
             .current_dir(working_dir)
             .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
             .kill_on_drop(true);
         apply_headless_git_env(&mut status_cmd);
-        let status_output = match status_cmd.output().await {
-            Ok(out) if out.status.success() => String::from_utf8_lossy(&out.stdout).to_string(),
-            _ => return Vec::new(),
+        let status_child = match status_cmd.spawn() {
+            Ok(c) => c,
+            Err(e) => {
+                warn!("git status failed in git_restore_dirty_files: {e}");
+                return Vec::new();
+            }
+        };
+        let _status_job = crate::subprocess_guard::WindowsJobGuard::new()
+            .ok()
+            .and_then(|g| g.assign_child(&status_child).ok().map(|()| g));
+        let status_output = match tokio::time::timeout(Duration::from_secs(15), status_child.wait_with_output()).await {
+            Ok(Ok(out)) if out.status.success() => String::from_utf8_lossy(&out.stdout).to_string(),
+            Ok(Ok(_)) => return Vec::new(),
+            Ok(Err(e)) => {
+                warn!("git status failed in git_restore_dirty_files: {e}");
+                return Vec::new();
+            }
+            Err(_) => {
+                warn!("git status timed out after 15s in git_restore_dirty_files");
+                return Vec::new();
+            }
         };
 
         let mut dirty_files = Vec::new();
@@ -761,9 +789,32 @@ impl AgenticHarnessDispatcher {
             .arg(".")
             .current_dir(working_dir)
             .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
             .kill_on_drop(true);
         apply_headless_git_env(&mut restore_cmd);
-        let _ = restore_cmd.output().await;
+        if let Ok(restore_child) = restore_cmd.spawn() {
+            let _restore_job = crate::subprocess_guard::WindowsJobGuard::new()
+                .ok()
+                .and_then(|g| g.assign_child(&restore_child).ok().map(|()| g));
+            match tokio::time::timeout(Duration::from_secs(15), restore_child.wait_with_output()).await {
+                Ok(Ok(out)) if !out.status.success() => {
+                    warn!(
+                        "git restore exited with {:?} in git_restore_dirty_files",
+                        out.status.code()
+                    );
+                }
+                Ok(Err(e)) => {
+                    warn!("git restore failed in git_restore_dirty_files: {e}");
+                }
+                Err(_) => {
+                    warn!("git restore timed out after 15s in git_restore_dirty_files");
+                }
+                Ok(Ok(_)) => {}
+            }
+        } else {
+            warn!("git restore failed to spawn in git_restore_dirty_files");
+        }
 
         dirty_files
     }
@@ -882,7 +933,7 @@ mod tests {
         assert_eq!(codex_out.extract_final_text(), "{\"codex\":true}");
 
         let plain_out = HarnessOutput {
-            cli: AgenticCliKind::Custom("echo".to_string()),
+            cli: AgenticCliKind::Antigravity,
             exit_code: 0,
             success: true,
             stdout: "  {\"plain\":1} \n".to_string(),

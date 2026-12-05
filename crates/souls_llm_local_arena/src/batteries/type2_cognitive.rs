@@ -433,7 +433,7 @@ async fn run_hard_eval_composite(
         think_tokens_avg: (r_ifeval.think_tokens_avg + r_bughunt.think_tokens_avg) / 2,
         cot_efficiency_ratio: 0.0,
         avg_ttft_ms: avg_ttft,
-        avg_tps: avg_tps,
+        avg_tps,
         e3_score,
         status,
     })

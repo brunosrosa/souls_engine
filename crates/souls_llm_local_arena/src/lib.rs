@@ -8,7 +8,7 @@
 //! - `InferenceEngine` (Interchangeable backends: LlamaCpp CUDA/CPU, ONNX, Mock)
 //! - `BenchmarkType` (The 5 Canonical Evaluation Batteries: Types 1 to 5)
 
-#![cfg_attr(not(feature = "gigatoken_bench"), forbid(unsafe_code))]
+#![forbid(unsafe_code)]
 
 pub mod batteries;
 pub mod discovery;
@@ -46,9 +46,10 @@ pub use domain::{
 pub use engines::{MockInferEngine, SiliconRuntimeEngine};
 pub use error::ArenaError;
 pub use harness::{
-    check_hardware_safeguards, check_hardware_safeguards_for_model, dispatch_safe_worker,
-    estimate_kv_margin_mb, get_current_process_ram_mb, BASE_KV_MARGIN_MB,
-    CRITICAL_VRAM_FREE_FLOOR_MB, SAFE_WDDM_VRAM_CEILING_MB, THERMAL_ABORT_THRESHOLD_C,
+    check_hardware_safeguards, check_hardware_safeguards_for_model, default_wddm_usable_vram_mb,
+    dispatch_safe_worker, estimate_kv_margin_mb, get_current_process_ram_mb,
+    resolve_wddm_usable_vram_mb, BASE_KV_MARGIN_MB, CRITICAL_VRAM_FREE_FLOOR_MB,
+    SAFE_WDDM_VRAM_CEILING_MB, THERMAL_ABORT_THRESHOLD_C,
 };
 pub use reporters::{
     export_markdown_dossier, print_cognitive_eval_table, print_hardware_profile_table,

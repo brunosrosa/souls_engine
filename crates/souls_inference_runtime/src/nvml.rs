@@ -180,7 +180,7 @@ pub fn query_host_cpu_name() -> String {
     }
 
     if q_status == 0 && buf_bytes >= 2 {
-        let len = (buf_bytes as usize / 2).saturating_sub(1);
+        let len = (buf_bytes as usize / 2).saturating_sub(1).min(buf.len());
         let raw = String::from_utf16_lossy(&buf[..len]);
         let trimmed = raw
             .replace("(R)", "")
@@ -201,6 +201,41 @@ pub fn query_host_cpu_name() -> String {
 #[cfg(not(windows))]
 pub fn query_host_cpu_name() -> String {
     "Host CPU AVX2".to_string()
+}
+
+/// Queries host physical RAM capacity `(total_mb, available_mb)` via NT `GlobalMemoryStatusEx`.
+#[cfg(windows)]
+pub fn query_system_ram_mb() -> (u64, u64) {
+    use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+
+    let mut mem_status = MEMORYSTATUSEX {
+        dwLength: std::mem::size_of::<MEMORYSTATUSEX>() as u32,
+        dwMemoryLoad: 0,
+        ullTotalPhys: 0,
+        ullAvailPhys: 0,
+        ullTotalPageFile: 0,
+        ullAvailPageFile: 0,
+        ullTotalVirtual: 0,
+        ullAvailVirtual: 0,
+        ullAvailExtendedVirtual: 0,
+    };
+
+    // SAFETY: `mem_status.dwLength` is initialized to the exact size of `MEMORYSTATUSEX`
+    // and `GlobalMemoryStatusEx` writes strictly within that caller-owned struct.
+    let ok = unsafe { GlobalMemoryStatusEx(&mut mem_status) };
+    if ok != 0 {
+        let total = mem_status.ullTotalPhys / (1024 * 1024);
+        let avail = mem_status.ullAvailPhys / (1024 * 1024);
+        (total, avail)
+    } else {
+        (32_768, 24_000)
+    }
+}
+
+/// Fallback host physical RAM query on non-Windows hosts.
+#[cfg(not(windows))]
+pub fn query_system_ram_mb() -> (u64, u64) {
+    (32_768, 24_000)
 }
 
 /// Returns the current process resident working set memory in megabytes.
@@ -249,6 +284,48 @@ pub fn current_process_ram_mb() -> f64 {
         }
     }
     0.0
+}
+
+/// Computes elapsed idle seconds from a 64-bit system tick (`GetTickCount64`)
+/// and Win32's 32-bit `LASTINPUTINFO::dwTime`, safely handling 49.7-day wraparound.
+#[inline]
+pub(crate) fn compute_idle_seconds_from_ticks(
+    now_tick64_ms: u64,
+    last_input_tick32_ms: u32,
+) -> u64 {
+    let now_lo = (now_tick64_ms & 0xFFFF_FFFF) as u32;
+    let elapsed_ms = now_lo.wrapping_sub(last_input_tick32_ms);
+    (elapsed_ms / 1_000) as u64
+}
+
+/// Returns host user idle time in seconds in O(1) via Win32 `GetLastInputInfo`
+/// and `GetTickCount64`, returning `0` on fail-soft error or non-Windows targets.
+#[cfg(windows)]
+pub fn get_idle_seconds() -> u64 {
+    use windows_sys::Win32::System::SystemInformation::GetTickCount64;
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
+
+    let mut lii = LASTINPUTINFO {
+        cbSize: std::mem::size_of::<LASTINPUTINFO>() as u32,
+        dwTime: 0,
+    };
+
+    // SAFETY: `lii` is stack-allocated with `cbSize` initialized to `size_of::<LASTINPUTINFO>() as u32`
+    // as required by Win32 `GetLastInputInfo`; pointer is valid and exclusively borrowed.
+    let ok = unsafe { GetLastInputInfo(&mut lii as *mut LASTINPUTINFO) };
+    if ok != 0 {
+        // SAFETY: `GetTickCount64` takes no parameters and has no preconditions.
+        let now_ms = unsafe { GetTickCount64() };
+        compute_idle_seconds_from_ticks(now_ms, lii.dwTime)
+    } else {
+        0
+    }
+}
+
+/// Returns host user idle time in seconds (`0` fallback outside Windows hosts).
+#[cfg(not(windows))]
+pub fn get_idle_seconds() -> u64 {
+    0
 }
 
 /// Queries live CPU and GPU fan tachometer RPM via the ASUS ATKACPI kernel driver (`\\.\ATKACPI`)
@@ -799,5 +876,41 @@ mod tests {
     fn test_current_process_ram_mb_returns_positive_working_set() {
         let ram_mb = current_process_ram_mb();
         assert!(ram_mb > 1.0, "expected positive process RAM working set, got {ram_mb}");
+    }
+
+    #[test]
+    fn test_compute_idle_seconds_handles_normal_and_32bit_rollover() {
+        // Normal delta: 25_500ms - 5_000ms = 20s
+        assert_eq!(compute_idle_seconds_from_ticks(25_500, 5_000), 20);
+        // 32-bit rollover: (u32::MAX -> 0) + 5_000 - (u32::MAX - 2_999) = 8_000ms = 8s
+        assert_eq!(
+            compute_idle_seconds_from_ticks(5_000, u32::MAX - 2_999),
+            8
+        );
+        // Uptime past 49.7 days (`1u64 << 32`): lower 32 bits match Win32 LASTINPUTINFO::dwTime
+        assert_eq!(
+            compute_idle_seconds_from_ticks((1u64 << 32) + 12_500, 2_500),
+            10
+        );
+    }
+
+    #[test]
+    fn test_get_idle_seconds_smoke_bounded() {
+        let idle = get_idle_seconds();
+        // 32-bit millisecond wraparound is ~49.71 days (~4_294_967s).
+        assert!(
+            idle < 4_300_000,
+            "idle seconds exceeded 32-bit millisecond domain: {idle}"
+        );
+    }
+
+    #[test]
+    fn test_query_system_ram_mb_returns_consistent_bounds() {
+        let (total_mb, avail_mb) = query_system_ram_mb();
+        assert!(total_mb > 0, "expected positive total RAM, got {total_mb}");
+        assert!(
+            avail_mb <= total_mb,
+            "available RAM ({avail_mb}) exceeded total ({total_mb})"
+        );
     }
 }

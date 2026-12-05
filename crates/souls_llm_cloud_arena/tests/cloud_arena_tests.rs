@@ -127,7 +127,11 @@ fn test_scoring_and_blended_cost_across_5_profiles() {
         let cost = compute_blended_cost(&price, profile);
         let roi = compute_roi_index(score, cost);
 
-        assert!(score >= 60.0 && score <= 100.0, "Score fora da faixa: {}", score);
+        assert!(
+            (60.0..=100.0).contains(&score),
+            "Score fora da faixa: {}",
+            score
+        );
         assert!(cost > 0.5 && cost < 10.0, "Custo fora da faixa: {}", cost);
         assert!(roi > 20.0 && roi < 100.0, "ROI fora da faixa: {}", roi);
     }

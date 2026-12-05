@@ -5,8 +5,38 @@ use crate::domain::model::ModelDescriptor;
 use crate::error::ArenaError;
 use souls_inference_runtime::{HardwareWatchdog, OperationalZone};
 
-/// Safe ceiling for useful VRAM under Windows 11 WDDM (ADR-004).
-pub const SAFE_WDDM_VRAM_CEILING_MB: f64 = 5294.0;
+/// Default reserve allocated to Windows Desktop Window Manager (WDDM) in MB.
+const DEFAULT_WDDM_RESERVE_MB: u32 = 850;
+
+/// Safe ceiling for useful VRAM under Windows 11 WDDM derived from `RTX_2060M_VRAM_TOTAL_MB` (ADR-004).
+pub const SAFE_WDDM_VRAM_CEILING_MB: f64 =
+    (souls_inference_runtime::RTX_2060M_VRAM_TOTAL_MB - DEFAULT_WDDM_RESERVE_MB) as f64;
+
+fn wddm_reserve_mb() -> u32 {
+    std::env::var("SOULS_WDDM_RESERVE_MB")
+        .ok()
+        .and_then(|v| v.trim().parse::<u32>().ok())
+        .filter(|&mb| mb < souls_inference_runtime::RTX_2060M_VRAM_TOTAL_MB)
+        .unwrap_or(DEFAULT_WDDM_RESERVE_MB)
+}
+
+/// Derives usable WDDM VRAM headroom in runtime from NVML total VRAM minus WDDM reserve.
+pub fn resolve_wddm_usable_vram_mb(watchdog: &mut HardwareWatchdog) -> f64 {
+    let reserve = wddm_reserve_mb();
+    let snap = watchdog.sample_once();
+    let total = if snap.vram_total_mb > 0 {
+        snap.vram_total_mb
+    } else {
+        souls_inference_runtime::RTX_2060M_VRAM_TOTAL_MB
+    };
+    total.saturating_sub(reserve) as f64
+}
+
+/// Computes the current usable WDDM VRAM ceiling using a fresh watchdog probe.
+pub fn default_wddm_usable_vram_mb() -> f64 {
+    let mut wd = HardwareWatchdog::new();
+    resolve_wddm_usable_vram_mb(&mut wd)
+}
 
 /// Thermal abort threshold for RTX 2060m.
 pub const THERMAL_ABORT_THRESHOLD_C: f32 = 82.0;

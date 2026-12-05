@@ -58,7 +58,7 @@ impl LlamaBatchLayout {
             padded_boundary: n_tokens,
             logits: vec![false; n_tokens],
             tokens: None,
-            is_aligned_64: n_tokens > 0 && (n_tokens % 64 == 0),
+            is_aligned_64: n_tokens > 0 && n_tokens.is_multiple_of(64),
         }
     }
 
@@ -145,51 +145,77 @@ impl LlamaLogitProber {
 
     /// Resolves canonical model paths for CPU SLM probing.
     fn resolve_slm_model_path() -> Option<PathBuf> {
-        let candidates = [
-            // Local physical models inventory (C:\Users\rosas\llm_local_models\)
-            "C:/Users/rosas/llm_local_models/tier_0_bootstrap/smollm2-135m-reasoning-5k-q4-k-m/SmolLM2-135M-Reasoning-5K-Q4_K_M.gguf",
-            "C:/Users/rosas/llm_local_models/tier_05_epistemic/smollm2-360m-instruct-q8-0/smollm2-360m-instruct-q8_0.gguf",
-            "C:/Users/rosas/llm_local_models/tier_4_speculative_draft/qwen2-5-coder-0-5b-instruct-q4-k-m/Qwen2.5-Coder-0.5B-Instruct-Q4_K_M.gguf",
-            "C:/Users/rosas/llm_local_models/tier_1_master_dgpu/phi-4-mini-instruct-q4-k-m/Phi-4-mini-instruct-Q4_K_M.gguf",
-            // Dev Drive ReFS local paths
+        if let Ok(custom_dir) = std::env::var("SOULS_LOCAL_MODELS_DIR") {
+            let custom_p = PathBuf::from(custom_dir);
+            if custom_p.exists() {
+                let mut candidates = Self::walkdir_models(&custom_p, "gguf");
+                candidates.retain(|p| !crate::inference::is_auxiliary_gguf_artifact(p) && p.exists());
+                // Prefer compact instruct SLMs first for CPU AVX2 worker dispatch (AGENTS.md §5.5).
+                candidates.sort_by_key(|p| {
+                    (
+                        std::fs::metadata(p).map(|m| m.len()).unwrap_or(u64::MAX),
+                        p.to_path_buf(),
+                    )
+                });
+                if let Some(best) = candidates.into_iter().next() {
+                    return Some(best);
+                }
+            }
+        }
+
+        let mut candidates: Vec<PathBuf> = Vec::new();
+        if let Some(user_models) = crate::inference::default_user_models_dir() {
+            for rel in [
+                "tier_0_bootstrap/smollm2-135m-reasoning-5k-q4-k-m/SmolLM2-135M-Reasoning-5K-Q4_K_M.gguf",
+                "tier_05_epistemic/smollm2-360m-instruct-q8-0/smollm2-360m-instruct-q8_0.gguf",
+                "tier_4_speculative_draft/qwen2-5-coder-0-5b-instruct-q4-k-m/Qwen2.5-Coder-0.5B-Instruct-Q4_K_M.gguf",
+                "tier_1_master_dgpu/phi-4-mini-instruct-q4-k-m/Phi-4-mini-instruct-Q4_K_M.gguf",
+            ] {
+                candidates.push(user_models.join(rel));
+            }
+        }
+        for dev_path in [
             "Z:/souls_engine/.souls_data/models/smollm2-135m-q4_k_m.gguf",
             "Z:/souls_engine/.souls_data/models/gemma-2b-it-q4_k_m.gguf",
             "Z:/souls_engine/.souls_data/models/phi-4-mini-q4_k_m.gguf",
             ".souls_data/models/gemma-2b-it-q4_k_m.gguf",
             "models/gemma-2b-it-q4_k_m.gguf",
             "../models/gemma-2b-it-q4_k_m.gguf",
-        ];
-
-        if let Ok(custom_dir) = std::env::var("SOULS_LOCAL_MODELS_DIR") {
-            let custom_p = PathBuf::from(custom_dir);
-            if custom_p.exists() {
-                for entry in Self::walkdir_models(&custom_p, "gguf") {
-                    if entry.exists() {
-                        return Some(entry);
-                    }
-                }
-            }
+        ] {
+            candidates.push(PathBuf::from(dev_path));
         }
 
-        for c in candidates {
-            let p = PathBuf::from(c);
-            if p.exists() {
-                return Some(p);
-            }
-        }
-        None
+        candidates
+            .into_iter()
+            .find(|p| p.exists() && !crate::inference::is_auxiliary_gguf_artifact(p))
     }
 
-    /// Walk helper for dynamic directory discovery.
+    /// Bounded iterative walk helper skipping symlinks to avoid cyclic traversal.
     fn walkdir_models(dir: &Path, ext: &str) -> Vec<PathBuf> {
+        const MAX_DEPTH: usize = 8;
         let mut results = Vec::new();
-        if let Ok(entries) = std::fs::read_dir(dir) {
+        let mut stack = vec![(dir.to_path_buf(), 0usize)];
+        while let Some((current, depth)) = stack.pop() {
+            let Ok(entries) = std::fs::read_dir(&current) else {
+                continue;
+            };
             for entry in entries.flatten() {
                 let path = entry.path();
-                if path.is_file() && path.extension().is_some_and(|e| e == ext) {
+                let Ok(meta) = std::fs::symlink_metadata(&path) else {
+                    continue;
+                };
+                if meta.file_type().is_symlink() {
+                    continue;
+                }
+                if meta.is_file()
+                    && path
+                        .extension()
+                        .and_then(|e| e.to_str())
+                        .is_some_and(|e| e.eq_ignore_ascii_case(ext))
+                {
                     results.push(path);
-                } else if path.is_dir() {
-                    results.extend(Self::walkdir_models(&path, ext));
+                } else if meta.is_dir() && depth < MAX_DEPTH {
+                    stack.push((path, depth + 1));
                 }
             }
         }

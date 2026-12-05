@@ -241,7 +241,7 @@ impl CloudArenaSync {
 
         // Persiste todos os benchmarks consolidados
         let mut total_bench = 0;
-        for (_, b) in &bench_by_model {
+        for b in bench_by_model.values() {
             self.repo.record_benchmark_snapshot(b).await?;
             total_bench += 1;
         }

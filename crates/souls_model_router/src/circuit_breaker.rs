@@ -107,7 +107,7 @@ impl CooldownManager {
     #[must_use]
     pub fn is_quarantined(&self, model_id: &str) -> (bool, Option<u64>) {
         let now = current_time_sec();
-        let guard = self.breakers.read().unwrap();
+        let guard = self.breakers.read().unwrap_or_else(|e| e.into_inner());
         if let Some(state) = guard.get(model_id) {
             if state.quarantined_until_sec > now {
                 let remaining = (state.quarantined_until_sec - now) as u64;
@@ -130,7 +130,7 @@ impl CooldownManager {
             .clamp(self.config.min_backoff_sec, self.config.max_backoff_sec);
         let quarantine_until = now.saturating_add(duration as i64);
 
-        let mut guard = self.breakers.write().unwrap();
+        let mut guard = self.breakers.write().unwrap_or_else(|e| e.into_inner());
         let entry = guard.entry(model_id.to_string()).or_insert_with(|| CircuitBreakerState {
             quarantined_until_sec: 0,
             consecutive_failures: 0,
@@ -192,7 +192,7 @@ impl CooldownManager {
 
     /// Clears the quarantine state of an arm upon verified successful response.
     pub fn record_success(&self, model_id: &str) {
-        let mut guard = self.breakers.write().unwrap();
+        let mut guard = self.breakers.write().unwrap_or_else(|e| e.into_inner());
         if let Some(state) = guard.get_mut(model_id) {
             state.consecutive_failures = 0;
             state.quarantined_until_sec = 0;
@@ -204,7 +204,7 @@ impl CooldownManager {
     #[must_use]
     pub fn active_quarantines(&self) -> Vec<(String, u64, IncidentKind)> {
         let now = current_time_sec();
-        let guard = self.breakers.read().unwrap();
+        let guard = self.breakers.read().unwrap_or_else(|e| e.into_inner());
         let mut list = Vec::new();
         for (model_id, state) in guard.iter() {
             if state.quarantined_until_sec > now {

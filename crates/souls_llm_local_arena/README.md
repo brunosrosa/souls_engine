@@ -2,7 +2,7 @@
 
 > **Crate Oficial do Souls Engine**  
 > **Localização:** `crates/souls_llm_local_arena`  
-> **Governança:** ADR-004 (Teto WDDM 5.2GB), ADR-007 (Desacoplamento Ontológico) e ADR-008 (Scoring Multi-Perfil e Fronteira de Pareto)  
+> **Governança:** ADR-004 (Teto útil dinâmico WDDM), ADR-007 (Desacoplamento Ontológico) e ADR-008 (Scoring Multi-Perfil e Fronteira de Pareto)  
 > **Segurança:** `#![forbid(unsafe_code)]` padrão MSVC nativo  
 
 ---
@@ -27,7 +27,7 @@ A governança do Souls Engine divide os modelos estritamente pela **camada físi
 | :--- | :--- | :--- | :--- | :--- |
 | **Tier 0**<br>*(Bootstrap & Sanity)* | **CPU Intel Core i9** (extensões AVX2) | **0 MB VRAM dGPU**<br>Modelos < 350 MB | Triagem de intenção instantânea (<15ms), sanitização de inputs a custo zero de GPU. | `onnx-cpu`<br>`llama-cpu` (`-ngl 0 -t 8`) |
 | **Tier 0.5**<br>*(Epistemic Probing)* | **CPU Intel Core i9** (extensões AVX2) | **0 MB VRAM dGPU**<br>Modelos SLM 360M - 2B | Sensor epistêmico de incerteza (entropia de Shannon), extração direta de logits (forward prefill). | `llama-cpu`<br>BitNet 1.58b |
-| **Tier 1**<br>*(Master & Subagentes)* | **dGPU RTX 2060m** (GDDR6 dedicado) | **Teto útil 5.2GB WDDM**<br>Modelos de 1B a 7B | Cérebro executivo local para Live Chat, geração de código Rust AST e despacho estruturado MCP. | `llama-cuda`<br>(`-ctk f16 -ctv q4_0 -fa on`) |
+| **Tier 1**<br>*(Master & Subagentes)* | **dGPU RTX 2060m** (GDDR6 dedicado) | **Teto útil dinâmico WDDM**<br>Modelos de 1B a 7B | Cérebro executivo local para Live Chat, geração de código Rust AST e despacho estruturado MCP. | `llama-cuda`<br>(`-ctk f16 -ctv q4_0 -fa on`) |
 | **Tier 2**<br>*(Heavy MoE Offload)* | **Host DDR4 RAM** (Offload Pinned) | **0 MB VRAM dGPU**<br>Modelos >14B / MoE 16B+ | Raciocínio pesado assíncrono em background (`delegate_task`). Evita spillover PCIe na GPU. | `llama-cpu` (`-ngl 0 -t 8`) |
 | **Tier 3**<br>*(Multimodal Vision)* | **dGPU RTX 2060m** com mmproj sidecar | **VLM 2B a 4B**<br>Modelos com projetor pareado | Inspeção visual de interfaces (UI Grounding), OCR de diagramas técnicos e captura multimodal. | `llama-cuda`<br>(`--mmproj <sidecar>`) |
 | **Tier 4**<br>*(Speculative Drafters)* | **dGPU RTX 2060m** ou Host RAM | **Modelos compactos**<br>300M a 1.6GB ou MTP | Aceleração especulativa pareada com modelos mestres via taxa de aceitação de tokens ($\alpha \ge 55\%$). | `llama-cuda`<br>(`-md <drafter.gguf>`) |
@@ -79,13 +79,13 @@ Cada modelo descoberto pode ser submetido a baterias de testes mutuamente exclus
 
 ## 💾 4. Simbiose Hermes Agent & Hard Links de 0 Bytes
 
-Para evitar a duplicação de dezenas de gigabytes de arquivos `.gguf` entre a pasta do Souls Engine (`C:\Users\rosas\llm_local_models`) e o Hermes Agent (`%LOCALAPPDATA%\hermes\models`), a crate implementa sincronização nativa por **Hard Links NTFS/ReFS**:
+Para evitar a duplicação de dezenas de gigabytes de arquivos `.gguf` entre a pasta do Souls Engine (`%USERPROFILE%\llm_local_models`) e o Hermes Agent (`%LOCALAPPDATA%\hermes\models`), a crate implementa sincronização nativa por **Hard Links NTFS/ReFS**:
 
 ```
-C:\Users\rosas\llm_local_models\
+%USERPROFILE%\llm_local_models\
   ├── tier_1_master_dgpu\xlam-2-1b-fc-r-q4-k-m\xLAM-2-1B-fc-r-Q4_K_M.gguf  ──┐ (Mesmo Inode / Cluster)
                                                                              │
-C:\Users\rosas\AppData\Local\hermes\models\                                   │
+%LOCALAPPDATA%\hermes\models\                                                │
   └── xLAM-2-1B-fc-r-Q4_K_M.gguf  ◄──────────────────────────────────────────┘ (0 Bytes adicionais!)
 ```
 

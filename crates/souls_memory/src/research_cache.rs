@@ -416,6 +416,19 @@ pub async fn search_research_passage_vectors(
     Ok(matches)
 }
 
+/// Parameter bundle for [`EpistemicPassageCache::cache_passage_input`] and
+/// [`EpistemicPassageCache::cache_passage_with_vector_input`].
+#[derive(Debug, Clone, Copy)]
+pub struct CachePassageInput<'a> {
+    pub query: &'a str,
+    pub raw_url: &'a str,
+    pub title: &'a str,
+    pub passage_text: &'a str,
+    pub bm25_score: f64,
+    pub now: i64,
+    pub custom_ttl_secs: Option<i64>,
+}
+
 /// High-level coordinator for the Triadic Epistemic Research Cache.
 #[derive(Debug, Clone)]
 pub struct EpistemicPassageCache {
@@ -491,6 +504,40 @@ impl EpistemicPassageCache {
     }
 
     /// Stores a passage into the relational SQLite cache with automatic hash generation.
+    pub async fn cache_passage_input(
+        &self,
+        input: CachePassageInput<'_>,
+    ) -> Result<EpistemicPassageRecord, MemoryError> {
+        let query_hash = compute_query_hash(input.query);
+        let passage_hash = compute_passage_hash(input.raw_url, input.passage_text);
+        let ttl = input.custom_ttl_secs.unwrap_or(self.default_ttl_secs);
+        let expires_at = input.now + ttl;
+
+        let record = EpistemicPassageRecord {
+            passage_hash,
+            query_hash,
+            raw_url: input.raw_url.to_string(),
+            title: input.title.to_string(),
+            passage_text: input.passage_text.to_string(),
+            bm25_score: input.bm25_score,
+            created_at: input.now,
+            expires_at,
+        };
+
+        upsert_epistemic_passage(&self.pool, &record).await?;
+        info!(
+            target: "souls_memory::research_cache",
+            "Cached epistemic passage {} ('{}') for query '{}'",
+            record.passage_hash,
+            record.title,
+            input.query
+        );
+
+        Ok(record)
+    }
+
+    /// Stores a passage into the relational SQLite cache with automatic hash generation.
+    #[allow(clippy::too_many_arguments)]
     pub async fn cache_passage(
         &self,
         query: &str,
@@ -501,35 +548,31 @@ impl EpistemicPassageCache {
         now: i64,
         custom_ttl_secs: Option<i64>,
     ) -> Result<EpistemicPassageRecord, MemoryError> {
-        let query_hash = compute_query_hash(query);
-        let passage_hash = compute_passage_hash(raw_url, passage_text);
-        let ttl = custom_ttl_secs.unwrap_or(self.default_ttl_secs);
-        let expires_at = now + ttl;
-
-        let record = EpistemicPassageRecord {
-            passage_hash,
-            query_hash,
-            raw_url: raw_url.to_string(),
-            title: title.to_string(),
-            passage_text: passage_text.to_string(),
+        self.cache_passage_input(CachePassageInput {
+            query,
+            raw_url,
+            title,
+            passage_text,
             bm25_score,
-            created_at: now,
-            expires_at,
-        };
+            now,
+            custom_ttl_secs,
+        })
+        .await
+    }
 
-        upsert_epistemic_passage(&self.pool, &record).await?;
-        info!(
-            target: "souls_memory::research_cache",
-            "Cached epistemic passage {} ('{}') for query '{}'",
-            record.passage_hash,
-            record.title,
-            query
-        );
-
+    /// Stores a passage and indexes its dense embedding into LanceDB.
+    pub async fn cache_passage_with_vector_input(
+        &self,
+        input: CachePassageInput<'_>,
+        embedding: Vec<f32>,
+    ) -> Result<EpistemicPassageRecord, MemoryError> {
+        let record = self.cache_passage_input(input).await?;
+        insert_research_passage_vector(&self.lance_store, &record, embedding).await?;
         Ok(record)
     }
 
     /// Stores a passage and indexes its dense embedding into LanceDB.
+    #[allow(clippy::too_many_arguments)]
     pub async fn cache_passage_with_vector(
         &self,
         query: &str,
@@ -541,8 +584,8 @@ impl EpistemicPassageCache {
         now: i64,
         custom_ttl_secs: Option<i64>,
     ) -> Result<EpistemicPassageRecord, MemoryError> {
-        let record = self
-            .cache_passage(
+        self.cache_passage_with_vector_input(
+            CachePassageInput {
                 query,
                 raw_url,
                 title,
@@ -550,11 +593,10 @@ impl EpistemicPassageCache {
                 bm25_score,
                 now,
                 custom_ttl_secs,
-            )
-            .await?;
-
-        insert_research_passage_vector(&self.lance_store, &record, embedding).await?;
-        Ok(record)
+            },
+            embedding,
+        )
+        .await
     }
 
     /// Executes semantic similarity search against indexed research vectors.

@@ -21,7 +21,9 @@ pub mod synthesizer;
 
 pub use blob_quality::{evaluate_blob_quality, sha256_hex, CANONICAL_BLOB_TYPES};
 pub use config::AnthropophagyConfigStore;
-pub use distiller::{run_distillation_for_repo, DistillationOutcome};
+pub use distiller::{
+    run_distillation_for_repo, run_distillation_for_repo_with_options, DistillationOutcome,
+};
 pub use error::AnthropophagyError;
 pub use harvester::canon::compile_living_canon;
 pub use harvester::sast::check_sidecars_health;

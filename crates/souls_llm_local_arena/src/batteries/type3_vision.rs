@@ -95,6 +95,15 @@ fn run_vqa(model: &Path, mmproj: &Path, image: &Path) -> Result<(f64, String), A
         .spawn()
         .map_err(|e| ArenaError::UnsupportedEngine(format!("falha ao iniciar mtmd-cli: {e}")))?;
 
+    // Drain stdout concurrently on a dedicated thread to prevent Windows 4 KB pipe buffer deadlocks.
+    let stdout_handle = child.stdout.take().map(|mut out| {
+        std::thread::spawn(move || {
+            let mut s = String::new();
+            let _ = out.read_to_string(&mut s);
+            s
+        })
+    });
+
     let t0 = Instant::now();
     loop {
         match child.try_wait() {
@@ -103,21 +112,27 @@ fn run_vqa(model: &Path, mmproj: &Path, image: &Path) -> Result<(f64, String), A
                 if t0.elapsed() > VQA_TIMEOUT {
                     let _ = child.kill();
                     let _ = child.wait();
+                    if let Some(h) = stdout_handle {
+                        let _ = h.join();
+                    }
                     return Err(ArenaError::Timeout("VQA excedeu 120 s".to_string()));
                 }
                 std::thread::sleep(Duration::from_millis(250));
             }
             Err(e) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                if let Some(h) = stdout_handle {
+                    let _ = h.join();
+                }
                 return Err(ArenaError::UnsupportedEngine(format!("try_wait: {e}")));
             }
         }
     }
     let latency = t0.elapsed().as_secs_f64() * 1000.0;
-    let mut buf = String::new();
-    if let Some(mut out) = child.stdout.take() {
-        let _ = out.read_to_string(&mut buf);
-    }
-    let _ = child.wait();
+    let buf = stdout_handle
+        .and_then(|h| h.join().ok())
+        .unwrap_or_default();
     Ok((latency, buf))
 }
 
@@ -180,7 +195,7 @@ pub async fn run_multimodal_vision(
         "    [i] VQA: {} | {:.0} ms | resp={:?}",
         if acertou { "QUALIFIED" } else { "FAILED" },
         vqa_latency_ms,
-        &vqa_response[..vqa_response.len().min(200)]
+        vqa_response.chars().take(200).collect::<String>()
     );
     Ok(MultimodalVisionResult {
         model_id: descriptor.model_id.clone(),

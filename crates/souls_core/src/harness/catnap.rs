@@ -18,13 +18,6 @@ use souls_protocol::{
     CatnapConfigDto, CatnapStateDto, HarnessComponentSlot, CATNAP_SLICE_ANTHROPOPHAGY_DRIFT,
 };
 
-fn current_epoch_ms() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_millis() as u64
-}
-
 fn current_epoch_secs() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -98,12 +91,16 @@ pub fn is_lightweight_zero_vram_slice(slice_kind: &str) -> bool {
 /// Thread-safe scheduler monitor and `< 1 ms` preemption guard for Cognitive Catnaps.
 #[derive(Debug)]
 pub struct CatnapMonitor {
-    last_activity_epoch_ms: Arc<AtomicU64>,
+    boot_instant: Instant,
+    last_activity_mono_ns: AtomicU64,
+    synthetic_idle_ns: AtomicU64,
+    last_preempt_signal_ns: AtomicU64,
     preempt_flag: Arc<AtomicBool>,
     preempt_notify: Arc<tokio::sync::Notify>,
     last_preemption_latency_bits: AtomicU64,
     active_utc_day: AtomicU64,
     slice_running: AtomicBool,
+    active_slice_is_light: AtomicBool,
     slices_completed_today: AtomicU64,
     spent_today_micro_usd: AtomicU64,
     next_rr_index: AtomicU64,
@@ -124,13 +121,18 @@ impl CatnapMonitor {
     /// Creates a new `CatnapMonitor` with initial configuration.
     #[must_use]
     pub fn new(config: CatnapConfigDto) -> Self {
+        let boot_instant = Instant::now();
         Self {
-            last_activity_epoch_ms: Arc::new(AtomicU64::new(current_epoch_ms())),
+            boot_instant,
+            last_activity_mono_ns: AtomicU64::new(0),
+            synthetic_idle_ns: AtomicU64::new(0),
+            last_preempt_signal_ns: AtomicU64::new(0),
             preempt_flag: Arc::new(AtomicBool::new(false)),
             preempt_notify: Arc::new(tokio::sync::Notify::new()),
             last_preemption_latency_bits: AtomicU64::new(0.0_f64.to_bits()),
             active_utc_day: AtomicU64::new(current_epoch_secs() / 86_400),
             slice_running: AtomicBool::new(false),
+            active_slice_is_light: AtomicBool::new(false),
             slices_completed_today: AtomicU64::new(0),
             spent_today_micro_usd: AtomicU64::new(0),
             next_rr_index: AtomicU64::new(0),
@@ -167,7 +169,12 @@ impl CatnapMonitor {
             .store(current_epoch_secs() / 86_400, Ordering::Release);
         self.slices_completed_today
             .store(slices_completed, Ordering::Release);
-        let micro = (spent_usd.max(0.0) * 1_000_000.0).round() as u64;
+        let safe_usd = if spent_usd.is_finite() && spent_usd > 0.0 {
+            spent_usd
+        } else {
+            0.0
+        };
+        let micro = (safe_usd * 1_000_000.0).round() as u64;
         self.spent_today_micro_usd.store(micro, Ordering::Release);
     }
 
@@ -192,14 +199,17 @@ impl CatnapMonitor {
     /// Clears active slice execution flag when a slice exits without completing (skipped/preempted/error).
     pub fn finish_slice_idle(&self) {
         self.slice_running.store(false, Ordering::SeqCst);
+        self.active_slice_is_light.store(false, Ordering::Release);
     }
 
     /// Invoked in `0 ns` by `AppState::acquire_connection()` or user input events.
     /// Signals immediate cooperative preemption (`< 1 ms`) to any running micro-slice.
     #[inline]
     pub fn notify_activity(&self) {
-        let now_ms = current_epoch_ms();
-        self.last_activity_epoch_ms.store(now_ms, Ordering::Release);
+        let now_ns = self.boot_instant.elapsed().as_nanos().max(1) as u64;
+        self.last_activity_mono_ns.store(now_ns, Ordering::Release);
+        self.synthetic_idle_ns.store(0, Ordering::Release);
+        self.last_preempt_signal_ns.store(now_ns, Ordering::Release);
         self.preempt_flag.store(true, Ordering::SeqCst);
         self.preempt_notify.notify_waiters();
     }
@@ -207,6 +217,9 @@ impl CatnapMonitor {
     /// Marks the start of a micro-slice, clearing the preemption flag before entering work.
     pub fn begin_slice(&self, cursor_checkpoint: &str) {
         self.preempt_flag.store(false, Ordering::SeqCst);
+        self.last_preempt_signal_ns.store(0, Ordering::Release);
+        self.active_slice_is_light
+            .store(is_lightweight_zero_vram_slice(cursor_checkpoint), Ordering::Release);
         self.slice_running.store(true, Ordering::SeqCst);
         if let Ok(mut st) = self.state_label.write() {
             *st = "catnapping".to_string();
@@ -219,12 +232,18 @@ impl CatnapMonitor {
     /// Polls the atomic preemption flag inside a catnap slice. Returns `true` if aborted.
     #[inline]
     pub fn check_preempted(&self) -> bool {
-        let start = Instant::now();
         if self.preempt_flag.load(Ordering::Acquire) {
-            let elapsed_ms = start.elapsed().as_secs_f64() * 1000.0;
+            let now_ns = self.boot_instant.elapsed().as_nanos() as u64;
+            let sig_ns = self.last_preempt_signal_ns.load(Ordering::Acquire);
+            let elapsed_ms = if sig_ns > 0 && now_ns >= sig_ns {
+                ((now_ns - sig_ns) as f64) / 1_000_000.0
+            } else {
+                0.0
+            };
             self.last_preemption_latency_bits
                 .store(elapsed_ms.to_bits(), Ordering::Relaxed);
             self.slice_running.store(false, Ordering::SeqCst);
+            self.active_slice_is_light.store(false, Ordering::Release);
             if let Ok(mut st) = self.state_label.write() {
                 *st = "preempted".to_string();
             }
@@ -237,8 +256,14 @@ impl CatnapMonitor {
     pub fn record_slice_completed(&self, cursor_checkpoint: &str, cost_usd: f64) {
         self.ensure_utc_day_current();
         self.slice_running.store(false, Ordering::SeqCst);
+        self.active_slice_is_light.store(false, Ordering::Release);
         self.slices_completed_today.fetch_add(1, Ordering::Relaxed);
-        let micro = (cost_usd.max(0.0) * 1_000_000.0).round() as u64;
+        let safe_usd = if cost_usd.is_finite() && cost_usd > 0.0 {
+            cost_usd
+        } else {
+            0.0
+        };
+        let micro = (safe_usd * 1_000_000.0).round() as u64;
         self.spent_today_micro_usd
             .fetch_add(micro, Ordering::Relaxed);
         if let Ok(mut st) = self.state_label.write() {
@@ -286,21 +311,37 @@ impl CatnapMonitor {
 
     /// Sets a synthetic idle timestamp (used in tests and simulation harnesses).
     pub fn set_idle_elapsed_secs_for_test(&self, idle_secs: u64) {
-        let now_ms = current_epoch_ms();
-        let target_ms = now_ms.saturating_sub(idle_secs.saturating_mul(1000));
-        self.last_activity_epoch_ms
-            .store(target_ms, Ordering::Release);
+        let now_ns = self.boot_instant.elapsed().as_nanos() as u64;
+        self.last_activity_mono_ns.store(now_ns, Ordering::Release);
+        self.synthetic_idle_ns
+            .store(idle_secs.saturating_mul(1_000_000_000), Ordering::Release);
         self.preempt_flag.store(false, Ordering::SeqCst);
     }
 
-    /// Updates `CatnapConfigDto` safely.
+    /// Updates `CatnapConfigDto` safely, guarding against `NaN`/`Inf` floats.
     pub fn update_config(&self, next: CatnapConfigDto) -> CatnapConfigDto {
+        let defaults = CatnapConfigDto::default();
+        let max_gpu = if next.max_gpu_temp_c.is_finite() {
+            next.max_gpu_temp_c.clamp(40.0, 80.0)
+        } else {
+            defaults.max_gpu_temp_c
+        };
+        let max_cpu = if next.max_cpu_load_pct.is_finite() {
+            next.max_cpu_load_pct.clamp(5.0, 80.0)
+        } else {
+            defaults.max_cpu_load_pct
+        };
+        let max_budget = if next.max_daily_budget_usd.is_finite() {
+            next.max_daily_budget_usd.clamp(0.0, 20.0)
+        } else {
+            defaults.max_daily_budget_usd
+        };
         let sanitized = CatnapConfigDto {
             enabled: next.enabled,
             min_idle_secs: next.min_idle_secs.clamp(30, 3600),
-            max_gpu_temp_c: next.max_gpu_temp_c.clamp(40.0, 80.0),
-            max_cpu_load_pct: next.max_cpu_load_pct.clamp(5.0, 80.0),
-            max_daily_budget_usd: next.max_daily_budget_usd.clamp(0.0, 20.0),
+            max_gpu_temp_c: max_gpu,
+            max_cpu_load_pct: max_cpu,
+            max_daily_budget_usd: max_budget,
             allow_free_cloud_improver: next.allow_free_cloud_improver,
             quiet_hours_enabled: next.quiet_hours_enabled,
             quiet_hours_start_hour: next.quiet_hours_start_hour % 24,
@@ -327,16 +368,28 @@ impl CatnapMonitor {
         ROUND_ROBIN_SLICES[idx % ROUND_ROBIN_SLICES.len()]
     }
 
-    /// Evaluates idle, thermal, concurrency, FinOps budget, and Quiet Hours gates cleanly,
-    /// allowing `0 MB VRAM` lightweight maintenance slices up to `68.0°C` (`< 72°C` Preventive).
+    /// Computes effective idle seconds as `daemon_idle.min(host_idle)` when OS host idle is provided.
     #[must_use]
-    pub fn evaluate_gate_for_slice(
+    pub fn effective_idle_elapsed_secs(&self, host_idle_secs: Option<u64>) -> u64 {
+        let daemon_idle = self.idle_elapsed_secs();
+        match host_idle_secs {
+            Some(host_idle) => daemon_idle.min(host_idle),
+            None => daemon_idle,
+        }
+    }
+
+    /// Evaluates idle, thermal, concurrency, FinOps budget, and Quiet Hours gates cleanly,
+    /// clamping daemon idle with optional OS host input idle seconds (`daemon_idle.min(host_idle)`),
+    /// and allowing `0 MB VRAM` lightweight maintenance slices up to `68.0°C` (`< 72°C` Preventive).
+    #[must_use]
+    pub fn evaluate_gate_for_slice_with_host_idle(
         &self,
         active_conns: usize,
         gpu_temp_c: f32,
         cpu_load_pct: f32,
         current_hour: u8,
         slice_kind: Option<&str>,
+        host_idle_secs: Option<u64>,
     ) -> (bool, String) {
         self.ensure_utc_day_current();
         let cfg = self.get_config();
@@ -349,7 +402,7 @@ impl CatnapMonitor {
                 format!("{} requisição(ões) ativa(s) em atendimento.", active_conns),
             );
         }
-        let idle_secs = self.idle_elapsed_secs();
+        let idle_secs = self.effective_idle_elapsed_secs(host_idle_secs);
         if idle_secs < cfg.min_idle_secs {
             return (
                 false,
@@ -367,7 +420,7 @@ impl CatnapMonitor {
             cfg.max_gpu_temp_c
         };
 
-        if gpu_temp_c > effective_max_gpu {
+        if !gpu_temp_c.is_finite() || gpu_temp_c > effective_max_gpu {
             return (
                 false,
                 format!(
@@ -375,7 +428,7 @@ impl CatnapMonitor {
                 ),
             );
         }
-        if cpu_load_pct > cfg.max_cpu_load_pct {
+        if !cpu_load_pct.is_finite() || cpu_load_pct > cfg.max_cpu_load_pct {
             return (
                 false,
                 format!(
@@ -386,7 +439,12 @@ impl CatnapMonitor {
         }
 
         let spent = self.spent_today_usd();
-        if spent > cfg.max_daily_budget_usd + f64::EPSILON {
+        let budget_exhausted = if cfg.max_daily_budget_usd > 0.0 {
+            spent >= cfg.max_daily_budget_usd - 1e-9
+        } else {
+            spent > 0.0
+        };
+        if budget_exhausted {
             return (
                 false,
                 format!(
@@ -410,6 +468,27 @@ impl CatnapMonitor {
         )
     }
 
+    /// Evaluates idle, thermal, concurrency, FinOps budget, and Quiet Hours gates cleanly,
+    /// allowing `0 MB VRAM` lightweight maintenance slices up to `68.0°C` (`< 72°C` Preventive).
+    #[must_use]
+    pub fn evaluate_gate_for_slice(
+        &self,
+        active_conns: usize,
+        gpu_temp_c: f32,
+        cpu_load_pct: f32,
+        current_hour: u8,
+        slice_kind: Option<&str>,
+    ) -> (bool, String) {
+        self.evaluate_gate_for_slice_with_host_idle(
+            active_conns,
+            gpu_temp_c,
+            cpu_load_pct,
+            current_hour,
+            slice_kind,
+            None,
+        )
+    }
+
     /// Evaluates standard gates (`slice_kind = None`).
     #[must_use]
     pub fn evaluate_gate(
@@ -423,10 +502,16 @@ impl CatnapMonitor {
     }
 
     /// Hysteresis check for an already-running slice (`max_gpu_temp_c + 5.0°C`, capped below `72.0°C`).
+    /// Rejects non-finite (`NaN`/`Inf`) temperatures immediately.
     #[must_use]
     pub fn check_thermal_abort_in_flight(&self, current_gpu_temp_c: f32) -> bool {
-        let abort_threshold = (self.get_config().max_gpu_temp_c + CATNAP_HYSTERESIS_BAND_C).min(72.0);
-        if current_gpu_temp_c > abort_threshold {
+        let base_max = if self.active_slice_is_light.load(Ordering::Acquire) {
+            self.get_config().max_gpu_temp_c.clamp(CATNAP_LIGHT_SLICE_MAX_TEMP_C, 71.0)
+        } else {
+            self.get_config().max_gpu_temp_c
+        };
+        let abort_threshold = (base_max + CATNAP_HYSTERESIS_BAND_C).min(72.0);
+        if !current_gpu_temp_c.is_finite() || current_gpu_temp_c > abort_threshold {
             if let Ok(mut st) = self.state_label.write() {
                 *st = "preempted_thermal".to_string();
             }
@@ -435,12 +520,16 @@ impl CatnapMonitor {
         false
     }
 
-    /// Seconds elapsed since last recorded user/daemon activity.
+    /// Seconds elapsed since last recorded user/daemon activity (monotonic clock).
     #[must_use]
     pub fn idle_elapsed_secs(&self) -> u64 {
-        let now_ms = current_epoch_ms();
-        let last_ms = self.last_activity_epoch_ms.load(Ordering::Acquire);
-        now_ms.saturating_sub(last_ms) / 1000
+        let now_ns = self.boot_instant.elapsed().as_nanos() as u64;
+        let last_ns = self.last_activity_mono_ns.load(Ordering::Acquire);
+        let synthetic_ns = self.synthetic_idle_ns.load(Ordering::Acquire);
+        now_ns
+            .saturating_sub(last_ns)
+            .saturating_add(synthetic_ns)
+            / 1_000_000_000
     }
 
     /// Dollars spent today on shadow probing.
@@ -450,9 +539,9 @@ impl CatnapMonitor {
         (self.spent_today_micro_usd.load(Ordering::Relaxed) as f64) / 1_000_000.0
     }
 
-    /// Produces a full `CatnapStateDto` telemetry snapshot.
+    /// Produces a full `CatnapStateDto` telemetry snapshot clamping idle by optional OS host idle.
     #[must_use]
-    pub fn snapshot_state(&self) -> CatnapStateDto {
+    pub fn snapshot_state_with_host_idle(&self, host_idle_secs: Option<u64>) -> CatnapStateDto {
         self.ensure_utc_day_current();
         let state = self
             .state_label
@@ -468,7 +557,7 @@ impl CatnapMonitor {
 
         CatnapStateDto {
             state,
-            idle_elapsed_secs: self.idle_elapsed_secs(),
+            idle_elapsed_secs: self.effective_idle_elapsed_secs(host_idle_secs),
             last_preemption_latency_ms: preempt_ms,
             slices_completed_today: self.slices_completed_today.load(Ordering::Relaxed),
             spent_today_usd: self.spent_today_usd(),
@@ -478,5 +567,97 @@ impl CatnapMonitor {
                 .load(Ordering::Relaxed) as usize,
             config: self.get_config(),
         }
+    }
+
+    /// Produces a full `CatnapStateDto` telemetry snapshot.
+    #[must_use]
+    pub fn snapshot_state(&self) -> CatnapStateDto {
+        self.snapshot_state_with_host_idle(None)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_catnap_host_idle_overrides_stale_daemon_idle() {
+        let monitor = CatnapMonitor::new(CatnapConfigDto {
+            enabled: true,
+            min_idle_secs: 180,
+            max_gpu_temp_c: 60.0,
+            max_cpu_load_pct: 50.0,
+            max_daily_budget_usd: 2.0,
+            allow_free_cloud_improver: false,
+            quiet_hours_enabled: false,
+            quiet_hours_start_hour: 0,
+            quiet_hours_end_hour: 0,
+        });
+        monitor.set_idle_elapsed_secs_for_test(300);
+
+        assert_eq!(monitor.effective_idle_elapsed_secs(None), 300);
+        assert_eq!(monitor.effective_idle_elapsed_secs(Some(15)), 15);
+        assert_eq!(monitor.effective_idle_elapsed_secs(Some(900)), 300);
+
+        let (allowed_no_host, _) =
+            monitor.evaluate_gate_for_slice_with_host_idle(0, 42.0, 10.0, 12, None, None);
+        assert!(allowed_no_host);
+
+        let (allowed_with_host, reason) =
+            monitor.evaluate_gate_for_slice_with_host_idle(0, 42.0, 10.0, 12, None, Some(15));
+        assert!(!allowed_with_host);
+        assert!(reason.contains("15s"));
+
+        let snap = monitor.snapshot_state_with_host_idle(Some(15));
+        assert_eq!(snap.idle_elapsed_secs, 15);
+    }
+
+    #[test]
+    fn test_catnap_nan_and_budget_exhaustion_guards() {
+        let monitor = CatnapMonitor::new(CatnapConfigDto {
+            enabled: true,
+            min_idle_secs: 30,
+            max_gpu_temp_c: 60.0,
+            max_cpu_load_pct: 50.0,
+            max_daily_budget_usd: 1.0,
+            allow_free_cloud_improver: false,
+            quiet_hours_enabled: false,
+            quiet_hours_start_hour: 0,
+            quiet_hours_end_hour: 0,
+        });
+        monitor.set_idle_elapsed_secs_for_test(120);
+
+        // NaN thermal / CPU sensor readings must fail closed
+        assert!(!monitor.evaluate_gate(0, f32::NAN, 10.0, 12).0);
+        assert!(!monitor.evaluate_gate(0, 45.0, f32::NAN, 12).0);
+        assert!(monitor.check_thermal_abort_in_flight(f32::NAN));
+
+        // NaN config update falls back cleanly
+        let sanitized = monitor.update_config(CatnapConfigDto {
+            max_gpu_temp_c: f32::NAN,
+            max_cpu_load_pct: f32::INFINITY,
+            max_daily_budget_usd: f64::NAN,
+            ..monitor.get_config()
+        });
+        assert!(sanitized.max_gpu_temp_c.is_finite());
+        assert!(sanitized.max_cpu_load_pct.is_finite());
+        assert!(sanitized.max_daily_budget_usd.is_finite());
+
+        // Exact daily budget exhaustion blocks next paid run; NaN cost doesn't corrupt spend
+        monitor.update_config(CatnapConfigDto {
+            enabled: true,
+            min_idle_secs: 30,
+            max_gpu_temp_c: 60.0,
+            max_cpu_load_pct: 50.0,
+            max_daily_budget_usd: 1.0,
+            allow_free_cloud_improver: false,
+            quiet_hours_enabled: false,
+            quiet_hours_start_hour: 0,
+            quiet_hours_end_hour: 0,
+        });
+        monitor.record_slice_completed("c1", f64::NAN);
+        assert_eq!(monitor.spent_today_usd(), 0.0);
+        monitor.record_slice_completed("c2", 1.0);
+        assert!(!monitor.evaluate_gate(0, 45.0, 10.0, 12).0);
     }
 }

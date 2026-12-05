@@ -17,6 +17,25 @@ pub struct EphemeralWorkspace {
     auto_cleanup: bool,
 }
 
+pub(crate) fn validate_clone_url(url: &str, allow_local: bool) -> Result<(), AnthropophagyError> {
+    let trimmed = url.trim();
+    if trimmed.is_empty() || trimmed.starts_with('-') {
+        return Err(AnthropophagyError::Validation(
+            "Invalid repository URL for git clone".to_string(),
+        ));
+    }
+    if allow_local {
+        return Ok(());
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    if !(lower.starts_with("https://") || lower.starts_with("http://")) {
+        return Err(AnthropophagyError::Validation(
+            "Only https:// or http:// repository URLs are allowed for cloning".to_string(),
+        ));
+    }
+    Ok(())
+}
+
 impl EphemeralWorkspace {
     /// Allocates a unique workspace directory under `workspaces_root`.
     pub fn allocate(workspaces_root: &Path, slug: &str) -> Result<Self, AnthropophagyError> {
@@ -63,13 +82,12 @@ impl EphemeralWorkspace {
         timeout: Duration,
     ) -> Result<String, AnthropophagyError> {
         let trimmed_url = repo_url.trim();
-        if trimmed_url.is_empty() || trimmed_url.starts_with('-') {
-            return Err(AnthropophagyError::Validation(
-                "Invalid repository URL for git clone".to_string(),
-            ));
-        }
+        let allow_local = cfg!(test)
+            || std::env::var("SOULS_ANTHRO_ALLOW_LOCAL_CLONE").is_ok_and(|v| v == "1");
+        validate_clone_url(trimmed_url, allow_local)?;
+
         let target = self.path.to_string_lossy().to_string();
-        let blobless_args = vec![
+        let mut blobless_args = vec![
             "-c".to_string(),
             "protocol.ext.allow=never".to_string(),
             "-c".to_string(),
@@ -78,6 +96,12 @@ impl EphemeralWorkspace {
             "core.fsmonitor=false".to_string(),
             "-c".to_string(),
             "core.hooksPath=NUL".to_string(),
+        ];
+        if !allow_local {
+            blobless_args.push("-c".to_string());
+            blobless_args.push("protocol.file.allow=never".to_string());
+        }
+        blobless_args.extend([
             "clone".to_string(),
             "--depth".to_string(),
             "1".to_string(),
@@ -86,13 +110,13 @@ impl EphemeralWorkspace {
             "--".to_string(),
             trimmed_url.to_string(),
             target.clone(),
-        ];
+        ]);
 
         let out = run_bounded_command(Path::new("git"), &blobless_args, None, timeout, false).await?;
         if out.timed_out || out.status_code != Some(0) {
             // Clean partial dir before fallback clone (e.g., local file:// remote rejecting --filter)
             remove_dir_contents(&self.path);
-            let fallback_args = vec![
+            let mut fallback_args = vec![
                 "-c".to_string(),
                 "protocol.ext.allow=never".to_string(),
                 "-c".to_string(),
@@ -101,13 +125,19 @@ impl EphemeralWorkspace {
                 "core.fsmonitor=false".to_string(),
                 "-c".to_string(),
                 "core.hooksPath=NUL".to_string(),
+            ];
+            if !allow_local {
+                fallback_args.push("-c".to_string());
+                fallback_args.push("protocol.file.allow=never".to_string());
+            }
+            fallback_args.extend([
                 "clone".to_string(),
                 "--depth".to_string(),
                 "1".to_string(),
                 "--".to_string(),
                 trimmed_url.to_string(),
                 target,
-            ];
+            ]);
             let fb = run_bounded_command(Path::new("git"), &fallback_args, None, timeout, false)
                 .await?;
             if fb.timed_out || fb.status_code != Some(0) {
@@ -175,7 +205,10 @@ impl Drop for EphemeralWorkspace {
         if !self.auto_cleanup || !self.path.exists() {
             return;
         }
-        cleanup_with_retries(&self.path, &[40, 40]);
+        if remove_dir_all_force_writable(&self.path).is_err() {
+            let path = self.path.clone();
+            std::thread::spawn(move || cleanup_with_retries(&path, &[40, 120]));
+        }
     }
 }
 
@@ -267,4 +300,19 @@ pub fn cleanup_orphaned_workspaces(workspaces_root: &Path) -> usize {
         }
     }
     removed
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_validate_clone_url_rejects_local_file_and_flags() {
+        assert!(validate_clone_url("file:///C:/secret", false).is_err());
+        assert!(validate_clone_url(r"C:\repo", false).is_err());
+        assert!(validate_clone_url("-u=evil", false).is_err());
+        assert!(validate_clone_url("ext::sh -c calc", false).is_err());
+        assert!(validate_clone_url("https://github.com/org/repo", false).is_ok());
+        assert!(validate_clone_url("file:///Z:/tmp/repo", true).is_ok());
+    }
 }

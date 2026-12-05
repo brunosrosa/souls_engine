@@ -13,6 +13,7 @@ pub mod ansi_filter;
 pub mod audio;
 pub mod context_lean;
 pub mod error;
+pub mod file_locker;
 pub mod fs;
 pub mod logging;
 pub mod panic;
@@ -34,6 +35,11 @@ pub use context_lean::{
     LanguageParadigm,
 };
 pub use error::CoreError;
+pub use file_locker::{
+    acquire_file_lock, active_file_lock_count, atomic_write_bytes, atomic_write_file,
+    atomic_write_file_locked, snapsafe_create_snapshot, snapsafe_restore,
+    validate_balanced_delimiters,
+};
 pub use fs::{clone_file_refs, ensure_refs_directory, validate_refs_path};
 pub use logging::{
     init_tracing, init_tracing_with_mpsc, sanitize_terminal_buffer, LogCommand, MpscBatchLogConfig,
@@ -45,7 +51,7 @@ pub use sandbox::{
     run_sandboxed_command, run_sandboxed_shell, CommandSafetyFilter, OutputTruncationPolicy,
     SandboxedResult,
 };
-pub use subprocess_guard::{SubprocessConfig, SubprocessGuard, SubprocessState};
+pub use subprocess_guard::{SubprocessConfig, SubprocessGuard, SubprocessState, WindowsJobGuard};
 pub use web::{html_to_clean_markdown, parse_duckduckgo_html, WebSearchResult};
 pub use research::{
     chunk_document, clean_html_to_markdown, hash_url, normalize_url, process_raw_html_passage,

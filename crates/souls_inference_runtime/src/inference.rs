@@ -129,6 +129,60 @@ pub struct HardwareProfileMetrics {
     pub cold_load_ms: f64,
 }
 
+pub(crate) fn default_user_models_dir() -> Option<PathBuf> {
+    let home = std::env::var("USERPROFILE")
+        .or_else(|_| std::env::var("HOME"))
+        .ok()?;
+    let trimmed = home.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    Some(PathBuf::from(trimmed).join("llm_local_models"))
+}
+
+pub(crate) fn is_auxiliary_gguf_artifact(path: &Path) -> bool {
+    let file_name = path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    let parent_name = path
+        .parent()
+        .and_then(|p| p.file_name())
+        .and_then(|s| s.to_str())
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+
+    for segment in [&file_name, &parent_name] {
+        if segment.contains("hy-mt") || segment.contains("hy_mt") {
+            return true;
+        }
+        if segment
+            .split(|c: char| !c.is_ascii_alphanumeric())
+            .any(|tok| {
+                matches!(
+                    tok,
+                    "mmproj"
+                        | "vl"
+                        | "vision"
+                        | "embed"
+                        | "embedding"
+                        | "embeddings"
+                        | "rerank"
+                        | "reranker"
+                        | "whisper"
+                        | "tts"
+                        | "bge"
+                        | "nomic"
+                )
+            })
+        {
+            return true;
+        }
+    }
+    false
+}
+
 /// Discovers official native llama.cpp executables in host system, prioritizing the newest build version.
 pub fn resolve_latest_llamacpp_binary(bin_name: &str) -> Option<PathBuf> {
     // 1. Explicit environment override
@@ -144,48 +198,53 @@ pub fn resolve_latest_llamacpp_binary(bin_name: &str) -> Option<PathBuf> {
     }
 
     // 2. Dynamic discovery in LocalAppData Hermes tools directory (sorting builds descending)
-    let local_app_data = std::env::var("LOCALAPPDATA").unwrap_or_else(|_| r"C:\Users\rosas\AppData\Local".to_string());
-    let tools_dir = PathBuf::from(local_app_data).join("hermes").join("tools");
-    if tools_dir.exists() {
-        if let Ok(entries) = std::fs::read_dir(&tools_dir) {
-            let mut candidates: Vec<(u64, PathBuf)> = Vec::new();
-            for entry in entries.flatten() {
-                let name = entry.file_name().to_string_lossy().to_string();
-                if name.starts_with("llamacpp-cuda-") {
-                    let build_num: u64 = name
-                        .strip_prefix("llamacpp-cuda-")
-                        .and_then(|s| s.split('-').next())
-                        .and_then(|num| num.parse().ok())
-                        .unwrap_or(0);
+    let local_app_data = std::env::var("LOCALAPPDATA").ok().or_else(|| {
+        std::env::var("USERPROFILE")
+            .ok()
+            .map(|p| PathBuf::from(p).join("AppData").join("Local").to_string_lossy().to_string())
+    });
+    if let Some(local_dir) = local_app_data {
+        let tools_dir = PathBuf::from(local_dir).join("hermes").join("tools");
+        if tools_dir.exists() {
+            if let Ok(entries) = std::fs::read_dir(&tools_dir) {
+                let mut candidates: Vec<(u64, PathBuf)> = Vec::new();
+                for entry in entries.flatten() {
+                    let name = entry.file_name().to_string_lossy().to_string();
+                    if name.starts_with("llamacpp-cuda-") {
+                        let build_num: u64 = name
+                            .strip_prefix("llamacpp-cuda-")
+                            .and_then(|s| s.split('-').next())
+                            .and_then(|num| num.parse().ok())
+                            .unwrap_or(0);
 
-                    let exe_path = entry.path().join(bin_name);
-                    if exe_path.exists() {
-                        candidates.push((build_num, exe_path));
-                    } else {
-                        let exe_ext = entry.path().join(format!("{bin_name}.exe"));
-                        if exe_ext.exists() {
-                            candidates.push((build_num, exe_ext));
+                        let exe_path = entry.path().join(bin_name);
+                        if exe_path.exists() {
+                            candidates.push((build_num, exe_path));
+                        } else {
+                            let exe_ext = entry.path().join(format!("{bin_name}.exe"));
+                            if exe_ext.exists() {
+                                candidates.push((build_num, exe_ext));
+                            }
                         }
                     }
                 }
-            }
-            candidates.sort_by(|a, b| b.0.cmp(&a.0));
-            if let Some((_, best_path)) = candidates.into_iter().next() {
-                return Some(best_path);
+                candidates.sort_by_key(|a| std::cmp::Reverse(a.0));
+                if let Some((_, best_path)) = candidates.into_iter().next() {
+                    return Some(best_path);
+                }
             }
         }
-    }
 
-    // 3. Known fallback locations
-    let legacy_paths = [
-        format!(r"C:\Users\rosas\AppData\Local\hermes\tools\llamacpp-cuda-11370-win32-x64\{bin_name}.exe"),
-        format!(r"C:\Users\rosas\AppData\Local\hermes\tools\llamacpp-cuda-10679-win32-x64\{bin_name}.exe"),
-        format!(r"C:\Users\rosas\AppData\Local\hermes\tools\llamacpp-cuda-10362-win32-x64\{bin_name}.exe"),
-    ];
-    for lp in &legacy_paths {
-        let p = PathBuf::from(lp);
-        if p.exists() {
-            return Some(p);
+        // 3. Known legacy folder names relative to discovered LocalAppData tools directory
+        for folder in [
+            "llamacpp-cuda-11370-win32-x64",
+            "llamacpp-cuda-10679-win32-x64",
+            "llamacpp-cuda-10362-win32-x64",
+        ] {
+            let p = tools_dir.join(folder).join(format!("{bin_name}.exe"));
+            if p.exists() {
+                return Some(p);
+            }
         }
     }
 
@@ -299,53 +358,68 @@ impl Tier1GenerativeEngine {
 
     /// Resolves canonical Tier 1 model locations (e.g. Qwen2.5-Coder / Qwen3.5-4B / Hermes-3).
     fn resolve_tier1_model_path() -> Option<PathBuf> {
-        let candidates = [
-            // Physical models inventory in C:\Users\rosas\llm_local_models\tier_1_master_dgpu\
-            "C:/Users/rosas/llm_local_models/tier_1_master_dgpu/qwen3-5-4b-agentic-coder-v4-i1-q4-k-s/qwen3.5-4b-agentic-coder-v4.i1-Q4_K_S.gguf",
-            "C:/Users/rosas/llm_local_models/tier_1_master_dgpu/arch-function-chat-3b-q5-k-m/Arch-Function-Chat-3B-Q5_K_M.gguf",
-            "C:/Users/rosas/llm_local_models/tier_1_master_dgpu/hermes-3-llama-3.2-3b-q4-k-m/Hermes-3-Llama-3.2-3B.Q4_K_M.gguf",
-            "C:/Users/rosas/llm_local_models/tier_1_master_dgpu/phi-4-mini-instruct-q4-k-m/Phi-4-mini-instruct-Q4_K_M.gguf",
-            "C:/Users/rosas/llm_local_models/tier_1_master_dgpu/temper-1-1-5b-q4-k-m/Temper-1-1.5B.Q4_K_M.gguf",
-            "C:/Users/rosas/llm_local_models/tier_1_master_dgpu/xlam-2-1b-fc-r-q4-k-m/xLAM-2-1B-fc-r-Q4_K_M.gguf",
-            // Dev Drive ReFS local paths
-            "Z:/souls_engine/.souls_data/models/qwen2.5-coder-3b-instruct-q4_k_m.gguf",
-            ".souls_data/models/qwen2.5-coder-3b-instruct-q4_k_m.gguf",
-            "models/qwen2.5-coder-3b-instruct-q4_k_m.gguf",
-            "../models/qwen2.5-coder-3b-instruct-q4_k_m.gguf",
-        ];
-
         if let Ok(custom_dir) = std::env::var("SOULS_LOCAL_MODELS_DIR") {
             let custom_p = PathBuf::from(custom_dir);
             if custom_p.exists() {
                 let tier1_p = custom_p.join("tier_1_master_dgpu");
                 let search_target = if tier1_p.exists() { tier1_p } else { custom_p };
+                let mut ggufs = Vec::new();
                 if let Ok(entries) = std::fs::read_dir(&search_target) {
                     for entry in entries.flatten() {
                         let path = entry.path();
-                        if path.is_file() && path.extension().is_some_and(|e| e == "gguf") {
-                            return Some(path);
+                        let is_gguf = |p: &Path| {
+                            p.is_file()
+                                && p.extension()
+                                    .and_then(|e| e.to_str())
+                                    .is_some_and(|e| e.eq_ignore_ascii_case("gguf"))
+                                && !is_auxiliary_gguf_artifact(p)
+                        };
+                        if is_gguf(&path) {
+                            ggufs.push(path);
                         } else if path.is_dir() {
                             if let Ok(sub) = std::fs::read_dir(&path) {
                                 for sub_entry in sub.flatten() {
                                     let sub_path = sub_entry.path();
-                                    if sub_path.is_file() && sub_path.extension().is_some_and(|e| e == "gguf") {
-                                        return Some(sub_path);
+                                    if is_gguf(&sub_path) {
+                                        ggufs.push(sub_path);
                                     }
                                 }
                             }
                         }
                     }
                 }
+                ggufs.sort();
+                if let Some(best) = ggufs.into_iter().next() {
+                    return Some(best);
+                }
             }
         }
 
-        for c in candidates {
-            let p = PathBuf::from(c);
-            if p.exists() {
-                return Some(p);
+        let mut candidates: Vec<PathBuf> = Vec::new();
+        if let Some(user_models) = default_user_models_dir() {
+            for rel in [
+                "tier_1_master_dgpu/qwen3-5-4b-agentic-coder-v4-i1-q4-k-s/qwen3.5-4b-agentic-coder-v4.i1-Q4_K_S.gguf",
+                "tier_1_master_dgpu/arch-function-chat-3b-q5-k-m/Arch-Function-Chat-3B-Q5_K_M.gguf",
+                "tier_1_master_dgpu/hermes-3-llama-3.2-3b-q4-k-m/Hermes-3-Llama-3.2-3B.Q4_K_M.gguf",
+                "tier_1_master_dgpu/phi-4-mini-instruct-q4-k-m/Phi-4-mini-instruct-Q4_K_M.gguf",
+                "tier_1_master_dgpu/temper-1-1-5b-q4-k-m/Temper-1-1.5B.Q4_K_M.gguf",
+                "tier_1_master_dgpu/xlam-2-1b-fc-r-q4-k-m/xLAM-2-1B-fc-r-Q4_K_M.gguf",
+            ] {
+                candidates.push(user_models.join(rel));
             }
         }
-        None
+        for dev_path in [
+            "Z:/souls_engine/.souls_data/models/qwen2.5-coder-3b-instruct-q4_k_m.gguf",
+            ".souls_data/models/qwen2.5-coder-3b-instruct-q4_k_m.gguf",
+            "models/qwen2.5-coder-3b-instruct-q4_k_m.gguf",
+            "../models/qwen2.5-coder-3b-instruct-q4_k_m.gguf",
+        ] {
+            candidates.push(PathBuf::from(dev_path));
+        }
+
+        candidates
+            .into_iter()
+            .find(|p| p.exists() && !is_auxiliary_gguf_artifact(p))
     }
 
     /// Executes generation under strict hardware watchdog governance and JSON Schema enforcement.
@@ -465,7 +539,7 @@ impl Tier1GenerativeEngine {
         }
 
         Err(InferenceError::LlamaCppError(
-            "No Tier 1 model path configured or found on disk. Place a GGUF model in C:/Users/rosas/llm_local_models/tier_1_master_dgpu/".to_string(),
+            "No Tier 1 model path configured or found on disk. Configure SOULS_LOCAL_MODELS_DIR or place a GGUF model in .souls_data/models/".to_string(),
         ))
     }
 
@@ -519,7 +593,16 @@ impl Tier1GenerativeEngine {
                 .duration_since(std::time::UNIX_EPOCH)
                 .unwrap_or_default()
                 .as_micros();
-            let p = std::env::temp_dir().join(format!("souls_p_{}_{}.txt", std::process::id(), ts));
+            let scratch_dir = std::env::var("SOULS_DATA_DIR")
+                .map(PathBuf::from)
+                .unwrap_or_else(|_| PathBuf::from(r"Z:\souls_engine\.souls_data"))
+                .join("tmp_prompts");
+            let target_dir = if std::fs::create_dir_all(&scratch_dir).is_ok() {
+                scratch_dir
+            } else {
+                std::env::temp_dir()
+            };
+            let p = target_dir.join(format!("souls_p_{}_{}.txt", std::process::id(), ts));
             let _ = std::fs::write(&p, prompt);
             Some(p)
         } else {
@@ -599,7 +682,7 @@ impl Tier1GenerativeEngine {
                         let grammar = get_or_compile_grammar(schema);
                         return Ok(grammar.template_json.clone());
                     }
-                    return Ok("Test fixture response generated in unit test environment".to_string());
+                    Ok("Test fixture response generated in unit test environment".to_string())
                 }
                 #[cfg(not(test))]
                 Err(InferenceError::LlamaCppError(
@@ -613,7 +696,7 @@ impl Tier1GenerativeEngine {
                         let grammar = get_or_compile_grammar(schema);
                         return Ok(grammar.template_json.clone());
                     }
-                    return Ok("Test fixture response generated in unit test environment".to_string());
+                    Ok("Test fixture response generated in unit test environment".to_string())
                 }
                 #[cfg(not(test))]
                 Err(InferenceError::LlamaCppError(format!(
@@ -1036,13 +1119,18 @@ pub fn resolve_llama_timeout_for_prompt(prompt_bytes: usize) -> std::time::Durat
     std::time::Duration::from_secs(default_secs)
 }
 
-/// Spawns `cmd`, drains `stdout` on a dedicated reader thread to prevent pipe deadlocks,
+/// Spawns `cmd`, assigns it to a `WindowsJobGuard` (preventing orphaned children on timeout/drop),
+/// drains `stdout` on a dedicated reader thread to prevent pipe deadlocks,
 /// enforces `timeout`, and forcefully kills orphaned child processes if exceeded.
-fn spawn_command_with_timeout(
+pub(crate) fn spawn_command_with_timeout(
     cmd: &mut std::process::Command,
     timeout: std::time::Duration,
 ) -> std::io::Result<(bool, Vec<u8>, bool)> {
     let mut child = cmd.spawn()?;
+    let job_guard = souls_core::subprocess_guard::WindowsJobGuard::new().ok();
+    if let Some(ref guard) = job_guard {
+        let _ = guard.assign_std_child(&child);
+    }
     let stdout_pipe = child.stdout.take();
     let stdout_handle = std::thread::spawn(move || -> Vec<u8> {
         use std::io::Read;
@@ -1241,5 +1329,18 @@ mod tests {
     fn test_resolve_llama_timeout_for_prompt_scales_long_prompts() {
         assert_eq!(resolve_llama_timeout_for_prompt(1024), std::time::Duration::from_secs(60));
         assert_eq!(resolve_llama_timeout_for_prompt(40_000), std::time::Duration::from_secs(180));
+    }
+
+    #[test]
+    fn test_is_auxiliary_gguf_artifact_filters_non_instruct_models() {
+        assert!(is_auxiliary_gguf_artifact(Path::new("models/mmproj-Qwen2.5-VL-7B-F16.gguf")));
+        assert!(is_auxiliary_gguf_artifact(Path::new("models/Qwen2.5-VL-3B-Instruct-Q4_K_M.gguf")));
+        assert!(is_auxiliary_gguf_artifact(Path::new("models/HY-MT1.5-1.8B-Q4_K_M.gguf")));
+        assert!(is_auxiliary_gguf_artifact(Path::new("models/nomic-embed-text-v1.5.Q8_0.gguf")));
+        assert!(is_auxiliary_gguf_artifact(Path::new("models/bge-reranker-v2-m3-Q4_K_M.gguf")));
+
+        assert!(!is_auxiliary_gguf_artifact(Path::new("models/SmolLM2-360M-Instruct-Q8_0.gguf")));
+        assert!(!is_auxiliary_gguf_artifact(Path::new("models/Qwen2.5-Coder-0.5B-Instruct-Q4_K_M.gguf")));
+        assert!(!is_auxiliary_gguf_artifact(Path::new("models/Phi-4-mini-instruct-Q4_K_M.gguf")));
     }
 }

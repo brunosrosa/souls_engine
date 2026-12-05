@@ -353,18 +353,22 @@ SELECT
     r.project_name,
     r.batch_id,
     r.pipeline_status,
-    s.embargo_status,
-    s.entropy_lockin_risk,
-    s.design_misuse_risk,
-    s.ethics_regulatory_risk,
-    s.primary_risk,
-    s.score_overall_fit
+    r.license_policy_status,
+    r.version_drift_detected,
+    COALESCE(s.embargo_status, 'free') AS embargo_status,
+    COALESCE(s.entropy_lockin_risk, 'low') AS entropy_lockin_risk,
+    COALESCE(s.design_misuse_risk, 'low') AS design_misuse_risk,
+    COALESCE(s.ethics_regulatory_risk, 'low') AS ethics_regulatory_risk,
+    COALESCE(s.primary_risk, '') AS primary_risk,
+    COALESCE(s.score_overall_fit, 0.0) AS score_overall_fit
 FROM anthropophagy_repos r
-JOIN anthropophagy_solutions s ON s.project_name = r.project_name
-WHERE s.embargo_status = 'embargoed'
-   OR s.entropy_lockin_risk IN ('high', 'critical')
-   OR s.design_misuse_risk IN ('high', 'critical')
-   OR s.ethics_regulatory_risk IN ('high', 'critical');
+LEFT JOIN anthropophagy_solutions s ON s.project_name = r.project_name
+WHERE COALESCE(s.embargo_status, 'free') = 'embargoed'
+   OR COALESCE(s.entropy_lockin_risk, 'low') IN ('high', 'critical')
+   OR COALESCE(s.design_misuse_risk, 'low') IN ('high', 'critical')
+   OR COALESCE(s.ethics_regulatory_risk, 'low') IN ('high', 'critical')
+   OR r.license_policy_status IN ('copyleft_viral', 'restrictive')
+   OR r.version_drift_detected = 1;
 
 CREATE VIEW IF NOT EXISTS vw_ecosystem_topology AS
 SELECT

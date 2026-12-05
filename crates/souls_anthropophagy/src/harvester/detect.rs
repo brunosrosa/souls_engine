@@ -27,6 +27,63 @@ const PRUNED_DIRS: &[&str] = &[
     ".cache",
 ];
 
+/// Layer A — relative path signals identifying skill / prompt collections.
+pub const SKILL_SIGNAL_REL: &[&str] = &["skill", "prompt"];
+/// Layer A — markdown body signals identifying AI skill / prompt libraries.
+pub const SKILL_SIGNAL_CONTENT: &[&str] = &[
+    "skills for ai",
+    "coding agents",
+    "agent skills",
+    "prompt library",
+];
+/// Layer B — weighted scoring rules for SkillLibrary relevance signals.
+pub const SCORE_RULES: &[(&str, &str, i32)] = &[
+    ("rel", "readme", 5),
+    ("rel", "skill", 3),
+    ("rel", "prompt", 3),
+    ("content", "problems_and_diagnostics", 10),
+];
+
+const _: () = {
+    const fn const_str_eq(a: &str, b: &str) -> bool {
+        let a_bytes = a.as_bytes();
+        let b_bytes = b.as_bytes();
+        if a_bytes.len() != b_bytes.len() {
+            return false;
+        }
+        let mut i = 0;
+        while i < a_bytes.len() {
+            if a_bytes[i] != b_bytes[i] {
+                return false;
+            }
+            i += 1;
+        }
+        true
+    }
+
+    const fn has_overlap() -> bool {
+        let mut i = 0;
+        while i < SKILL_SIGNAL_REL.len() {
+            let kw_a = SKILL_SIGNAL_REL[i];
+            let mut j = 0;
+            while j < SCORE_RULES.len() {
+                let (_, kw_b, _) = SCORE_RULES[j];
+                if const_str_eq(kw_a, kw_b) {
+                    return true;
+                }
+                j += 1;
+            }
+            i += 1;
+        }
+        false
+    }
+
+    assert!(
+        has_overlap(),
+        "SKILL_SIGNAL_REL and SCORE_RULES must share at least one keyword"
+    );
+};
+
 const LOCK_FILES: &[&str] = &[
     "Cargo.lock",
     "package-lock.json",
@@ -100,6 +157,9 @@ pub fn scan_repository(root: &Path) -> Result<ScannedRepo, AnthropophagyError> {
     let mut total_files_seen = 0usize;
     let mut stack_scores: HashMap<StackKind, usize> = HashMap::new();
     let mut skill_md_count = 0usize;
+    let mut skill_path_md_count = 0usize;
+    let mut has_skill_content_signal = false;
+    let mut md_content_bytes_scanned = 0usize;
     let mut doc_files_count = 0usize;
     let mut code_files_count = 0usize;
 
@@ -188,6 +248,22 @@ pub fn scan_repository(root: &Path) -> Result<ScannedRepo, AnthropophagyError> {
             if file_name.eq_ignore_ascii_case("SKILL.md") {
                 skill_md_count += 1;
             }
+            if matches!(extension.as_str(), "md" | "mdx") {
+                let lower_rel = rel_path.to_ascii_lowercase();
+                if SKILL_SIGNAL_REL.iter().any(|kw| lower_rel.contains(kw)) {
+                    skill_path_md_count += 1;
+                }
+                if !has_skill_content_signal && md_content_bytes_scanned < 32 * 1024 {
+                    if let Ok(raw) = std::fs::read(&path) {
+                        let slice_len = raw.len().min(8 * 1024);
+                        md_content_bytes_scanned += slice_len;
+                        let snippet = String::from_utf8_lossy(&raw[..slice_len]).to_ascii_lowercase();
+                        if SKILL_SIGNAL_CONTENT.iter().any(|kw| snippet.contains(kw)) {
+                            has_skill_content_signal = true;
+                        }
+                    }
+                }
+            }
 
             match extension.as_str() {
                 "rs" => {
@@ -257,7 +333,12 @@ pub fn scan_repository(root: &Path) -> Result<ScannedRepo, AnthropophagyError> {
         }
     }
 
-    let repo_kind = if skill_md_count >= 2 && code_files_count <= skill_md_count * 2 {
+    let is_skill_library = (skill_md_count >= 2 && code_files_count <= skill_md_count * 2)
+        || (code_files_count <= 2
+            && doc_files_count >= 2
+            && (skill_path_md_count >= 2 || has_skill_content_signal));
+
+    let repo_kind = if is_skill_library {
         RepoKind::SkillLibrary
     } else if code_files_count == 0 && doc_files_count > 0 {
         RepoKind::ContentRepo

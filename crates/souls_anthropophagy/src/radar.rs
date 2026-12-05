@@ -141,32 +141,212 @@ pub fn parse_raw_urls_text(raw: &str) -> (Vec<CanonicalRepoRef>, Vec<String>) {
     (valid, invalid)
 }
 
-fn spdx_tokens(expr: &str) -> Vec<&str> {
-    expr.split(|c: char| !c.is_ascii_alphanumeric() && !matches!(c, '-' | '.' | '+'))
-        .filter(|t| !t.is_empty())
-        .collect()
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum SpdxTok {
+    LParen,
+    RParen,
+    And,
+    Or,
+    With,
+    Id(String),
+}
+
+fn tokenize_spdx(expr: &str) -> Vec<SpdxTok> {
+    let mut tokens = Vec::new();
+    let chars: Vec<char> = expr.chars().collect();
+    let mut i = 0;
+    while i < chars.len() {
+        let ch = chars[i];
+        if ch.is_ascii_whitespace() {
+            i += 1;
+            continue;
+        }
+        if ch == '(' {
+            tokens.push(SpdxTok::LParen);
+            i += 1;
+            continue;
+        }
+        if ch == ')' {
+            tokens.push(SpdxTok::RParen);
+            i += 1;
+            continue;
+        }
+        if ch == '/' {
+            tokens.push(SpdxTok::Or);
+            i += 1;
+            continue;
+        }
+        let start = i;
+        while i < chars.len()
+            && !chars[i].is_ascii_whitespace()
+            && !matches!(chars[i], '(' | ')' | '/')
+        {
+            i += 1;
+        }
+        let word: String = chars[start..i].iter().collect();
+        match word.as_str() {
+            "AND" => tokens.push(SpdxTok::And),
+            "OR" => tokens.push(SpdxTok::Or),
+            "WITH" => tokens.push(SpdxTok::With),
+            _ => tokens.push(SpdxTok::Id(word)),
+        }
+    }
+    tokens
+}
+
+const fn spdx_policy_rank(status: LicensePolicyStatus) -> u8 {
+    match status {
+        LicensePolicyStatus::Permissive => 0,
+        LicensePolicyStatus::Unknown => 1,
+        LicensePolicyStatus::Restrictive => 2,
+        LicensePolicyStatus::CopyleftViral => 3,
+    }
+}
+
+fn combine_spdx_and(a: LicensePolicyStatus, b: LicensePolicyStatus) -> LicensePolicyStatus {
+    if spdx_policy_rank(a) >= spdx_policy_rank(b) {
+        a
+    } else {
+        b
+    }
+}
+
+fn combine_spdx_or(a: LicensePolicyStatus, b: LicensePolicyStatus) -> LicensePolicyStatus {
+    if spdx_policy_rank(a) <= spdx_policy_rank(b) {
+        a
+    } else {
+        b
+    }
+}
+
+fn classify_spdx_id(tok: &str) -> LicensePolicyStatus {
+    if is_viral_spdx_token(tok) {
+        LicensePolicyStatus::CopyleftViral
+    } else if is_restrictive_spdx_token(tok) {
+        LicensePolicyStatus::Restrictive
+    } else if is_permissive_spdx_token(tok) {
+        LicensePolicyStatus::Permissive
+    } else {
+        LicensePolicyStatus::Unknown
+    }
+}
+
+const MAX_SPDX_DEPTH: usize = 64;
+
+struct SpdxParser<'a> {
+    tokens: &'a [SpdxTok],
+    pos: usize,
+    depth: usize,
+}
+
+impl<'a> SpdxParser<'a> {
+    fn parse_or(&mut self) -> Option<LicensePolicyStatus> {
+        let mut lhs = self.parse_and()?;
+        while matches!(self.tokens.get(self.pos), Some(SpdxTok::Or)) {
+            self.pos += 1;
+            if let Some(rhs) = self.parse_and() {
+                lhs = combine_spdx_or(lhs, rhs);
+            }
+        }
+        Some(lhs)
+    }
+
+    fn parse_and(&mut self) -> Option<LicensePolicyStatus> {
+        let mut lhs = self.parse_atom()?;
+        while matches!(self.tokens.get(self.pos), Some(SpdxTok::And)) {
+            self.pos += 1;
+            if let Some(rhs) = self.parse_atom() {
+                lhs = combine_spdx_and(lhs, rhs);
+            }
+        }
+        Some(lhs)
+    }
+
+    fn parse_atom(&mut self) -> Option<LicensePolicyStatus> {
+        match self.tokens.get(self.pos)? {
+            SpdxTok::LParen => {
+                if self.depth >= MAX_SPDX_DEPTH {
+                    return None;
+                }
+                self.pos += 1;
+                self.depth += 1;
+                let inner = self.parse_or();
+                self.depth -= 1;
+                if matches!(self.tokens.get(self.pos), Some(SpdxTok::RParen)) {
+                    self.pos += 1;
+                }
+                inner
+            }
+            SpdxTok::Id(id) => {
+                let mut status = classify_spdx_id(id);
+                self.pos += 1;
+                while matches!(self.tokens.get(self.pos), Some(SpdxTok::With)) {
+                    self.pos += 1;
+                    if let Some(SpdxTok::Id(exc_id)) = self.tokens.get(self.pos) {
+                        if is_viral_spdx_token(exc_id) {
+                            status = combine_spdx_and(status, LicensePolicyStatus::CopyleftViral);
+                        } else if is_restrictive_spdx_token(exc_id) {
+                            status = combine_spdx_and(status, LicensePolicyStatus::Restrictive);
+                        }
+                        self.pos += 1;
+                    }
+                }
+                Some(status)
+            }
+            SpdxTok::RParen | SpdxTok::And | SpdxTok::Or | SpdxTok::With => None,
+        }
+    }
 }
 
 fn is_viral_spdx_token(tok: &str) -> bool {
     let base = tok.trim_end_matches('+');
     matches!(
         base,
-        "AGPL" | "GPL" | "LGPL" | "SSPL" | "EUPL" | "COMMONS-CLAUSE"
+        "AGPL"
+            | "GPL"
+            | "LGPL"
+            | "SSPL"
+            | "EUPL"
+            | "COMMONS-CLAUSE"
+            | "CPAL"
+            | "OSL"
+            | "CDDL"
+            | "EPL"
+            | "CC-BY-SA"
     ) || base.starts_with("AGPL-")
         || base.starts_with("GPL-")
         || base.starts_with("LGPL-")
         || base.starts_with("SSPL-")
         || base.starts_with("EUPL-")
         || base.starts_with("COMMONS-CLAUSE-")
+        || base.starts_with("CPAL-")
+        || base.starts_with("OSL-")
+        || base.starts_with("CDDL-")
+        || base.starts_with("EPL-")
+        || base.starts_with("CC-BY-SA-")
 }
 
 fn is_restrictive_spdx_token(tok: &str) -> bool {
     let base = tok.trim_end_matches('+');
     matches!(
         base,
-        "UNLICENSED" | "BUSL" | "ELASTIC" | "PROPRIETARY" | "SOURCE-AVAILABLE"
+        "UNLICENSED"
+            | "BUSL"
+            | "ELASTIC"
+            | "PROPRIETARY"
+            | "SOURCE-AVAILABLE"
+            | "FSL"
+            | "POLYFORM"
+            | "CC-BY-NC"
+            | "CC-BY-NC-SA"
+            | "CC-BY-NC-ND"
+            | "CC-BY-ND"
     ) || base.starts_with("BUSL-")
         || base.starts_with("ELASTIC-")
+        || base.starts_with("FSL-")
+        || base.starts_with("POLYFORM-")
+        || base.starts_with("CC-BY-NC-")
+        || base.starts_with("CC-BY-ND-")
 }
 
 fn is_permissive_spdx_token(tok: &str) -> bool {
@@ -193,7 +373,8 @@ fn is_permissive_spdx_token(tok: &str) -> bool {
         || base.starts_with("BSD-")
 }
 
-/// Evaluates an SPDX license string against the Souls Engine firewall policy.
+/// Evaluates an SPDX license expression against the Souls Engine firewall policy,
+/// honoring parentheses and `AND` > `OR` operator precedence plus `WITH` exceptions.
 pub fn classify_spdx_license(spdx: &str) -> LicensePolicyStatus {
     let normalized = spdx.trim().to_ascii_uppercase();
     if normalized.is_empty()
@@ -204,27 +385,29 @@ pub fn classify_spdx_license(spdx: &str) -> LicensePolicyStatus {
         return LicensePolicyStatus::Unknown;
     }
 
-    if normalized.contains(" OR ") {
-        let branches: Vec<&str> = normalized.split(" OR ").collect();
-        if branches.iter().any(|b| {
-            let toks = spdx_tokens(b);
-            toks.iter().any(|t| is_permissive_spdx_token(t))
-                && !toks.iter().any(|t| is_viral_spdx_token(t))
-                && !toks.iter().any(|t| is_restrictive_spdx_token(t))
-        }) {
-            return LicensePolicyStatus::Permissive;
+    let tokens = tokenize_spdx(&normalized);
+    if !tokens.is_empty() {
+        let mut parser = SpdxParser {
+            tokens: &tokens,
+            pos: 0,
+            depth: 0,
+        };
+        if let Some(mut parsed) = parser.parse_or() {
+            // Fail-safe: if malformed input left trailing non-grammar tokens (e.g. "Foo GPL-3.0"),
+            // upgrade conservatively if any trailing identifier is viral or restrictive.
+            for tok in &tokens[parser.pos..] {
+                if let SpdxTok::Id(id) = tok {
+                    let tail_status = classify_spdx_id(id);
+                    if matches!(
+                        tail_status,
+                        LicensePolicyStatus::CopyleftViral | LicensePolicyStatus::Restrictive
+                    ) {
+                        parsed = combine_spdx_and(parsed, tail_status);
+                    }
+                }
+            }
+            return parsed;
         }
-    }
-
-    let tokens = spdx_tokens(&normalized);
-    if tokens.iter().any(|t| is_viral_spdx_token(t)) {
-        return LicensePolicyStatus::CopyleftViral;
-    }
-    if tokens.iter().any(|t| is_restrictive_spdx_token(t)) {
-        return LicensePolicyStatus::Restrictive;
-    }
-    if tokens.iter().any(|t| is_permissive_spdx_token(t)) {
-        return LicensePolicyStatus::Permissive;
     }
 
     LicensePolicyStatus::Unknown
@@ -509,11 +692,22 @@ impl GitHubRadarClient {
             // Graceful fallback via `git ls-remote` (no API quota needed)
             let repo_url = format!("https://github.com/{owner}/{repo}.git");
             if let Some(sha) = ls_remote_head_sha(&repo_url).await {
-                let drift = !analyzed_version.is_empty() && sha != analyzed_version;
+                let trimmed_analyzed = analyzed_version.trim();
+                let (latest_online_version, drift) = if !trimmed_analyzed.is_empty()
+                    && is_hex_commit_sha(trimmed_analyzed)
+                {
+                    let a = trimmed_analyzed.to_ascii_lowercase();
+                    let b = sha.trim().to_ascii_lowercase();
+                    let same = a.starts_with(&b) || b.starts_with(&a);
+                    (Some(sha), !same)
+                } else {
+                    // Do not compare release tags (e.g. "v1.2.3") against raw commit SHAs
+                    (None, false)
+                };
                 return Ok(GitHubRadarSnapshot {
                     canonical_project_name: format!("{owner}/{repo}").to_ascii_lowercase(),
                     etag: new_etag,
-                    latest_online_version: Some(sha),
+                    latest_online_version,
                     version_drift_detected: drift,
                     ..Default::default()
                 });
@@ -747,6 +941,11 @@ impl GitHubRadarClient {
     }
 }
 
+fn is_hex_commit_sha(raw: &str) -> bool {
+    let trimmed = raw.trim();
+    (7..=40).contains(&trimmed.len()) && trimmed.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
 async fn ls_remote_head_sha(repo_url: &str) -> Option<String> {
     let trimmed = repo_url.trim();
     if trimmed.is_empty() || trimmed.starts_with('-') {
@@ -778,5 +977,45 @@ async fn ls_remote_head_sha(repo_url: &str) -> Option<String> {
         None
     } else {
         Some(short)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_spdx_with_exceptions_expanded_ids_and_depth_cap() {
+        assert_eq!(
+            classify_spdx_license("Apache-2.0 WITH Commons-Clause"),
+            LicensePolicyStatus::CopyleftViral
+        );
+        assert_eq!(
+            classify_spdx_license("MIT WITH Commons-Clause-1.0"),
+            LicensePolicyStatus::CopyleftViral
+        );
+        assert_eq!(
+            classify_spdx_license("Apache-2.0 WITH LLVM-exception"),
+            LicensePolicyStatus::Permissive
+        );
+
+        for restrictive in ["CC-BY-NC-4.0", "FSL-1.1-MIT", "PolyForm-Noncommercial-1.0.0"] {
+            assert_eq!(
+                classify_spdx_license(restrictive),
+                LicensePolicyStatus::Restrictive,
+                "Expected Restrictive for {restrictive}"
+            );
+        }
+
+        for viral in ["CC-BY-SA-4.0", "CPAL-1.0", "OSL-3.0", "CDDL-1.0", "EPL-2.0"] {
+            assert_eq!(
+                classify_spdx_license(viral),
+                LicensePolicyStatus::CopyleftViral,
+                "Expected CopyleftViral for {viral}"
+            );
+        }
+
+        let deep_expr = format!("{}MIT{}", "(".repeat(100), ")".repeat(100));
+        assert_eq!(classify_spdx_license(&deep_expr), LicensePolicyStatus::Unknown);
     }
 }

@@ -8,7 +8,7 @@
 use dashmap::DashMap;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
 /// Syntactic symbol classification emitted during static AST parsing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -60,24 +60,28 @@ pub struct CallGraphNode {
 }
 
 /// Global shared singleton stores for symbol index and call graph.
-static SYMBOL_INDEX: OnceLock<DashMap<String, SymbolEntry>> = OnceLock::new();
-static CALL_GRAPH: OnceLock<DashMap<String, CallGraphNode>> = OnceLock::new();
+static SYMBOL_INDEX: OnceLock<Arc<DashMap<String, SymbolEntry>>> = OnceLock::new();
+static CALL_GRAPH: OnceLock<Arc<DashMap<String, CallGraphNode>>> = OnceLock::new();
 
 #[must_use]
 pub fn global_symbol_index() -> &'static DashMap<String, SymbolEntry> {
-    SYMBOL_INDEX.get_or_init(DashMap::new)
+    SYMBOL_INDEX
+        .get_or_init(|| Arc::new(DashMap::new()))
+        .as_ref()
 }
 
 #[must_use]
 pub fn global_call_graph() -> &'static DashMap<String, CallGraphNode> {
-    CALL_GRAPH.get_or_init(DashMap::new)
+    CALL_GRAPH
+        .get_or_init(|| Arc::new(DashMap::new()))
+        .as_ref()
 }
 
 /// Manages symbol registration, file unindexing, and directed edge traversal.
 #[derive(Debug, Clone)]
 pub struct CallGraphStore {
-    symbols: &'static DashMap<String, SymbolEntry>,
-    graph: &'static DashMap<String, CallGraphNode>,
+    symbols: Arc<DashMap<String, SymbolEntry>>,
+    graph: Arc<DashMap<String, CallGraphNode>>,
 }
 
 impl Default for CallGraphStore {
@@ -91,8 +95,17 @@ impl CallGraphStore {
     #[must_use]
     pub fn new() -> Self {
         Self {
-            symbols: global_symbol_index(),
-            graph: global_call_graph(),
+            symbols: Arc::clone(SYMBOL_INDEX.get_or_init(|| Arc::new(DashMap::new()))),
+            graph: Arc::clone(CALL_GRAPH.get_or_init(|| Arc::new(DashMap::new()))),
+        }
+    }
+
+    /// Creates a fresh isolated `CallGraphStore` instance (useful for concurrent tests).
+    #[must_use]
+    pub fn isolated() -> Self {
+        Self {
+            symbols: Arc::new(DashMap::new()),
+            graph: Arc::new(DashMap::new()),
         }
     }
 
@@ -107,12 +120,12 @@ impl CallGraphStore {
         self.symbols.get(name).map(|r| r.value().clone())
     }
 
-    /// Removes all indexed symbols associated with a specific file path.
+    /// Removes all indexed symbols associated with a specific file path (Windows separator/case-safe).
     pub fn remove_symbols_for_file(&self, path: &Path) -> usize {
         let to_remove: Vec<String> = self
             .symbols
             .iter()
-            .filter(|kv| kv.value().file_path == path)
+            .filter(|kv| paths_equal_normalized(&kv.value().file_path, path))
             .map(|kv| kv.key().clone())
             .collect();
 
@@ -205,14 +218,26 @@ impl CallGraphStore {
     }
 }
 
+fn paths_equal_normalized(a: &Path, b: &Path) -> bool {
+    let norm_a = a.to_string_lossy().replace('\\', "/");
+    let norm_b = b.to_string_lossy().replace('\\', "/");
+    #[cfg(windows)]
+    {
+        norm_a.eq_ignore_ascii_case(&norm_b)
+    }
+    #[cfg(not(windows))]
+    {
+        norm_a == norm_b
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn test_symbol_indexing_and_lookup() {
-        let store = CallGraphStore::new();
-        store.clear();
+        let store = CallGraphStore::isolated();
 
         let entry = SymbolEntry {
             qualified_name: "crate::inference::prober::probe".to_string(),
@@ -236,8 +261,7 @@ mod tests {
 
     #[test]
     fn test_call_graph_directed_edges() {
-        let store = CallGraphStore::new();
-        store.clear();
+        let store = CallGraphStore::isolated();
 
         // A calls B and C
         store.insert_edge("pkg::fn_a", "pkg::fn_b", 100);
@@ -257,5 +281,22 @@ mod tests {
         // Self recursion is ignored
         store.insert_edge("pkg::fn_a", "pkg::fn_a", 100);
         assert_eq!(store.get_callers("pkg::fn_a").len(), 0);
+    }
+
+    #[test]
+    fn test_remove_symbols_for_file_normalizes_separators() {
+        let store = CallGraphStore::isolated();
+
+        store.insert_symbol(SymbolEntry {
+            qualified_name: "pkg::foo".to_string(),
+            kind: SymbolKind::Fn,
+            file_path: PathBuf::from(r"src\foo.rs"),
+            line: 10,
+            column: 1,
+        });
+
+        let removed = store.remove_symbols_for_file(Path::new("src/foo.rs"));
+        assert_eq!(removed, 1);
+        assert_eq!(store.symbol_count(), 0);
     }
 }

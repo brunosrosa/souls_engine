@@ -63,7 +63,7 @@ impl OutputTruncationPolicy {
         if total_lines > max_allowed {
             let omitted = total_lines.saturating_sub(max_allowed);
             out.extend_from_slice(&lines[..self.head_lines]);
-            out.push(&"");
+            out.push("");
             let marker = format!(
                 "--- [TRUNCATED: {} lines omitted by Souls Sandbox Guard to protect context] ---",
                 omitted
@@ -191,7 +191,8 @@ pub async fn run_sandboxed_shell(
         .with_kill_on_drop(true);
 
     let guard = SubprocessGuard::spawn(&cfg)?;
-    let child = guard.into_child().ok_or_else(|| {
+    let (child_opt, _job_guard) = guard.into_child_with_job();
+    let child = child_opt.ok_or_else(|| {
         CoreError::SubprocessError("Failed to detach child process from guard".to_string())
     })?;
 
@@ -241,7 +242,8 @@ pub async fn run_sandboxed_command(
         .with_kill_on_drop(true);
 
     let guard = SubprocessGuard::spawn(&cfg)?;
-    let child = guard.into_child().ok_or_else(|| {
+    let (child_opt, _job_guard) = guard.into_child_with_job();
+    let child = child_opt.ok_or_else(|| {
         CoreError::SubprocessError("Failed to detach child from guard".to_string())
     })?;
 

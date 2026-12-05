@@ -8,7 +8,7 @@ use crate::domain::model::ModelDescriptor;
 use crate::domain::result::HardwareProfileResult;
 use crate::error::ArenaError;
 use crate::harness::nvml_guard::{
-    check_hardware_safeguards_for_model, get_current_process_ram_mb, SAFE_WDDM_VRAM_CEILING_MB,
+    check_hardware_safeguards_for_model, get_current_process_ram_mb, resolve_wddm_usable_vram_mb,
 };
 
 const TYPE1_PROMPT_PANEL: [&str; 6] = [
@@ -155,6 +155,7 @@ pub async fn run_hardware_profile_with_reps(
     let median_tpot_ms = median_f64(&tpot_samples);
 
     // 4. Sample peak hardware after execution (read actual allocated VRAM to avoid false 6144 MB on CPU-only hosts)
+    let wddm_ceiling_mb = resolve_wddm_usable_vram_mb(watchdog);
     let final_telemetry = watchdog.sample_once();
     let final_vram_mb = final_telemetry.vram_allocated_mb as f64;
     let final_ram_mb = get_current_process_ram_mb();
@@ -163,7 +164,7 @@ pub async fn run_hardware_profile_with_reps(
     let peak_ram_mb = peak_ram_seen.max(final_ram_mb);
 
     // 5. Evaluate status against WDDM ceiling
-    let status = if peak_vram_mb > SAFE_WDDM_VRAM_CEILING_MB {
+    let status = if peak_vram_mb > wddm_ceiling_mb {
         "VRAM_SPILLOVER_WARNING".to_string()
     } else if final_telemetry.gpu_temp_c >= 78.0 {
         "THERMAL_WARNING".to_string()

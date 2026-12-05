@@ -109,7 +109,7 @@ pub struct LlamaBatch {
 impl LlamaBatch {
     pub fn from_tokens(tokens: Vec<u32>, padded_boundary: usize) -> Self {
         let n_tokens = tokens.len();
-        let is_aligned_64 = (padded_boundary > 0) && (padded_boundary % 64 == 0);
+        let is_aligned_64 = (padded_boundary > 0) && padded_boundary.is_multiple_of(64);
         let mut logits_mask = vec![false; n_tokens];
         if n_tokens > 0 {
             logits_mask[n_tokens - 1] = true;
@@ -236,7 +236,7 @@ pub fn calculate_metrics(throughput: f64, ttft: u64) -> f64 {
     let mut corpus = String::with_capacity(target_bytes);
     while corpus.len() < target_bytes {
         corpus.push_str(seed_block);
-        corpus.push_str("\n");
+        corpus.push('\n');
     }
     corpus.truncate(target_bytes);
     corpus
@@ -260,7 +260,7 @@ pub fn run_track_a_baseline(
         // 1. Heap string ingestion
         let tokens_usize = enc.encode(text);
         // 2. FFI conversion to u32 tokens for llama_tokenize
-        let tokens: Vec<u32> = tokens_usize.into_iter().map(|t| t as u32).collect();
+        let tokens: Vec<u32> = tokens_usize;
         last_token_count = tokens.len();
         // 3. Staging into unaligned LlamaBatch
         let batch = LlamaBatch::from_tokens(tokens, 0);
@@ -319,35 +319,13 @@ pub fn run_track_b_gigatoken(
 
     let pad_token_id = custom_pad_token.unwrap_or_else(|| resolve_model_pad_token_id(model_id));
 
-    // Dynamic Ingestion Premise:
-    // For small buffers (<16KB), reading directly into RAM avoids Windows NT kernel page table overhead.
-    // For large buffers (>=16KB), memory-mapping provides true zero-copy paging without heap fragmentation.
-    let mmap_holder: Option<memmap2::Mmap>;
-    let ram_holder: Option<Vec<u8>>;
-    let ingestion_mode: String;
-
-    if bytes_len >= MMAP_THRESHOLD_BYTES {
-        // SAFETY: The file is an immutable benchmark buffer file accessed read-only
-        // with no concurrent writers during the benchmark execution turn.
-        let mmap = unsafe { memmap2::Mmap::map(&file)? };
-        mmap_holder = Some(mmap);
-        ram_holder = None;
-        ingestion_mode = format!("Zero-Copy Mmap (>= {} KB)", MMAP_THRESHOLD_BYTES / 1024);
+    let buffer = souls_inference_runtime::IngestedBuffer::from_file(&file, bytes_len)?;
+    let ingestion_mode = if buffer.is_mmap() {
+        format!("Zero-Copy Mmap (>= {} KB)", MMAP_THRESHOLD_BYTES / 1024)
     } else {
-        use std::io::Read;
-        let mut buf = Vec::with_capacity(bytes_len);
-        let mut f = file;
-        f.read_to_end(&mut buf)?;
-        ram_holder = Some(buf);
-        mmap_holder = None;
-        ingestion_mode = format!("Direct RAM Slice (< {} KB)", MMAP_THRESHOLD_BYTES / 1024);
-    }
-
-    let slice: &[u8] = if let Some(ref m) = mmap_holder {
-        &m[..]
-    } else {
-        &ram_holder.as_ref().unwrap()[..]
+        format!("Direct RAM Slice (< {} KB)", MMAP_THRESHOLD_BYTES / 1024)
     };
+    let slice: &[u8] = buffer.as_slice();
 
     let mut total_duration = std::time::Duration::ZERO;
     let mut last_raw_count = 0;

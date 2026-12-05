@@ -54,9 +54,9 @@ pub use rapport::{
 };
 pub use research_cache::{
     compute_passage_hash, compute_query_hash, get_epistemic_passage,
-    purge_expired_epistemic_passages, upsert_epistemic_passage, EpistemicPassageCache,
-    EpistemicPassageRecord, ResearchPassageMatch, DEFAULT_RESEARCH_CACHE_TTL_SECS,
-    RESEARCH_VECTORS_TABLE,
+    purge_expired_epistemic_passages, upsert_epistemic_passage, CachePassageInput,
+    EpistemicPassageCache, EpistemicPassageRecord, ResearchPassageMatch,
+    DEFAULT_RESEARCH_CACHE_TTL_SECS, RESEARCH_VECTORS_TABLE,
 };
 pub use rrf::{LexicalCandidate, RrfFusionEngine, UnifiedMatch, VectorCandidate};
 pub use session_manager::{

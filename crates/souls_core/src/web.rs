@@ -39,7 +39,7 @@ pub fn html_to_clean_markdown(html: &str) -> String {
     while i < len {
         // 1. Script suppression
         if in_script {
-            if i + 8 <= lower_chars.len() && &lower_chars[i..i + 9] == &['<', '/', 's', 'c', 'r', 'i', 'p', 't', '>'] {
+            if lower_chars[i..].starts_with(&['<', '/', 's', 'c', 'r', 'i', 'p', 't', '>']) {
                 in_script = false;
                 i += 9;
                 continue;
@@ -50,7 +50,7 @@ pub fn html_to_clean_markdown(html: &str) -> String {
 
         // 2. Style suppression
         if in_style {
-            if i + 7 <= lower_chars.len() && &lower_chars[i..i + 8] == &['<', '/', 's', 't', 'y', 'l', 'e', '>'] {
+            if lower_chars[i..].starts_with(&['<', '/', 's', 't', 'y', 'l', 'e', '>']) {
                 in_style = false;
                 i += 8;
                 continue;
@@ -61,7 +61,7 @@ pub fn html_to_clean_markdown(html: &str) -> String {
 
         // 3. SVG suppression
         if in_svg {
-            if i + 5 <= lower_chars.len() && &lower_chars[i..i + 6] == &['<', '/', 's', 'v', 'g', '>'] {
+            if lower_chars[i..].starts_with(&['<', '/', 's', 'v', 'g', '>']) {
                 in_svg = false;
                 i += 6;
                 continue;
@@ -72,7 +72,7 @@ pub fn html_to_clean_markdown(html: &str) -> String {
 
         // 4. Nav suppression
         if in_nav {
-            if i + 5 <= lower_chars.len() && &lower_chars[i..i + 6] == &['<', '/', 'n', 'a', 'v', '>'] {
+            if lower_chars[i..].starts_with(&['<', '/', 'n', 'a', 'v', '>']) {
                 in_nav = false;
                 i += 6;
                 continue;
@@ -94,7 +94,7 @@ pub fn html_to_clean_markdown(html: &str) -> String {
             if chars[i] == '>' {
                 in_tag = false;
                 let tag_raw = tag_buf.trim();
-                let tag_lower = tag_raw.to_lowercase();
+                let tag_lower = tag_raw.to_ascii_lowercase();
 
                 if tag_lower.starts_with("script") {
                     in_script = true;
@@ -134,18 +134,16 @@ pub fn html_to_clean_markdown(html: &str) -> String {
                             }
                         }
                     }
-                } else if tag_lower == "/a" {
-                    if in_link {
-                        in_link = false;
-                        let trimmed_text = link_text.trim();
-                        if !trimmed_text.is_empty() && !current_link_href.is_empty() {
-                            out.push_str(&format!("[{}]({})", trimmed_text, current_link_href));
-                        } else if !trimmed_text.is_empty() {
-                            out.push_str(trimmed_text);
-                        }
-                        current_link_href.clear();
-                        link_text.clear();
+                } else if tag_lower == "/a" && in_link {
+                    in_link = false;
+                    let trimmed_text = link_text.trim();
+                    if !trimmed_text.is_empty() && !current_link_href.is_empty() {
+                        out.push_str(&format!("[{}]({})", trimmed_text, current_link_href));
+                    } else if !trimmed_text.is_empty() {
+                        out.push_str(trimmed_text);
                     }
+                    current_link_href.clear();
+                    link_text.clear();
                 }
             } else {
                 tag_buf.push(chars[i]);
@@ -267,25 +265,25 @@ fn decode_duckduckgo_url(url: &str) -> String {
 }
 
 fn url_decode(s: &str) -> String {
-    let mut out = String::new();
+    let mut raw_bytes = Vec::with_capacity(s.len());
     let bytes = s.as_bytes();
     let mut i = 0;
     while i < bytes.len() {
         if bytes[i] == b'%' && i + 2 < bytes.len() {
             if let Ok(byte_val) = u8::from_str_radix(std::str::from_utf8(&bytes[i + 1..i + 3]).unwrap_or(""), 16) {
-                out.push(byte_val as char);
+                raw_bytes.push(byte_val);
                 i += 3;
                 continue;
             }
         } else if bytes[i] == b'+' {
-            out.push(' ');
+            raw_bytes.push(b' ');
             i += 1;
             continue;
         }
-        out.push(bytes[i] as char);
+        raw_bytes.push(bytes[i]);
         i += 1;
     }
-    out
+    String::from_utf8_lossy(&raw_bytes).into_owned()
 }
 
 fn clean_snippet(chunk: &str) -> String {
@@ -351,5 +349,31 @@ mod tests {
         assert_eq!(results[0].title, "Rust Programming Language");
         assert_eq!(results[0].link, "https://rust-lang.org");
         assert!(results[0].snippet.contains("empowering everyone"));
+    }
+
+    #[test]
+    fn test_html_to_clean_markdown_truncated_tags_and_turkish_i_do_not_panic() {
+        for truncated in [
+            "<script>alert(1)</scrip",
+            "<script>alert(1)</script",
+            "<style>body{}</styl",
+            "<style>body{}</style",
+            "<svg><path/></sv",
+            "<nav><li>a</na",
+            r#"<a data-x="İ" href="https://example.com">Link İ</a>"#,
+        ] {
+            let md = html_to_clean_markdown(truncated);
+            assert!(md.len() <= truncated.len() + 32);
+        }
+        let link_md = html_to_clean_markdown(r#"<a data-x="İ" href="https://example.com">Link</a>"#);
+        assert!(link_md.contains("[Link](https://example.com)"));
+    }
+
+    #[test]
+    fn test_url_decode_utf8_multibyte_pt_br() {
+        assert_eq!(
+            url_decode("a%C3%A7%C3%A3o+e+cora%C3%A7%C3%A3o"),
+            "ação e coração"
+        );
     }
 }

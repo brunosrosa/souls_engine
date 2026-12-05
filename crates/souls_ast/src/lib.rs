@@ -1,5 +1,7 @@
 //! `souls_ast` — Static analysis, dehydrated outlines, Myers diff, and gitoxide heatmap.
 
+#![forbid(unsafe_code)]
+
 pub mod call_graph;
 pub mod error;
 pub mod heatmap;

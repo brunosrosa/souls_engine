@@ -191,6 +191,31 @@ pub fn extract_blob_03_test_intent(repo: &ScannedRepo) -> String {
     let mut out = String::new();
     for f in &repo.clean_files {
         let lower = f.rel_path.to_ascii_lowercase();
+        let in_noise_dir = lower.starts_with("docs/")
+            || lower.contains("/docs/")
+            || lower.starts_with("examples/")
+            || lower.contains("/examples/")
+            || lower.starts_with("mocks/")
+            || lower.contains("/mocks/")
+            || lower.starts_with("__mocks__/")
+            || lower.contains("/__mocks__/")
+            || lower.starts_with("fixtures/")
+            || lower.contains("/fixtures/")
+            || lower.starts_with("__fixtures__/")
+            || lower.contains("/__fixtures__/")
+            || lower.starts_with("e2e/")
+            || lower.contains("/e2e/")
+            || lower.starts_with("snapshots/")
+            || lower.contains("/snapshots/")
+            || lower.starts_with("__snapshots__/")
+            || lower.contains("/__snapshots__/")
+            || lower.starts_with("vendor/")
+            || lower.contains("/vendor/")
+            || lower.starts_with("node_modules/")
+            || lower.contains("/node_modules/");
+        if in_noise_dir {
+            continue;
+        }
         let looks_like_test = lower.contains("test")
             || lower.contains("spec")
             || matches!(f.extension.as_str(), "rs" | "py" | "ts" | "tsx" | "js" | "go");

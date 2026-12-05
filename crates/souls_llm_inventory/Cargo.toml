@@ -20,10 +20,5 @@ async-trait = { workspace = true }
 sha2 = { workspace = true }
 regex = "1.10"
 
-[target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.59", features = [
-    "Win32_System_SystemInformation",
-] }
-
 [dev-dependencies]
 tempfile = { workspace = true }

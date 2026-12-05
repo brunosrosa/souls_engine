@@ -82,7 +82,7 @@ fn test_throughput_projections() {
     assert!(tps_vram >= 25.0);
 
     let tps_cpu = estimate_throughput_tps(HardwareFit::PartialCpuOffload, 7_000_000_000, true);
-    assert!(tps_cpu >= 8.0 && tps_cpu < 20.0);
+    assert!((8.0..20.0).contains(&tps_cpu));
 
     let tps_spillover = estimate_throughput_tps(HardwareFit::IncompatibleSpillover, 7_000_000_000, true);
     assert!(tps_spillover < 2.0);

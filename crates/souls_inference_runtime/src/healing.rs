@@ -118,7 +118,7 @@ fn strip_markdown_fences(input: &str) -> &str {
 
     let mut s = trimmed;
     if let Some(fence_idx) = first_fence {
-        if first_json.map_or(true, |j| fence_idx < j) {
+        if first_json.is_none_or(|j| fence_idx < j) {
             // Fence is genuinely before the JSON start
             let after_ticks = &s[fence_idx + 3..];
             let content_start = if let Some(newline_pos) = after_ticks.find('\n') {

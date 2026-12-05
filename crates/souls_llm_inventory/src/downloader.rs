@@ -60,6 +60,47 @@ enum WorkerSignal {
     Cancel,
 }
 
+pub(crate) fn validate_download_file_name(file_name: &str) -> Result<&str, InventoryError> {
+    if file_name.is_empty()
+        || file_name == "."
+        || file_name == ".."
+        || file_name.contains(['/', '\\', ':', '\0'])
+        || file_name.contains("..")
+    {
+        return Err(InventoryError::DownloadError(
+            file_name.to_string(),
+            "Invalid download file name: path separators and traversal are not allowed"
+                .to_string(),
+        ));
+    }
+    let mut comps = Path::new(file_name).components();
+    match (comps.next(), comps.next()) {
+        (Some(std::path::Component::Normal(_)), None) => Ok(file_name),
+        _ => Err(InventoryError::DownloadError(
+            file_name.to_string(),
+            "Invalid download file name: expected a single normal path component".to_string(),
+        )),
+    }
+}
+
+fn promote_part_file_overwrite(part_path: &Path, dest_path: &Path) -> std::io::Result<()> {
+    if dest_path.exists() {
+        let backup_path = dest_path.with_extension("bak_swap");
+        if backup_path.exists() {
+            let _ = std::fs::remove_file(&backup_path);
+        }
+        std::fs::rename(dest_path, &backup_path)?;
+        if let Err(err) = std::fs::rename(part_path, dest_path) {
+            let _ = std::fs::rename(&backup_path, dest_path);
+            return Err(err);
+        }
+        let _ = std::fs::remove_file(&backup_path);
+        Ok(())
+    } else {
+        std::fs::rename(part_path, dest_path)
+    }
+}
+
 /// Thread-safe Download Manager coordinator.
 #[derive(Clone)]
 pub struct DownloadManager {
@@ -128,9 +169,10 @@ impl DownloadManager {
         expected_sha256: Option<String>,
         dest_dir: &Path,
     ) -> Result<DownloadItem, InventoryError> {
+        let safe_name = validate_download_file_name(file_name)?;
         let id = Self::generate_download_id();
-        let destination_path = dest_dir.join(file_name);
-        let temp_part_path = dest_dir.join(format!("{file_name}.part"));
+        let destination_path = dest_dir.join(safe_name);
+        let temp_part_path = dest_dir.join(format!("{safe_name}.part"));
 
         // Pre-create destination directory if missing
         if let Err(e) = std::fs::create_dir_all(dest_dir) {
@@ -293,6 +335,7 @@ impl DownloadManager {
         let file = match OpenOptions::new()
             .create(true)
             .append(is_range_ok)
+            .truncate(!is_range_ok)
             .write(true)
             .open(&item.temp_part_path)
         {
@@ -341,6 +384,7 @@ impl DownloadManager {
                     WorkerSignal::Cancel => {
                         info!(id = %download_id, "Download cancelled by user");
                         let _ = writer.flush();
+                        drop(writer);
                         let _ = std::fs::remove_file(&item.temp_part_path);
                         self.set_state(&download_id, DownloadState::Cancelled).await;
                         return;
@@ -406,17 +450,24 @@ impl DownloadManager {
         }
 
         let _ = writer.flush();
+        drop(writer);
 
-        // Optional SHA-256 verification
+        // Optional SHA-256 verification on blocking thread pool (multi-GB GGUF)
         if let Some(ref expected_hash) = item.expected_sha256 {
             self.set_state(&download_id, DownloadState::VerifyingChecksum).await;
             info!(id = %download_id, "Verifying downloaded SHA-256 integrity");
 
-            match verify_file_sha256(&item.temp_part_path, expected_hash) {
-                Ok(true) => {
+            let part_path = item.temp_part_path.clone();
+            let expected = expected_hash.clone();
+            let verify_res = tokio::task::spawn_blocking(move || verify_file_sha256(&part_path, &expected))
+                .await
+                .map_err(|e| format!("Checksum task join error: {e}"));
+
+            match verify_res {
+                Ok(Ok(true)) => {
                     info!(id = %download_id, "SHA-256 verified successfully");
                 }
-                Ok(false) | Err(_) => {
+                Ok(Ok(false)) | Ok(Err(_)) | Err(_) => {
                     error!(id = %download_id, "Checksum verification failed");
                     self.mark_failed(&download_id, "SHA-256 verification failed".to_string()).await;
                     return;
@@ -424,8 +475,8 @@ impl DownloadManager {
             }
         }
 
-        // Atomic promotion from .part to final destination .gguf
-        if let Err(e) = std::fs::rename(&item.temp_part_path, &item.destination_path) {
+        // Atomic promotion from .part to final destination .gguf (safe overwrite on Windows)
+        if let Err(e) = promote_part_file_overwrite(&item.temp_part_path, &item.destination_path) {
             self.mark_failed(&download_id, format!("Failed to promote .part to .gguf: {e}")).await;
             return;
         }
@@ -579,5 +630,34 @@ mod tests {
         manager.cancel_download(&item.id).await.unwrap();
         let updated = manager.get_download(&item.id).await.unwrap();
         assert_eq!(updated.state, DownloadState::Cancelled);
+    }
+
+    #[test]
+    fn test_validate_download_file_name_blocks_traversal() {
+        for bad in ["../evil.gguf", "sub/file.gguf", r"C:\evil.gguf", "", "..", "."] {
+            assert!(
+                validate_download_file_name(bad).is_err(),
+                "expected traversal/invalid name '{bad}' to be rejected"
+            );
+        }
+        assert_eq!(
+            validate_download_file_name("qwen2.5-3b-q4_k_m.gguf").unwrap(),
+            "qwen2.5-3b-q4_k_m.gguf"
+        );
+    }
+
+    #[test]
+    fn test_promote_part_file_overwrite_replaces_existing_file_on_windows() {
+        let dir = tempdir().unwrap();
+        let dest = dir.path().join("model.gguf");
+        let part = dir.path().join("model.gguf.part");
+        std::fs::write(&dest, b"old-corrupt-weights").unwrap();
+        std::fs::write(&part, b"fresh-verified-weights").unwrap();
+
+        promote_part_file_overwrite(&part, &dest).unwrap();
+
+        assert_eq!(std::fs::read(&dest).unwrap(), b"fresh-verified-weights");
+        assert!(!part.exists());
+        assert!(!dest.with_extension("bak_swap").exists());
     }
 }

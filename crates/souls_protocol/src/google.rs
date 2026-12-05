@@ -125,6 +125,38 @@ pub struct BmadProposalDto {
     pub execution_receipt: Option<Value>,
 }
 
+fn strip_override_keys_recursive(val: &mut Value) {
+    match val {
+        Value::Object(map) => {
+            map.remove("api_base_override");
+            map.remove("token_endpoint_override");
+            map.remove("base_url_override");
+            for child in map.values_mut() {
+                strip_override_keys_recursive(child);
+            }
+        }
+        Value::Array(items) => {
+            for item in items {
+                strip_override_keys_recursive(item);
+            }
+        }
+        _ => {}
+    }
+}
+
+impl BmadProposalDto {
+    /// Returns a public-safe copy with `gravity_lock_token` cleared (`None`)
+    /// and test-only override keys (`api_base_override`, `token_endpoint_override`,
+    /// `base_url_override`) stripped from `payload_json`.
+    #[must_use]
+    pub fn redacted_for_public(&self) -> Self {
+        let mut copy = self.clone();
+        copy.gravity_lock_token = None;
+        strip_override_keys_recursive(&mut copy.payload_json);
+        copy
+    }
+}
+
 /// Redacted audit log entry for Google tool invocations.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AuditEventDto {
@@ -409,6 +441,37 @@ pub struct PulseConfigDto {
     pub commute_origin: Option<String>,
     pub webhook_configured: bool,
     pub telegram_configured: bool,
+}
+
+impl PulseConfigDto {
+    /// Validates all numeric bounds and list caps before persisting or applying pulse settings.
+    pub fn validate(&self) -> Result<(), String> {
+        if !(1..=1440).contains(&self.interval_mins) {
+            return Err("interval_mins must be between 1 and 1440".to_string());
+        }
+        if !(1..=24).contains(&self.gmail_tick_multiplier) {
+            return Err("gmail_tick_multiplier must be between 1 and 24".to_string());
+        }
+        if !(1..=24).contains(&self.forms_sync_tick_multiplier) {
+            return Err("forms_sync_tick_multiplier must be between 1 and 24".to_string());
+        }
+        if self.quiet_hours_start > 23 {
+            return Err("quiet_hours_start must be between 0 and 23".to_string());
+        }
+        if self.quiet_hours_end > 23 {
+            return Err("quiet_hours_end must be between 0 and 23".to_string());
+        }
+        if !(1..=1440).contains(&self.external_cooldown_mins) {
+            return Err("external_cooldown_mins must be between 1 and 1440".to_string());
+        }
+        if self.vip_senders.len() > 200 {
+            return Err("vip_senders exceeds maximum cap of 200 entries".to_string());
+        }
+        if self.monitored_form_ids.len() > 100 {
+            return Err("monitored_form_ids exceeds maximum cap of 100 entries".to_string());
+        }
+        Ok(())
+    }
 }
 
 impl Default for PulseConfigDto {
@@ -1480,5 +1543,105 @@ mod tests {
             last_status: "synced".to_string(),
         };
         assert_json_round_trip(&sync_link);
+    }
+
+    #[test]
+    fn test_bmad_proposal_redacted_for_public_strips_token_and_overrides() {
+        let original = BmadProposalDto {
+            id: "prop_sec_1".to_string(),
+            created_at: 1_763_517_900,
+            expires_at: 1_763_518_500,
+            account_id: "acct_primary".to_string(),
+            service: "gmail".to_string(),
+            action: "send_message".to_string(),
+            title: "Reply".to_string(),
+            summary: "Summary".to_string(),
+            tier: BlastRadiusTier::Tier2ExternalDestructive,
+            tainted_origin: false,
+            target_resource: "thread_1".to_string(),
+            before_snapshot: None,
+            after_snapshot: None,
+            myers_diff: None,
+            payload_json: json!({
+                "to": "alice@example.com",
+                "api_base_override": "https://evil.tld",
+                "nested": {
+                    "token_endpoint_override": "https://evil.tld/tok",
+                    "base_url_override": "https://evil.tld/base",
+                    "safe_key": "keep"
+                }
+            }),
+            status: ProposalStatus::Pending,
+            gravity_lock_required: true,
+            gravity_lock_token: Some("glock_secret_123".to_string()),
+            rejection_reason: None,
+            execution_receipt: None,
+        };
+
+        let redacted = original.redacted_for_public();
+        assert!(redacted.gravity_lock_token.is_none());
+        assert_eq!(redacted.payload_json["to"], "alice@example.com");
+        assert!(redacted.payload_json.get("api_base_override").is_none());
+        assert!(redacted.payload_json["nested"].get("token_endpoint_override").is_none());
+        assert!(redacted.payload_json["nested"].get("base_url_override").is_none());
+        assert_eq!(redacted.payload_json["nested"]["safe_key"], "keep");
+
+        // Original remains untouched
+        assert_eq!(original.gravity_lock_token.as_deref(), Some("glock_secret_123"));
+        assert_eq!(original.payload_json["api_base_override"], "https://evil.tld");
+    }
+
+    #[test]
+    fn test_pulse_config_validate_bounds() {
+        let base = PulseConfigDto::default();
+        assert!(base.validate().is_ok());
+
+        let mut bad = base.clone();
+        bad.interval_mins = 0;
+        assert!(bad.validate().is_err());
+
+        let mut bad = base.clone();
+        bad.interval_mins = 1441;
+        assert!(bad.validate().is_err());
+
+        let mut bad = base.clone();
+        bad.gmail_tick_multiplier = 0;
+        assert!(bad.validate().is_err());
+
+        let mut bad = base.clone();
+        bad.gmail_tick_multiplier = 25;
+        assert!(bad.validate().is_err());
+
+        let mut bad = base.clone();
+        bad.forms_sync_tick_multiplier = 0;
+        assert!(bad.validate().is_err());
+
+        let mut bad = base.clone();
+        bad.forms_sync_tick_multiplier = 25;
+        assert!(bad.validate().is_err());
+
+        let mut bad = base.clone();
+        bad.quiet_hours_start = 24;
+        assert!(bad.validate().is_err());
+
+        let mut bad = base.clone();
+        bad.quiet_hours_end = 24;
+        assert!(bad.validate().is_err());
+
+        let mut bad = base.clone();
+        bad.external_cooldown_mins = 0;
+        assert!(bad.validate().is_err());
+
+        let mut bad = base.clone();
+        bad.external_cooldown_mins = 1441;
+        assert!(bad.validate().is_err());
+
+        let mut bad = base.clone();
+        bad.vip_senders = (0..201).map(|i| format!("vip{i}@example.com")).collect();
+        assert!(bad.validate().is_err());
+
+        let mut bad = base;
+        bad.monitored_form_ids = (0..101).map(|i| format!("form_{i}")).collect();
+        assert!(bad.validate().is_err());
     }
 }

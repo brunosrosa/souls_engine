@@ -40,6 +40,7 @@ struct MockLlmPort {
     seen_slots: Mutex<Vec<StageModelSlot>>,
     seen_modes: Mutex<Vec<(StageModelSlot, StageExecutionMode)>>,
     fail_lens_c: bool,
+    fail_all_lenses: bool,
     homogenize_first_block3: bool,
     omit_block1_prefixes: bool,
     block3_calls: AtomicUsize,
@@ -54,6 +55,7 @@ impl Default for MockLlmPort {
             seen_slots: Mutex::new(Vec::new()),
             seen_modes: Mutex::new(Vec::new()),
             fail_lens_c: false,
+            fail_all_lenses: false,
             homogenize_first_block3: false,
             omit_block1_prefixes: false,
             block3_calls: AtomicUsize::new(0),
@@ -80,6 +82,19 @@ impl AnthropophagyLlmPort for MockLlmPort {
             if n == 0 {
                 flag.store(true, Ordering::SeqCst);
             }
+        }
+
+        if self.fail_all_lenses
+            && matches!(
+                req.slot,
+                StageModelSlot::LensProductUx
+                    | StageModelSlot::LensArchitecture
+                    | StageModelSlot::LensOperations
+            )
+        {
+            return Err(souls_anthropophagy::AnthropophagyError::Llm(
+                "Simulated total Swarm failure".to_string(),
+            ));
         }
 
         if self.fail_lens_c && req.slot == StageModelSlot::LensOperations {
@@ -297,6 +312,15 @@ async fn seed_harvested_repo(store: &AnthropophagyStore, project_name: &str) {
         )
         .await
         .unwrap();
+
+    let mut sol = store
+        .get_dossier(project_name, &ScoringWeightsDto::default())
+        .await
+        .unwrap()
+        .solution;
+    sol.spdx_license = "MIT".to_string();
+    sol.license_policy_status = souls_protocol::LicensePolicyStatus::Permissive;
+    store.upsert_solution(&sol).await.unwrap();
 
     for (idx, blob_type) in CANONICAL_BLOB_TYPES.iter().enumerate() {
         let payload = if idx == 3 {
@@ -525,7 +549,7 @@ async fn orchestrator_full_run_estimate_budget_cap_and_cancellation() {
                 batch_id: Some("batch_test".to_string()),
                 target_stage: RunTargetStage::FullToVerdict,
                 max_concurrency: Some(1),
-                max_batch_cost_usd: Some(0.05),
+                max_batch_cost_usd: Some(0.10),
                 ..Default::default()
             },
             cancel_flag,
@@ -904,4 +928,265 @@ async fn alfandega_gate1_zero_budget_and_copyleft_block5_firewall() {
         .red_line_constraint
         .to_ascii_lowercase()
         .contains("copyleft"));
+}
+
+#[tokio::test]
+async fn alfandega_b_finops_rerun_swarm_retry_and_restrictive_firewall() {
+    use souls_anthropophagy::prompts::lens_prompts_for_repo_kind;
+    use souls_protocol::{
+        CannibalizationAction, HumanDecision, HumanDecisionUpdateDto, LicensePolicyStatus, RepoKind,
+    };
+
+    let dir = tempdir().unwrap();
+    let store = AnthropophagyStore::open(&dir.path().join("anthro.db"))
+        .await
+        .unwrap();
+    let cfg = AnthropophagyConfigStore::new(dir.path().join("cfg"));
+    let harvester = HarvesterEngine::new(HarvesterConfig::new(dir.path().join("workspaces")));
+    let radar = GitHubRadarClient::new(None);
+
+    // 1. Restrictive license (BUSL-1.1) also enforces clean-room downgrade in Block 5
+    seed_harvested_repo(&store, "acme/busl-repo").await;
+    store
+        .update_repo_radar_meta(
+            "acme/busl-repo",
+            None,
+            Some("v1.0.0"),
+            false,
+            300,
+            "BUSL-1.1",
+            LicensePolicyStatus::Restrictive,
+        )
+        .await
+        .unwrap();
+    let matrix = StageModelMatrixDto::default();
+    let ov = PromptOverridesDto::default();
+    let prep_llm = MockLlmPort::default();
+    run_distillation_for_repo(
+        &store,
+        &prep_llm,
+        matrix.binding_for(StageModelSlot::Distiller).unwrap(),
+        &ov,
+        "acme/busl-repo",
+    )
+    .await
+    .unwrap();
+    run_swarm_for_repo(&store, &prep_llm, &matrix, &ov, "acme/busl-repo")
+        .await
+        .unwrap();
+    let (busl_sol, _) = run_synthesizer_for_repo(
+        &store,
+        &prep_llm,
+        &matrix,
+        &ScoringWeightsDto::default(),
+        &ov,
+        "acme/busl-repo",
+    )
+    .await
+    .unwrap();
+    assert_eq!(busl_sol.terminal_classification, TerminalClassification::AbsorbConcept);
+    assert_eq!(busl_sol.cannibalization_action, CannibalizationAction::Concept);
+    assert!(busl_sol
+        .red_line_constraint
+        .to_ascii_lowercase()
+        .contains("restrit"));
+
+    // 2. ReRunStageOnly on ApprovedForDeepAnalysis resets human_decision -> Undecided
+    store
+        .set_human_decision(&HumanDecisionUpdateDto {
+            project_name: "acme/busl-repo".to_string(),
+            decision: HumanDecision::ApprovedForDeepAnalysis,
+            priority: None,
+            notes: None,
+            user_tags: None,
+        })
+        .await
+        .unwrap();
+    let orch_reset = AnthropophagyOrchestrator::new(
+        store.clone(),
+        cfg.clone(),
+        harvester.clone(),
+        radar.clone(),
+        Arc::new(MockLlmPort::default()),
+        Arc::new(RecordingEventSink::default()),
+    );
+    orch_reset
+        .execute_run(
+            "run_rerun_gate2_reset".to_string(),
+            BatchRunRequestDto {
+                project_names: vec!["acme/busl-repo".to_string()],
+                target_stage: RunTargetStage::ReRunStageOnly,
+                ..Default::default()
+            },
+            Arc::new(AtomicBool::new(false)),
+        )
+        .await
+        .unwrap();
+    let busl_after = store
+        .get_dossier("acme/busl-repo", &ScoringWeightsDto::default())
+        .await
+        .unwrap();
+    assert_eq!(busl_after.solution.pipeline_status, PipelineStatus::ReadyForHitlDecision);
+    assert_eq!(busl_after.solution.human_decision, HumanDecision::Undecided);
+
+    // 3. Mid-repo budget cap stops AFTER Stage 4b Swarm ($0.060 >= $0.05) BEFORE Stage 5 Synthesis
+    seed_harvested_repo(&store, "acme/mid-cap").await;
+    let mid_llm = Arc::new(MockLlmPort {
+        cost_per_call: 0.015,
+        ..Default::default()
+    });
+    let orch_mid = AnthropophagyOrchestrator::new(
+        store.clone(),
+        cfg.clone(),
+        harvester.clone(),
+        radar.clone(),
+        mid_llm.clone(),
+        Arc::new(RecordingEventSink::default()),
+    );
+    let mid_run = orch_mid
+        .execute_run(
+            "run_mid_cap".to_string(),
+            BatchRunRequestDto {
+                project_names: vec!["acme/mid-cap".to_string()],
+                target_stage: RunTargetStage::FullToVerdict,
+                max_batch_cost_usd: Some(0.05),
+                ..Default::default()
+            },
+            Arc::new(AtomicBool::new(false)),
+        )
+        .await
+        .unwrap();
+    assert_eq!(mid_run.status, "budget_capped");
+    let mid_slots = mid_llm.seen_slots.lock().unwrap().clone();
+    assert!(!mid_slots.contains(&StageModelSlot::SynthesizerNarrative));
+    let mid_dossier = store
+        .get_dossier("acme/mid-cap", &ScoringWeightsDto::default())
+        .await
+        .unwrap();
+    assert_eq!(mid_dossier.solution.pipeline_status, PipelineStatus::Harvested);
+
+    // 4. ReRunStageOnly on Harvested (post-Distillation) forces Distiller refresh without calling Swarm
+    seed_harvested_repo(&store, "acme/rerun-distill").await;
+    // Make blob_01 long (> 8000 chars) so Distiller enters yellow zone and invokes LLM
+    store
+        .upsert_blob(
+            "acme/rerun-distill",
+            "blob_01_promessa_readme",
+            &"Long architectural prose line for yellow distillation routing.\n".repeat(200),
+        )
+        .await
+        .unwrap();
+    run_distillation_for_repo(
+        &store,
+        &MockLlmPort::default(),
+        matrix.binding_for(StageModelSlot::Distiller).unwrap(),
+        &ov,
+        "acme/rerun-distill",
+    )
+    .await
+    .unwrap();
+    let refresh_llm = Arc::new(MockLlmPort::default());
+    let orch_refresh = AnthropophagyOrchestrator::new(
+        store.clone(),
+        cfg.clone(),
+        harvester.clone(),
+        radar.clone(),
+        refresh_llm.clone(),
+        Arc::new(RecordingEventSink::default()),
+    );
+    orch_refresh
+        .execute_run(
+            "run_refresh_distill".to_string(),
+            BatchRunRequestDto {
+                project_names: vec!["acme/rerun-distill".to_string()],
+                target_stage: RunTargetStage::ReRunStageOnly,
+                ..Default::default()
+            },
+            Arc::new(AtomicBool::new(false)),
+        )
+        .await
+        .unwrap();
+    let refresh_slots = refresh_llm.seen_slots.lock().unwrap().clone();
+    assert!(refresh_slots.contains(&StageModelSlot::Distiller));
+    assert!(!refresh_slots.contains(&StageModelSlot::LensProductUx));
+
+    // 5. estimate_batch_cost honors Gate 1 pause and zero USD for ExplicitLocal slots
+    store
+        .upsert_repo_intake(
+            "acme/est-local",
+            "https://github.com/acme/est-local",
+            "batch_est_local",
+            &[],
+            None,
+        )
+        .await
+        .unwrap();
+    let mut local_matrix = StageModelMatrixDto::default();
+    for b in &mut local_matrix.bindings {
+        b.mode = StageExecutionMode::ExplicitLocal;
+    }
+    cfg.save_stage_models(&local_matrix).unwrap();
+    let est_local = orch_refresh
+        .estimate_batch_cost(&BatchRunRequestDto {
+            batch_id: Some("batch_est_local".to_string()),
+            target_stage: RunTargetStage::FullToVerdict,
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    assert_eq!(est_local.estimated_input_tokens, 2_500);
+    assert_eq!(est_local.estimated_max_cost_usd, 0.0);
+
+    // 6. Total Swarm failure via execute_run increments retry_count by +1 (not +2)
+    seed_harvested_repo(&store, "acme/swarm-fail").await;
+    run_distillation_for_repo(
+        &store,
+        &MockLlmPort::default(),
+        matrix.binding_for(StageModelSlot::Distiller).unwrap(),
+        &ov,
+        "acme/swarm-fail",
+    )
+    .await
+    .unwrap();
+    let orch_fail = AnthropophagyOrchestrator::new(
+        store.clone(),
+        cfg,
+        harvester,
+        radar,
+        Arc::new(MockLlmPort {
+            fail_all_lenses: true,
+            ..Default::default()
+        }),
+        Arc::new(RecordingEventSink::default()),
+    );
+    let fail_run = orch_fail
+        .execute_run(
+            "run_swarm_retry".to_string(),
+            BatchRunRequestDto {
+                project_names: vec!["acme/swarm-fail".to_string()],
+                target_stage: RunTargetStage::UpToSwarm,
+                ..Default::default()
+            },
+            Arc::new(AtomicBool::new(false)),
+        )
+        .await
+        .unwrap();
+    assert_eq!(fail_run.repos_failed, 1);
+    let fail_dossier = store
+        .get_dossier("acme/swarm-fail", &ScoringWeightsDto::default())
+        .await
+        .unwrap();
+    assert_eq!(fail_dossier.solution.pipeline_status, PipelineStatus::StageError);
+    assert_eq!(fail_dossier.solution.retry_count, 1);
+
+    // 7. SkillLibrary swarm prompt carries Content/Skill directive
+    let (sys_skill, _) = lens_prompts_for_repo_kind(
+        "architecture",
+        &ov,
+        "acme/skills-repo",
+        RepoKind::SkillLibrary,
+        None,
+        "pkg",
+    );
+    assert!(sys_skill.contains("SkillLibrary/ContentRepo"));
 }

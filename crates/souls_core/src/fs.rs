@@ -71,9 +71,22 @@ pub fn get_workspace_root() -> PathBuf {
         }
     }
 
-    // 3. Diretório atual se for um repositório válido
+    // 3. Diretório atual ou ancestral que seja raiz de workspace/repositório Git
     if let Ok(cwd) = std::env::current_dir() {
-        if cwd.join("Cargo.toml").exists() || cwd.join(".git").exists() {
+        for ancestor in cwd.ancestors() {
+            if ancestor.join(".git").exists() {
+                return ancestor.to_path_buf();
+            }
+            let cargo_toml = ancestor.join("Cargo.toml");
+            if cargo_toml.exists() {
+                if let Ok(txt) = std::fs::read_to_string(&cargo_toml) {
+                    if txt.contains("[workspace]") {
+                        return ancestor.to_path_buf();
+                    }
+                }
+            }
+        }
+        if cwd.join("Cargo.toml").exists() {
             return cwd;
         }
     }
@@ -90,68 +103,162 @@ fn dirs_local_config_path() -> PathBuf {
     }
 }
 
+#[derive(Debug, Clone)]
+struct LexicalPath {
+    prefix_upper: String,
+    has_root: bool,
+    segments: Vec<String>,
+    normalized: PathBuf,
+}
+
+fn check_forbidden_path_tokens(raw: &str) -> Result<(), CoreError> {
+    if raw.is_empty() {
+        return Err(CoreError::RefsPathLeakViolation("Empty path provided".to_string()));
+    }
+    if raw.contains('\0') {
+        return Err(CoreError::RefsPathLeakViolation(
+            "Null byte detected in path".to_string(),
+        ));
+    }
+    let lower = raw.to_ascii_lowercase();
+    if lower.contains("%appdata%")
+        || lower.contains("%localappdata%")
+        || lower.contains("/temp/")
+        || lower.contains("\\temp\\")
+    {
+        return Err(CoreError::RefsPathLeakViolation(format!(
+            "Forbidden environment/temp path sequence detected: '{raw}'"
+        )));
+    }
+    Ok(())
+}
+
+fn normalize_lexical_path(path: &Path) -> Result<LexicalPath, CoreError> {
+    let raw = path.to_string_lossy();
+    let trimmed = raw.trim();
+    check_forbidden_path_tokens(trimmed)?;
+
+    let unified = trimmed.replace('/', "\\");
+    let stripped = unified.strip_prefix("\\\\?\\").unwrap_or(&unified);
+
+    let mut prefix_upper = String::new();
+    let mut has_root = false;
+    let mut segments: Vec<String> = Vec::new();
+
+    for comp in Path::new(stripped).components() {
+        match comp {
+            std::path::Component::Prefix(p) => {
+                prefix_upper = p.as_os_str().to_string_lossy().to_uppercase();
+            }
+            std::path::Component::RootDir => {
+                has_root = true;
+            }
+            std::path::Component::CurDir => {}
+            std::path::Component::Normal(seg) => {
+                let s = seg.to_string_lossy().into_owned();
+                if !s.is_empty() {
+                    segments.push(s);
+                }
+            }
+            std::path::Component::ParentDir => {
+                if segments.pop().is_none() {
+                    return Err(CoreError::RefsPathLeakViolation(format!(
+                        "Path traversal escapes root boundary: '{trimmed}'"
+                    )));
+                }
+            }
+        }
+    }
+
+    let mut normalized = PathBuf::new();
+    if !prefix_upper.is_empty() {
+        if has_root {
+            normalized.push(format!("{prefix_upper}\\"));
+        } else {
+            normalized.push(&prefix_upper);
+        }
+    } else if has_root {
+        normalized.push("\\");
+    }
+    for seg in &segments {
+        normalized.push(seg);
+    }
+
+    Ok(LexicalPath {
+        prefix_upper,
+        has_root,
+        segments,
+        normalized,
+    })
+}
+
+fn is_component_contained(candidate: &LexicalPath, root: &LexicalPath) -> bool {
+    if candidate.prefix_upper != root.prefix_upper || candidate.has_root != root.has_root {
+        return false;
+    }
+    if candidate.segments.len() < root.segments.len() {
+        return false;
+    }
+    candidate.segments[..root.segments.len()]
+        .iter()
+        .zip(root.segments.iter())
+        .all(|(a, b)| a.eq_ignore_ascii_case(b))
+}
+
 /// Resolve e normaliza um caminho fornecido para um caminho absoluto dentro dos limites do workspace.
 ///
 /// - Se o caminho for relativo (ex: `"Cargo.toml"` ou `"crates/souls_protocol/src/dto.rs"`),
 ///   ele é ancorado automaticamente no `get_workspace_root()`.
-/// - Impede sequências maliciosas de travessia (`..\\..`, `../..`).
+/// - Aplica normalização léxica estrita de componentes (`ParentDir`, separadores mistos `/` e `\`)
+///   e exige contenção por componentes dentro de `get_workspace_root()`.
 /// - Garante conformidade de segurança via `validate_refs_path`.
 pub fn resolve_workspace_path<P: AsRef<Path>>(candidate: P) -> Result<PathBuf, CoreError> {
-    let p = candidate.as_ref();
-    let p_str = p.to_string_lossy();
+    let p_str = candidate.as_ref().to_string_lossy();
     let trimmed = p_str.trim();
+    check_forbidden_path_tokens(trimmed)?;
 
-    if trimmed.is_empty() {
-        return Err(CoreError::RefsPathLeakViolation("Empty path provided".to_string()));
-    }
+    let unified = trimmed.replace('/', "\\");
+    let stripped = unified.strip_prefix("\\\\?\\").unwrap_or(&unified);
+    let candidate_path = Path::new(stripped);
 
-    // Proibir sequências maliciosas de escape de diretório
-    if trimmed.contains("..\\..")
-        || trimmed.contains("../..")
-        || trimmed.contains("%APPDATA%")
-        || trimmed.contains("%LOCALAPPDATA%")
-        || trimmed.contains("/temp/")
-        || trimmed.contains("\\temp\\")
-    {
+    let ws_root_lex = normalize_lexical_path(&get_workspace_root())?;
+    let raw_joined = if candidate_path.is_absolute() {
+        PathBuf::from(stripped)
+    } else {
+        ws_root_lex.normalized.join(stripped)
+    };
+
+    let resolved_lex = normalize_lexical_path(&raw_joined)?;
+    if !is_component_contained(&resolved_lex, &ws_root_lex) {
         return Err(CoreError::RefsPathLeakViolation(format!(
-            "Path traversal escape sequence detected: '{trimmed}'"
+            "Workspace confinement violation: '{}' escapes '{}'",
+            resolved_lex.normalized.display(),
+            ws_root_lex.normalized.display()
         )));
     }
 
-    let resolved = if p.is_absolute() {
-        PathBuf::from(trimmed)
-    } else {
-        let ws_root = get_workspace_root();
-        ws_root.join(trimmed)
-    };
-
-    // Valida que o caminho final resultante respeita as fronteiras de segurança
-    validate_refs_path(&resolved)?;
-
-    Ok(resolved)
+    validate_refs_path(&resolved_lex.normalized)?;
+    Ok(resolved_lex.normalized)
 }
 
 /// Validates that a path is anchored within the canonical Dev Drive partition (`Z:\`)
-/// or within the configured workspace root boundary.
-/// Prevents path leaks into the host system partition (C:\).
+/// or contained component-wise within the configured workspace root boundary.
+/// Prevents path leaks into the host system partition (`C:\`) and traversal escapes.
 pub fn validate_refs_path(path: &Path) -> Result<(), CoreError> {
-    let path_str = path.to_string_lossy();
-    let upper = path_str.to_uppercase();
+    let lex = normalize_lexical_path(path)?;
 
-    // Normalizado para partição Dev Drive ReFS
-    if upper.starts_with("Z:") || upper.starts_with("\\\\?\\Z:") {
+    if lex.prefix_upper == "Z:" {
         return Ok(());
     }
 
-    // Se a raiz configurada não for Z: (instalação customizada), valida contenção no workspace
-    let ws_root = get_workspace_root();
-    let ws_upper = ws_root.to_string_lossy().to_uppercase();
-    if !ws_upper.starts_with("Z:") && upper.starts_with(&ws_upper) {
+    let ws_root_lex = normalize_lexical_path(&get_workspace_root())?;
+    if ws_root_lex.prefix_upper != "Z:" && is_component_contained(&lex, &ws_root_lex) {
         return Ok(());
     }
 
     Err(CoreError::RefsPathLeakViolation(format!(
-        "Access violation: path '{path_str}' escapes canonical Dev Drive ReFS partition (Z:\\)"
+        "Access violation: path '{}' escapes canonical Dev Drive ReFS partition (Z:\\)",
+        path.display()
     )))
 }
 
@@ -214,9 +321,24 @@ fn get_cluster_size(path: &Path) -> u32 {
     }
 }
 
+#[cfg(windows)]
+fn paths_refer_to_same_target(src: &Path, dest: &Path) -> bool {
+    if let (Ok(c_src), Ok(c_dest)) = (std::fs::canonicalize(src), std::fs::canonicalize(dest)) {
+        return c_src
+            .to_string_lossy()
+            .eq_ignore_ascii_case(&c_dest.to_string_lossy());
+    }
+    let norm_src = src.to_string_lossy().replace('/', "\\");
+    let norm_dest = dest.to_string_lossy().replace('/', "\\");
+    norm_src.eq_ignore_ascii_case(&norm_dest)
+}
+
 /// Performs a synchronous zero-copy ReFS Block Cloning operation on Windows NT.
 #[cfg(windows)]
 fn clone_file_refs_sync(src: &Path, dest: &Path) -> Result<(), CoreError> {
+    if paths_refer_to_same_target(src, dest) {
+        return Ok(());
+    }
     let src_wide: Vec<u16> = src.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
     let dest_wide: Vec<u16> = dest.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
 
@@ -234,6 +356,7 @@ fn clone_file_refs_sync(src: &Path, dest: &Path) -> Result<(), CoreError> {
     };
 
     if src_raw == INVALID_HANDLE_VALUE {
+        // SAFETY: GetLastError reads thread-local Win32 error code immediately after failed CreateFileW.
         let err = unsafe { GetLastError() };
         return Err(CoreError::RefsBlockCloningFailed(format!(
             "Failed to open source file for ReFS cloning: Win32 error {err}"
@@ -245,6 +368,7 @@ fn clone_file_refs_sync(src: &Path, dest: &Path) -> Result<(), CoreError> {
     // SAFETY: Querying file size of open handle with GetFileSizeEx.
     let ok_size = unsafe { GetFileSizeEx(src_handle.0, &mut file_size) };
     if ok_size == 0 {
+        // SAFETY: GetLastError reads thread-local Win32 error code immediately after failed GetFileSizeEx.
         let err = unsafe { GetLastError() };
         return Err(CoreError::RefsBlockCloningFailed(format!(
             "Failed to read source file size: Win32 error {err}"
@@ -265,6 +389,7 @@ fn clone_file_refs_sync(src: &Path, dest: &Path) -> Result<(), CoreError> {
     };
 
     if dest_raw == INVALID_HANDLE_VALUE {
+        // SAFETY: GetLastError reads thread-local Win32 error code immediately after failed CreateFileW.
         let err = unsafe { GetLastError() };
         return Err(CoreError::RefsBlockCloningFailed(format!(
             "Failed to create target file for ReFS cloning: Win32 error {err}"
@@ -286,6 +411,7 @@ fn clone_file_refs_sync(src: &Path, dest: &Path) -> Result<(), CoreError> {
     // SAFETY: Setting file pointer to file_size on destination handle.
     let ok_pos = unsafe { SetFilePointerEx(dest_handle.0, file_size, &mut new_pos, FILE_BEGIN) };
     if ok_pos == 0 {
+        // SAFETY: GetLastError reads thread-local Win32 error code immediately after failed SetFilePointerEx.
         let err = unsafe { GetLastError() };
         return Err(CoreError::RefsBlockCloningFailed(format!(
             "SetFilePointerEx failed: Win32 error {err}"
@@ -295,6 +421,7 @@ fn clone_file_refs_sync(src: &Path, dest: &Path) -> Result<(), CoreError> {
     // SAFETY: Setting end of file on destination handle.
     let ok_eof = unsafe { SetEndOfFile(dest_handle.0) };
     if ok_eof == 0 {
+        // SAFETY: GetLastError reads thread-local Win32 error code immediately after failed SetEndOfFile.
         let err = unsafe { GetLastError() };
         return Err(CoreError::RefsBlockCloningFailed(format!(
             "SetEndOfFile failed: Win32 error {err}"
@@ -325,6 +452,7 @@ fn clone_file_refs_sync(src: &Path, dest: &Path) -> Result<(), CoreError> {
     };
 
     if ioctl_ok == 0 {
+        // SAFETY: GetLastError reads thread-local Win32 error code immediately after failed DeviceIoControl.
         let err = unsafe { GetLastError() };
         return Err(CoreError::RefsBlockCloningFailed(format!(
             "FSCTL_DUPLICATE_EXTENTS_TO_FILE failed: Win32 error {err}"
@@ -496,6 +624,15 @@ mod tests {
     fn test_workspace_resolution_rejects_path_traversal() {
         let res = resolve_workspace_path("../../windows/system32/cmd.exe");
         assert!(res.is_err(), "Must reject path traversal");
+        assert!(resolve_workspace_path("../outro_dir").is_err(), "Must reject single ParentDir escape");
+        assert!(resolve_workspace_path("../..\\Windows\\System32").is_err(), "Must reject mixed slash traversal");
+        assert!(resolve_workspace_path("Z:\\souls_engine_evil\\file.txt").is_err(), "Must reject sibling folder on Z:");
+        let normalized = resolve_workspace_path("crates/souls_core/src/../src/fs.rs")
+            .expect("Internal ParentDir staying inside workspace should resolve cleanly");
+        assert!(normalized.ends_with("crates\\souls_core\\src\\fs.rs"));
+        let root_ok = resolve_workspace_path("Z:/souls_engine")
+            .expect("Workspace root itself should resolve cleanly even from member crate tests");
+        assert!(root_ok.join("Cargo.toml").exists());
     }
 
     #[test]
@@ -509,6 +646,31 @@ mod tests {
     fn test_validate_refs_path_rejects_host_c_drive() {
         let res = validate_refs_path(Path::new("C:\\Windows\\notepad.exe"));
         assert!(res.is_err(), "Must strictly reject host C: partition access");
+        assert!(
+            validate_refs_path(Path::new("C:\\ws\\../..\\Windows\\System32")).is_err(),
+            "Must reject lexical ParentDir underflow on non-Z root"
+        );
+    }
+
+    #[tokio::test]
+    async fn test_clone_file_refs_same_path_does_not_truncate() {
+        let test_dir = Path::new("Z:\\souls_engine\\.souls_data\\spool\\test_refs_same_path");
+        let _ = std::fs::remove_dir_all(test_dir);
+        std::fs::create_dir_all(test_dir).expect("Failed to create test directory");
+
+        let file_path = test_dir.join("preserve_me.txt");
+        let payload = b"CRITICAL_DATA_MUST_NOT_TRUNCATE";
+        std::fs::write(&file_path, payload).expect("Write failed");
+
+        clone_file_refs(&file_path, &file_path)
+            .await
+            .expect("Same-path clone_file_refs should succeed safely");
+
+        let read_back = std::fs::read(&file_path).expect("Read failed");
+        assert_eq!(read_back, payload);
+
+        let _ = std::fs::remove_file(&file_path);
+        let _ = std::fs::remove_dir(test_dir);
     }
 }
 

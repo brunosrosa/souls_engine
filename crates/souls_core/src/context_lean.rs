@@ -5,10 +5,10 @@
 //! auto-shrink pruning (Brace, Indent, Block paradigms), and concurrent multi-file reads.
 
 use std::collections::{HashMap, VecDeque};
-use std::hash::{Hash, Hasher};
 use std::path::Path;
 use std::sync::{OnceLock, RwLock};
 use gigatoken_core::pretokenize::FastCl100kPretokenizer;
+use sha2::{Digest, Sha256};
 use tiktoken::CoreBpe;
 use crate::ansi_filter::strip_ansi_escapes;
 use crate::error::CoreError;
@@ -791,27 +791,29 @@ pub fn dedup_text(text: &str, min_lines: usize, cache: &RwLock<DedupCache>) -> D
     let mut i = 0;
     let mut dedup_count = 0;
 
-    let mut cache_guard = cache.write().unwrap();
+    let mut cache_guard = cache.write().unwrap_or_else(|e| e.into_inner());
 
     while i < lines.len() {
         if i + min_lines <= lines.len() {
             let candidate_block = lines[i..i + min_lines].join("\n");
 
-            // SipHash 64-bit deterministic hash
-            let mut hasher = std::collections::hash_map::DefaultHasher::new();
-            candidate_block.hash(&mut hasher);
-            let block_hash = format!("{:016x}", hasher.finish());
+            // Deterministic truncated SHA-256 hash (stable across process restarts)
+            let digest = Sha256::digest(candidate_block.as_bytes());
+            let block_hash = format!(
+                "{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}",
+                digest[0], digest[1], digest[2], digest[3],
+                digest[4], digest[5], digest[6], digest[7]
+            );
 
             if seen_blocks.contains_key(&block_hash) {
                 let marker = format!("[DEDUP_BLOCK_{}: {} lines omitted]", block_hash, min_lines);
-                cache_guard.insert(block_hash.clone(), candidate_block);
+                cache_guard.insert(block_hash, candidate_block);
                 out_lines.push(marker);
                 i += min_lines;
                 dedup_count += 1;
                 continue;
-            } else {
-                seen_blocks.insert(block_hash, candidate_block);
             }
+            seen_blocks.entry(block_hash).or_insert(candidate_block);
         }
         out_lines.push(lines[i].to_string());
         i += 1;
@@ -833,27 +835,28 @@ pub fn rehydrate_text(text: &str, cache: &RwLock<DedupCache>) -> (String, usize)
     let mut result = text.to_string();
     let mut replaced = 0;
 
-    let cache_guard = cache.read().unwrap();
+    let cache_guard = cache.read().unwrap_or_else(|e| e.into_inner());
     let prefix = "[DEDUP_BLOCK_";
+    let mut search_from = 0usize;
 
-    loop {
-        if let Some(start_pos) = result.find(prefix) {
-            let hash_start = start_pos + prefix.len();
-            if hash_start + 16 <= result.len() {
-                let hash = &result[hash_start..hash_start + 16];
-                if let Some(end_bracket) = result[hash_start..].find(']') {
-                    let marker_end = hash_start + end_bracket + 1;
-                    if let Some(original) = cache_guard.get(hash) {
-                        result.replace_range(start_pos..marker_end, original);
-                        replaced += 1;
-                        continue;
-                    }
+    while let Some(rel_pos) = result[search_from..].find(prefix) {
+        let start_pos = search_from + rel_pos;
+        let hash_start = start_pos + prefix.len();
+        if hash_start + 16 <= result.len() {
+            let hash = &result[hash_start..hash_start + 16];
+            if let Some(end_bracket) = result[hash_start..].find(']') {
+                let marker_end = hash_start + end_bracket + 1;
+                if let Some(original) = cache_guard.get(hash) {
+                    result.replace_range(start_pos..marker_end, original);
+                    replaced += 1;
+                    search_from = start_pos + original.len();
+                    continue;
                 }
+                search_from = marker_end;
+                continue;
             }
-            break;
-        } else {
-            break;
         }
+        break;
     }
 
     (result, replaced)
@@ -1031,6 +1034,24 @@ def compute_loss(x, y):
         let (filled, count) = fill_template_placeholders(template, &placeholders);
         assert_eq!(count, 2);
         assert_eq!(filled, "Hello Alice, your balance is 1500 USD.");
+    }
+
+    #[test]
+    fn test_dedup_hash_deterministic_and_rehydrate_unknown_marker_terminates() {
+        let cache_a = RwLock::new(DedupCache::new(50));
+        let cache_b = RwLock::new(DedupCache::new(50));
+        let block = "a = 1;\nb = 2;\nc = 3;\nd = 4;";
+        let text = format!("{block}\nmid\n{block}");
+
+        let res_a = dedup_text(&text, 4, &cache_a);
+        let res_b = dedup_text(&text, 4, &cache_b);
+        assert_eq!(res_a.deduplicated_text, res_b.deduplicated_text);
+
+        let mixed = format!("[DEDUP_BLOCK_0000000000000000: 4 lines omitted]\n{}", res_a.deduplicated_text);
+        let (rehydrated, replaced) = rehydrate_text(&mixed, &cache_a);
+        assert_eq!(replaced, 1);
+        assert!(rehydrated.contains("[DEDUP_BLOCK_0000000000000000: 4 lines omitted]"));
+        assert!(!rehydrated.contains(&res_a.deduplicated_text));
     }
 }
 

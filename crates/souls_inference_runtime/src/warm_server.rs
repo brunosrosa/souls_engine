@@ -236,6 +236,7 @@ pub fn probe_local_llama_server_health(host: &str, port: u16) -> bool {
 
 struct WarmServerInner {
     child: Option<Child>,
+    job_guard: Option<souls_core::subprocess_guard::WindowsJobGuard>,
     active_model_path: Option<PathBuf>,
     active_model_slug: Option<String>,
     gpu_layers: u32,
@@ -249,6 +250,7 @@ impl WarmServerInner {
     fn new() -> Self {
         Self {
             child: None,
+            job_guard: None,
             active_model_path: None,
             active_model_slug: None,
             gpu_layers: 0,
@@ -261,6 +263,7 @@ impl WarmServerInner {
 
     fn kill_and_reap(&mut self, reason: &str) -> bool {
         let Some(mut child) = self.child.take() else {
+            self.job_guard = None;
             self.active_model_path = None;
             self.active_model_slug = None;
             return false;
@@ -268,6 +271,7 @@ impl WarmServerInner {
         let pid = child.id();
         let _ = child.kill();
         let _ = child.wait();
+        self.job_guard = None;
         self.active_model_path = None;
         self.active_model_slug = None;
         self.gpu_layers = 0;
@@ -426,6 +430,10 @@ impl ManagedLlamaServer {
                 server_bin.display()
             ))
         })?;
+        let job_guard = souls_core::subprocess_guard::WindowsJobGuard::new().ok();
+        if let Some(ref jg) = job_guard {
+            let _ = jg.assign_std_child(&child);
+        }
 
         let stderr_tail = Arc::new(Mutex::new(VecDeque::with_capacity(STDERR_RING_CAP)));
         if let Some(stderr) = child.stderr.take() {
@@ -444,6 +452,7 @@ impl ManagedLlamaServer {
         }
 
         guard.child = Some(child);
+        guard.job_guard = job_guard;
         guard.active_model_path = Some(canonical_target);
         guard.active_model_slug = Some(model_slug.to_string());
         guard.gpu_layers = plan.gpu_layers;

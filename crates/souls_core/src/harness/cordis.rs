@@ -267,11 +267,17 @@ impl CordisMicrokernel {
 
     /// Reverts a mounted fiber in strict LIFO order (`ctx.effect` undo stack) in `< 1 ms`.
     pub fn dispose_fiber(&self, fiber_id: &str) -> Result<CordisRollbackReportDto, CoreError> {
-        let start = Instant::now();
         let mut guard = self.inner.write().map_err(|_| {
             CoreError::InternalPanic("CordisMicrokernel write lock poisoned".to_string())
         })?;
+        Self::dispose_fiber_locked(&mut guard, fiber_id)
+    }
 
+    fn dispose_fiber_locked(
+        guard: &mut CordisState,
+        fiber_id: &str,
+    ) -> Result<CordisRollbackReportDto, CoreError> {
+        let start = Instant::now();
         let mut undo_items = {
             let rec = guard.fibers.get_mut(fiber_id).ok_or_else(|| {
                 CoreError::HarnessGovernanceViolation(format!(
@@ -336,7 +342,7 @@ impl CordisMicrokernel {
     }
 
     /// Evaluates Split-Brain hemispheric drift for a fiber; automatically executes `dispose_fiber`
-    /// if `drift_streak >= 3` or `new_ema < 0.40`.
+    /// atomically under the same write lock if `drift_streak >= 3` or `new_ema < 0.40`.
     pub fn record_hemispheric_signal(
         &self,
         fiber_id: &str,
@@ -344,28 +350,21 @@ impl CordisMicrokernel {
         new_elo: f64,
         new_ema: f64,
     ) -> Option<CordisRollbackReportDto> {
-        let should_rollback = {
-            let Ok(mut guard) = self.inner.write() else {
-                return None;
-            };
-            let Some(rec) = guard.fibers.get_mut(fiber_id) else {
-                return None;
-            };
-            if !rec.dto.active {
-                return None;
-            }
-            rec.dto.elo_rating = new_elo;
-            rec.dto.ema_score = new_ema;
-            if positive {
-                rec.dto.drift_streak = 0;
-            } else {
-                rec.dto.drift_streak = rec.dto.drift_streak.saturating_add(1);
-            }
-            !positive && (rec.dto.drift_streak >= 3 || new_ema < 0.40)
-        };
-
+        let mut guard = self.inner.write().ok()?;
+        let rec = guard.fibers.get_mut(fiber_id)?;
+        if !rec.dto.active {
+            return None;
+        }
+        rec.dto.elo_rating = new_elo;
+        rec.dto.ema_score = new_ema;
+        if positive {
+            rec.dto.drift_streak = 0;
+        } else {
+            rec.dto.drift_streak = rec.dto.drift_streak.saturating_add(1);
+        }
+        let should_rollback = !positive && (rec.dto.drift_streak >= 3 || new_ema < 0.40);
         if should_rollback {
-            self.dispose_fiber(fiber_id).ok()
+            Self::dispose_fiber_locked(&mut guard, fiber_id).ok()
         } else {
             None
         }

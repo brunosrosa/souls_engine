@@ -87,9 +87,26 @@ impl ArenaInferEngine for SiliconRuntimeEngine {
 
                 // If physical model exists on disk, execute real bare-metal profiling
                 if descriptor.file_path.exists() {
-                    match self.runtime.profile_hardware(&descriptor.file_path, prompt_tokens, n_gen, false) {
+                    let runtime_prof = Arc::clone(&self.runtime);
+                    let path_prof = descriptor.file_path.clone();
+                    let prof_join = tokio::task::spawn_blocking(move || {
+                        runtime_prof.profile_hardware(&path_prof, prompt_tokens, n_gen, false)
+                    })
+                    .await;
+                    let prof_res = match prof_join {
+                        Ok(res) => res,
+                        Err(join_err) => Err(souls_inference_runtime::InferenceError::LlamaCppError(
+                            format!("Hardware profiler task panicked: {join_err}"),
+                        )),
+                    };
+                    match prof_res {
                         Ok(metrics) => {
-                            let telemetry = self.runtime.watchdog().lock().unwrap().sample_once();
+                            let telemetry = self
+                                .runtime
+                                .watchdog()
+                                .lock()
+                                .unwrap_or_else(|e| e.into_inner())
+                                .sample_once();
                             let vram_used_mb = telemetry.vram_allocated_mb as f64;
                             let vram_effective = if vram_used_mb > 100.0 {
                                 vram_used_mb
@@ -148,7 +165,12 @@ impl ArenaInferEngine for SiliconRuntimeEngine {
                 let tps = (completion_tokens as f64 / gen_sec).max(1.0);
                 let tpot_ms = 1000.0 / tps;
 
-                let telemetry = self.runtime.watchdog().lock().unwrap().sample_once();
+                let telemetry = self
+                    .runtime
+                    .watchdog()
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .sample_once();
                 let vram_peak_mb = telemetry.vram_allocated_mb as f64;
 
                 Ok(RawInferenceOutput {
@@ -165,7 +187,13 @@ impl ArenaInferEngine for SiliconRuntimeEngine {
             }
             EngineType::LlamaCppCpu => {
                 if descriptor.file_path.exists() {
-                    if let Ok(metrics) = self.runtime.profile_hardware(&descriptor.file_path, 32, 16, true) {
+                    let runtime_prof = Arc::clone(&self.runtime);
+                    let path_prof = descriptor.file_path.clone();
+                    let prof_res = tokio::task::spawn_blocking(move || {
+                        runtime_prof.profile_hardware(&path_prof, 32, 16, true)
+                    })
+                    .await;
+                    if let Ok(Ok(metrics)) = prof_res {
                         return Ok(RawInferenceOutput {
                             text: format!("[Physical LlamaCpp CPU Execution] Model: {}", descriptor.model_id),
                             prompt_tokens: metrics.prompt_tokens,

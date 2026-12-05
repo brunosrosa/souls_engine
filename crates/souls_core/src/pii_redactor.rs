@@ -161,16 +161,16 @@ fn match_pattern_at(slice: &str) -> Option<(usize, bool)> {
     let slice_bytes = slice.as_bytes();
     for &pattern in CANONICAL_PII_PATTERNS {
         let pat_bytes = pattern.as_bytes();
-        if slice_bytes.len() >= pat_bytes.len() {
-            if slice_bytes[..pat_bytes.len()].eq_ignore_ascii_case(pat_bytes) {
-                // If it ends with separator or whitespace, it's a prefix to expand
-                let ends_with_sep = pattern.ends_with(' ')
-                    || pattern.ends_with(':')
-                    || pattern.ends_with('=')
-                    || pattern.ends_with('\\')
-                    || pattern.ends_with('/');
-                return Some((pattern.len(), ends_with_sep));
-            }
+        if slice_bytes.len() >= pat_bytes.len()
+            && slice_bytes[..pat_bytes.len()].eq_ignore_ascii_case(pat_bytes)
+        {
+            // If it ends with separator or whitespace, it's a prefix to expand
+            let ends_with_sep = pattern.ends_with(' ')
+                || pattern.ends_with(':')
+                || pattern.ends_with('=')
+                || pattern.ends_with('\\')
+                || pattern.ends_with('/');
+            return Some((pattern.len(), ends_with_sep));
         }
     }
     None

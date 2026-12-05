@@ -56,34 +56,8 @@ pub enum HardwareFit {
     IncompatibleSpillover,
 }
 
-#[cfg(windows)]
 fn query_system_ram_mb() -> (u64, u64) {
-    use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
-    let mut mem_status = MEMORYSTATUSEX {
-        dwLength: std::mem::size_of::<MEMORYSTATUSEX>() as u32,
-        dwMemoryLoad: 0,
-        ullTotalPhys: 0,
-        ullAvailPhys: 0,
-        ullTotalPageFile: 0,
-        ullAvailPageFile: 0,
-        ullTotalVirtual: 0,
-        ullAvailVirtual: 0,
-        ullAvailExtendedVirtual: 0,
-    };
-    // SAFETY: GlobalMemoryStatusEx safely populates MEMORYSTATUSEX with physical memory statistics from the Windows NT kernel.
-    let ok = unsafe { GlobalMemoryStatusEx(&mut mem_status) };
-    if ok != 0 {
-        let total = mem_status.ullTotalPhys / (1024 * 1024);
-        let avail = mem_status.ullAvailPhys / (1024 * 1024);
-        (total, avail)
-    } else {
-        (32_768, 24_000)
-    }
-}
-
-#[cfg(not(windows))]
-fn query_system_ram_mb() -> (u64, u64) {
-    (32_768, 24_000)
+    souls_inference_runtime::query_system_ram_mb()
 }
 
 static CPU_BRAND_CACHE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
@@ -104,7 +78,11 @@ pub fn detect_cpu_brand_string(
         .get_or_init(|| {
             #[cfg(windows)]
             {
+                use std::io::Read;
                 use std::os::windows::process::CommandExt;
+                use std::process::Stdio;
+                use std::time::{Duration, Instant};
+
                 let mut cmd = std::process::Command::new("reg");
                 cmd.args([
                     "query",
@@ -112,26 +90,63 @@ pub fn detect_cpu_brand_string(
                     "/v",
                     "ProcessorNameString",
                 ]);
-                cmd.stdin(std::process::Stdio::null());
+                cmd.stdin(Stdio::null());
+                cmd.stdout(Stdio::piped());
+                cmd.stderr(Stdio::null());
                 cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-                if let Ok(output) = cmd.output() {
-                    if output.status.success() {
-                        if let Ok(text) = String::from_utf8(output.stdout) {
-                            for line in text.lines() {
-                                if let Some(pos) = line.find("REG_SZ") {
-                                    let raw = line[pos + 6..].trim();
-                                    let cleaned = raw
-                                        .replace("(R)", "")
-                                        .replace("(TM)", "")
-                                        .split('@')
-                                        .next()
-                                        .unwrap_or(raw)
-                                        .split_whitespace()
-                                        .collect::<Vec<_>>()
-                                        .join(" ");
-                                    if !cleaned.is_empty() {
-                                        return cleaned;
-                                    }
+
+                if let Ok(mut child) = cmd.spawn() {
+                    let stdout_handle = child.stdout.take().map(|mut out| {
+                        std::thread::spawn(move || {
+                            let mut text = String::new();
+                            let _ = out.read_to_string(&mut text);
+                            text
+                        })
+                    });
+
+                    let deadline = Duration::from_secs(3);
+                    let started = Instant::now();
+                    let mut exit_success = false;
+                    loop {
+                        match child.try_wait() {
+                            Ok(Some(status)) => {
+                                exit_success = status.success();
+                                break;
+                            }
+                            Ok(None) => {
+                                if started.elapsed() >= deadline {
+                                    let _ = child.kill();
+                                    let _ = child.wait();
+                                    break;
+                                }
+                                std::thread::sleep(Duration::from_millis(20));
+                            }
+                            Err(_) => {
+                                let _ = child.kill();
+                                let _ = child.wait();
+                                break;
+                            }
+                        }
+                    }
+
+                    let text = stdout_handle
+                        .and_then(|h| h.join().ok())
+                        .unwrap_or_default();
+                    if exit_success {
+                        for line in text.lines() {
+                            if let Some(pos) = line.find("REG_SZ") {
+                                let raw = line[pos + 6..].trim();
+                                let cleaned = raw
+                                    .replace("(R)", "")
+                                    .replace("(TM)", "")
+                                    .split('@')
+                                    .next()
+                                    .unwrap_or(raw)
+                                    .split_whitespace()
+                                    .collect::<Vec<_>>()
+                                    .join(" ");
+                                if !cleaned.is_empty() {
+                                    return cleaned;
                                 }
                             }
                         }
@@ -377,7 +392,7 @@ mod tests {
     #[test]
     fn test_kv_cache_estimation() {
         let kv_7b_8k = estimate_kv_cache_mb(7_000_000_000, 8192);
-        assert!(kv_7b_8k >= 200 && kv_7b_8k <= 400);
+        assert!((200..=400).contains(&kv_7b_8k));
 
         let kv_135m_4k = estimate_kv_cache_mb(135_000_000, 4096);
         assert!(kv_135m_4k >= 32);
@@ -468,7 +483,7 @@ mod tests {
         let tps_q5 = estimate_variant_throughput_tps(&diag_rtx2060, HardwareFit::OptimalVram, q5_bytes, 4_000_000_000);
 
         assert!(tps_q4 > tps_q5, "Q4_K_M ({}) should project higher TPS than Q5_K_M ({})", tps_q4, tps_q5);
-        assert!(tps_q4 >= 34.0 && tps_q4 <= 45.0, "4B Q4 TPS {} out of expected RTX 2060 range", tps_q4);
+        assert!((34.0..=45.0).contains(&tps_q4), "4B Q4 TPS {} out of expected RTX 2060 range", tps_q4);
 
         let small_360m_bytes = 225 * 1024 * 1024;
         let tps_360m = estimate_variant_throughput_tps(&diag_rtx2060, HardwareFit::OptimalVram, small_360m_bytes, 360_000_000);

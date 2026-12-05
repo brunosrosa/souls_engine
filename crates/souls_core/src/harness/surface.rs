@@ -425,7 +425,7 @@ pub fn fold_aci_observation(tool_name: &str, raw_output: &str, max_chars: usize)
         summary.push_str("\n[Sinais de Erro]:\n");
         summary.push_str(&error_hits.join("\n"));
     }
-    summary.push_str("\n");
+    summary.push('\n');
     summary.push_str(&tail);
 
     if summary.chars().count() > budget {

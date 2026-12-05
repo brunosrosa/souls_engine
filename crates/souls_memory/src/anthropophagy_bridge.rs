@@ -8,8 +8,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sha2::{Digest, Sha256};
 use souls_protocol::{
-    AnthropophagySolutionDto, CannibalizationAction, EpistemicMemoryRecord, EpistemicPartition,
-    LicensePolicyStatus, TerminalClassification,
+    AnthropophagySolutionDto, EpistemicMemoryRecord, EpistemicPartition,
 };
 use tracing::warn;
 
@@ -81,21 +80,14 @@ pub async fn promote_anthropophagy_to_memory(
     embedding: Option<Vec<f32>>,
     now_epoch_sec: i64,
 ) -> Result<AnthropophagyPromotionReport, MemoryError> {
-    let is_copyleft = solution.license_policy_status == LicensePolicyStatus::CopyleftViral;
-    if is_copyleft
-        && (solution.cannibalization_action == CannibalizationAction::RustCrateModule
-            || matches!(
-                solution.terminal_classification,
-                TerminalClassification::StackCorePlanA1
-                    | TerminalClassification::StackCorePlanA2
-                    | TerminalClassification::StackCorePlanB
-                    | TerminalClassification::IntegrateAsComponent
-                    | TerminalClassification::AbsorbPartially
-            ))
-    {
+    let blocks_code = solution.license_policy_status.blocks_code_absorption();
+    let is_code_action = solution.cannibalization_action.is_code_absorption();
+    let is_code_classification = solution.terminal_classification.is_code_absorption();
+    if blocks_code && (is_code_action || is_code_classification) {
         return Err(MemoryError::OntologyViolation {
             reason: format!(
-                "License firewall blocked code-organ promotion for CopyleftViral repository '{}' (only clean-room conceptual reference is permitted)",
+                "License firewall blocked code-organ promotion for {:?} repository '{}' (only clean-room conceptual reference is permitted)",
+                solution.license_policy_status,
                 solution.project_name
             ),
             violated_node: solution.project_name.clone(),
@@ -123,7 +115,7 @@ pub async fn promote_anthropophagy_to_memory(
     } else {
         solution.spdx_license.trim().to_string()
     };
-    let ast_kind = if is_copyleft {
+    let ast_kind = if blocks_code {
         "concept_clean_room".to_string()
     } else {
         enum_snake(&solution.cannibalization_action, "concept")
@@ -162,11 +154,7 @@ pub async fn promote_anthropophagy_to_memory(
             .join("\n")
     };
 
-    let firewall_banner = if is_copyleft {
-        "[CLEAN-ROOM CONCEPT ONLY — COPYLEFT FIREWALL]\n\n"
-    } else {
-        ""
-    };
+    let firewall_banner = solution.license_policy_status.firewall_banner();
 
     let pure_implementation = format!(
         "{firewall_banner}# {project}\n\n\
@@ -369,8 +357,8 @@ mod tests {
     use crate::evolve::{list_catnap_slices, record_catnap_slice};
     use crate::sqlite::{ensure_catnap_audit_columns, get_organ_vault_record};
     use souls_protocol::{
-        CannibalizationAction, CatnapSliceRecordDto, HumanDecision, TargetCrate,
-        TerminalClassification, CATNAP_SLICE_ANTHROPOPHAGY_DRIFT,
+        CannibalizationAction, CatnapSliceRecordDto, HumanDecision, LicensePolicyStatus,
+        TargetCrate, TerminalClassification, CATNAP_SLICE_ANTHROPOPHAGY_DRIFT,
     };
     use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
     use std::time::Duration;
@@ -464,6 +452,7 @@ mod tests {
             repo_url: "https://github.com/acme/csr-slab".to_string(),
             analyzed_version: "v1.4.0".to_string(),
             spdx_license: "MIT".to_string(),
+            license_policy_status: LicensePolicyStatus::Permissive,
             stack_base: vec!["Rust".to_string()],
             human_decision: HumanDecision::ApprovedForDeepAnalysis,
             executive_verdict: "Absorver índice CSR lock-free em souls_memory.".to_string(),
@@ -604,6 +593,149 @@ mod tests {
         assert!(!is_residue_ladybug_node("anthropophagy_solution", &long_repo));
         assert!(!is_residue_ladybug_node("souls_crate", "souls_memory"));
         assert!(is_residue_ladybug_node("epistemic_memory", &long_repo));
+    }
+
+    #[tokio::test]
+    async fn test_license_firewall_blocks_all_code_actions_and_restrictive() {
+        let store = SoulsMemoryStore::new_in_memory().await.unwrap();
+
+        // All 9 code/implementation actions must be blocked under CopyleftViral
+        for action in [
+            CannibalizationAction::RustCrateModule,
+            CannibalizationAction::McpTool,
+            CannibalizationAction::ProceduralSkill,
+            CannibalizationAction::DashboardSpaSurface,
+            CannibalizationAction::MemoryDdlGraphSchema,
+            CannibalizationAction::EvolutiveHarnessFiber,
+            CannibalizationAction::LifeAutomationWorkflow,
+            CannibalizationAction::DataModelSchema,
+            CannibalizationAction::SandboxMechanism,
+        ] {
+            let sol = AnthropophagySolutionDto {
+                project_name: "acme/gpl-action-check".to_string(),
+                spdx_license: "GPL-3.0-only".to_string(),
+                license_policy_status: LicensePolicyStatus::CopyleftViral,
+                terminal_classification: TerminalClassification::AbsorbConcept,
+                cannibalization_action: action,
+                ..Default::default()
+            };
+            let res = store
+                .promote_anthropophagy_to_memory(&sol, false, None, 1_700_003_000)
+                .await;
+            assert!(
+                matches!(res, Err(MemoryError::OntologyViolation { .. })),
+                "Expected OntologyViolation for CopyleftViral + {action:?}"
+            );
+        }
+
+        // Restrictive license (BUSL-1.1) blocked for code actions and code classifications
+        let busl_action = AnthropophagySolutionDto {
+            project_name: "acme/busl-action".to_string(),
+            spdx_license: "BUSL-1.1".to_string(),
+            license_policy_status: LicensePolicyStatus::Restrictive,
+            terminal_classification: TerminalClassification::AbsorbConcept,
+            cannibalization_action: CannibalizationAction::RustCrateModule,
+            ..Default::default()
+        };
+        assert!(matches!(
+            store
+                .promote_anthropophagy_to_memory(&busl_action, false, None, 1_700_003_100)
+                .await,
+            Err(MemoryError::OntologyViolation { .. })
+        ));
+
+        let busl_class = AnthropophagySolutionDto {
+            project_name: "acme/busl-class".to_string(),
+            spdx_license: "BUSL-1.1".to_string(),
+            license_policy_status: LicensePolicyStatus::Restrictive,
+            terminal_classification: TerminalClassification::AbsorbPartially,
+            cannibalization_action: CannibalizationAction::Concept,
+            ..Default::default()
+        };
+        assert!(matches!(
+            store
+                .promote_anthropophagy_to_memory(&busl_class, false, None, 1_700_003_200)
+                .await,
+            Err(MemoryError::OntologyViolation { .. })
+        ));
+
+        // Clean-room Concept + AbsorbConcept under Restrictive succeeds as concept_clean_room
+        let busl_concept = AnthropophagySolutionDto {
+            project_name: "acme/busl-concept".to_string(),
+            spdx_license: "BUSL-1.1".to_string(),
+            license_policy_status: LicensePolicyStatus::Restrictive,
+            terminal_classification: TerminalClassification::AbsorbConcept,
+            cannibalization_action: CannibalizationAction::Concept,
+            ..Default::default()
+        };
+        let report = store
+            .promote_anthropophagy_to_memory(&busl_concept, false, None, 1_700_003_300)
+            .await
+            .unwrap();
+        let organ = get_organ_vault_record(&store.pool(), &report.organ_id)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(organ.ast_kind, "concept_clean_room");
+        assert!(organ
+            .pure_implementation
+            .starts_with("[CLEAN-ROOM CONCEPT ONLY — RESTRICTIVE LICENSE FIREWALL]"));
+    }
+
+    #[tokio::test]
+    async fn test_license_firewall_fails_closed_for_unknown_license() {
+        let store = SoulsMemoryStore::new_in_memory().await.unwrap();
+
+        let unknown_code_action = AnthropophagySolutionDto {
+            project_name: "acme/unlicensed-action".to_string(),
+            spdx_license: "UNKNOWN".to_string(),
+            license_policy_status: LicensePolicyStatus::Unknown,
+            terminal_classification: TerminalClassification::AbsorbConcept,
+            cannibalization_action: CannibalizationAction::RustCrateModule,
+            ..Default::default()
+        };
+        assert!(matches!(
+            store
+                .promote_anthropophagy_to_memory(&unknown_code_action, false, None, 1_700_004_000)
+                .await,
+            Err(MemoryError::OntologyViolation { .. })
+        ));
+
+        let unknown_code_class = AnthropophagySolutionDto {
+            project_name: "acme/unlicensed-class".to_string(),
+            spdx_license: "NOASSERTION".to_string(),
+            license_policy_status: LicensePolicyStatus::Unknown,
+            terminal_classification: TerminalClassification::AbsorbPartially,
+            cannibalization_action: CannibalizationAction::Concept,
+            ..Default::default()
+        };
+        assert!(matches!(
+            store
+                .promote_anthropophagy_to_memory(&unknown_code_class, false, None, 1_700_004_100)
+                .await,
+            Err(MemoryError::OntologyViolation { .. })
+        ));
+
+        let unknown_concept = AnthropophagySolutionDto {
+            project_name: "acme/unlicensed-concept".to_string(),
+            spdx_license: "NOASSERTION".to_string(),
+            license_policy_status: LicensePolicyStatus::Unknown,
+            terminal_classification: TerminalClassification::AbsorbConcept,
+            cannibalization_action: CannibalizationAction::Concept,
+            ..Default::default()
+        };
+        let report = store
+            .promote_anthropophagy_to_memory(&unknown_concept, false, None, 1_700_004_200)
+            .await
+            .unwrap();
+        let organ = get_organ_vault_record(&store.pool(), &report.organ_id)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(organ.ast_kind, "concept_clean_room");
+        assert!(organ
+            .pure_implementation
+            .starts_with("[CLEAN-ROOM CONCEPT ONLY — UNKNOWN LICENSE FIREWALL]"));
     }
 
     fn chrono_like_now() -> u128 {

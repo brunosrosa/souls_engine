@@ -2,6 +2,7 @@
 //! Block 3x4 cross-check, and deterministic Block 5 derived scoring.
 
 use std::collections::HashSet;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use chrono::Utc;
 use serde::de::DeserializeOwned;
@@ -95,6 +96,73 @@ pub fn is_block3_homogenized(
     neutral_count >= 12 || distinct_justifications.len() < 6
 }
 
+/// Optional cooperative cancellation and per-stage budget cap passed from the orchestrator.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct SynthesizerControl<'a> {
+    pub cancel_flag: Option<&'a AtomicBool>,
+    pub remaining_budget_usd: Option<f64>,
+}
+
+fn check_synth_control(
+    control: SynthesizerControl<'_>,
+    usage: &StageUsageTotals,
+) -> Result<(), AnthropophagyError> {
+    if control
+        .cancel_flag
+        .is_some_and(|flag| flag.load(Ordering::SeqCst))
+    {
+        return Err(AnthropophagyError::Cancelled);
+    }
+    if let Some(cap) = control.remaining_budget_usd {
+        if cap > 0.0 && usage.cost_usd >= cap {
+            return Err(AnthropophagyError::BudgetExceeded {
+                spent_usd: usage.cost_usd,
+                max_budget_usd: cap,
+            });
+        }
+    }
+    Ok(())
+}
+
+fn enforce_block5_license_firewall(sol: &mut AnthropophagySolutionDto) {
+    if !sol.license_policy_status.blocks_code_absorption() {
+        return;
+    }
+
+    if sol.terminal_classification.is_code_absorption() {
+        sol.terminal_classification = TerminalClassification::AbsorbConcept;
+    }
+    if sol.cannibalization_action.is_code_absorption() {
+        sol.cannibalization_action = CannibalizationAction::Concept;
+    }
+
+    let lower_rl = sol.red_line_constraint.to_ascii_lowercase();
+    let has_license_notice = lower_rl.contains("copyleft")
+        || lower_rl.contains("restrit")
+        || lower_rl.contains("propriet")
+        || lower_rl.contains("desconhecid")
+        || lower_rl.contains("licen");
+    if !has_license_notice {
+        let suffix = match sol.license_policy_status {
+            LicensePolicyStatus::CopyleftViral => {
+                "PROIBIDO copiar código por licença copyleft viral (estudo clean-room apenas)."
+            }
+            LicensePolicyStatus::Restrictive => {
+                "PROIBIDO copiar código por licença restritiva/proprietária (estudo clean-room apenas)."
+            }
+            LicensePolicyStatus::Unknown => {
+                "PROIBIDO copiar código por licença desconhecida/ausente (estudo clean-room apenas)."
+            }
+            LicensePolicyStatus::Permissive => return,
+        };
+        if sol.red_line_constraint.trim().is_empty() {
+            sol.red_line_constraint = format!("NUNCA FAZER {suffix}");
+        } else {
+            sol.red_line_constraint = format!("{} | {suffix}", sol.red_line_constraint.trim());
+        }
+    }
+}
+
 /// Runs resumable 5-block SGR synthesis for `project_name`, persisting checkpoints after each block.
 pub async fn run_synthesizer_for_repo(
     store: &AnthropophagyStore,
@@ -103,6 +171,28 @@ pub async fn run_synthesizer_for_repo(
     weights: &ScoringWeightsDto,
     overrides: &PromptOverridesDto,
     project_name: &str,
+) -> Result<(AnthropophagySolutionDto, StageUsageTotals), AnthropophagyError> {
+    run_synthesizer_for_repo_cancellable(
+        store,
+        llm,
+        matrix,
+        weights,
+        overrides,
+        project_name,
+        SynthesizerControl::default(),
+    )
+    .await
+}
+
+/// Runs resumable 5-block SGR synthesis while checking cancellation and FinOps budget between blocks.
+pub async fn run_synthesizer_for_repo_cancellable(
+    store: &AnthropophagyStore,
+    llm: &dyn AnthropophagyLlmPort,
+    matrix: &StageModelMatrixDto,
+    weights: &ScoringWeightsDto,
+    overrides: &PromptOverridesDto,
+    project_name: &str,
+    control: SynthesizerControl<'_>,
 ) -> Result<(AnthropophagySolutionDto, StageUsageTotals), AnthropophagyError> {
     store
         .update_repo_status(
@@ -114,8 +204,21 @@ pub async fn run_synthesizer_for_repo(
         )
         .await?;
 
-    match run_synthesizer_inner(store, llm, matrix, weights, overrides, project_name).await {
+    match run_synthesizer_inner(store, llm, matrix, weights, overrides, project_name, control).await
+    {
         Ok(ok) => Ok(ok),
+        Err(err @ (AnthropophagyError::Cancelled | AnthropophagyError::BudgetExceeded { .. })) => {
+            let _ = store
+                .update_repo_status(
+                    project_name,
+                    PipelineStatus::Harvested,
+                    None,
+                    Some(&err.to_string()),
+                    false,
+                )
+                .await;
+            Err(err)
+        }
         Err(err) => {
             let _ = store
                 .update_repo_status(
@@ -138,6 +241,7 @@ async fn run_synthesizer_inner(
     weights: &ScoringWeightsDto,
     overrides: &PromptOverridesDto,
     project_name: &str,
+    control: SynthesizerControl<'_>,
 ) -> Result<(AnthropophagySolutionDto, StageUsageTotals), AnthropophagyError> {
     let dossier = store.get_dossier(project_name, weights).await?;
     let mut sol = dossier.solution;
@@ -179,6 +283,7 @@ async fn run_synthesizer_inner(
 
     // --- Block 1 ---
     if sol.sgr_checkpoint_block < 1 {
+        check_synth_control(control, &usage)?;
         let ctx_str = serde_json::to_string_pretty(&base_context)?;
         let obj = call_sgr_block(
             llm,
@@ -198,6 +303,7 @@ async fn run_synthesizer_inner(
 
     // --- Block 2A ---
     if sol.sgr_checkpoint_block < 2 {
+        check_synth_control(control, &usage)?;
         let ctx = json!({
             "project_name": sol.project_name,
             "base": base_context,
@@ -222,6 +328,7 @@ async fn run_synthesizer_inner(
 
     // --- Block 2B ---
     if sol.sgr_checkpoint_block < 3 {
+        check_synth_control(control, &usage)?;
         let ctx = json!({
             "project_name": sol.project_name,
             "base": base_context,
@@ -247,6 +354,7 @@ async fn run_synthesizer_inner(
     // --- Block 3 (16 Orthogonal Axes + Anti-Homogenization Fallback) ---
     let mut block3_still_homogenized = false;
     if sol.sgr_checkpoint_block < 4 {
+        check_synth_control(control, &usage)?;
         let b3_ctx = json!({
             "project_name": sol.project_name,
             "spdx_license": sol.spdx_license,
@@ -297,6 +405,7 @@ async fn run_synthesizer_inner(
 
     // --- Block 4 (11 Base Scores + Block 3x4 Cross-Check) ---
     if sol.sgr_checkpoint_block < 5 {
+        check_synth_control(control, &usage)?;
         let b4_ctx = json!({
             "project_name": sol.project_name,
             "executive_verdict": sol.executive_verdict,
@@ -322,6 +431,7 @@ async fn run_synthesizer_inner(
 
         // Cross-check Block 3 vs Block 4 strong signals
         if block3_still_homogenized && has_strong_block4_signals(&sol) {
+            check_synth_control(control, &usage)?;
             if let Some(fb_model) = block3_binding.fallback_models.first() {
                 let mut fb_binding = block3_binding.clone();
                 if fb_model.contains('/') {
@@ -362,41 +472,7 @@ async fn run_synthesizer_inner(
     }
 
     // --- Block 5 (Deterministic Scoring, SPDX Firewall, Validity & Embargo) ---
-    if sol.license_policy_status == LicensePolicyStatus::CopyleftViral {
-        if matches!(
-            sol.terminal_classification,
-            TerminalClassification::StackCorePlanA1
-                | TerminalClassification::StackCorePlanA2
-                | TerminalClassification::StackCorePlanB
-                | TerminalClassification::IntegrateAsComponent
-                | TerminalClassification::AbsorbPartially
-        ) {
-            sol.terminal_classification = TerminalClassification::AbsorbConcept;
-        }
-        if matches!(
-            sol.cannibalization_action,
-            CannibalizationAction::RustCrateModule
-                | CannibalizationAction::McpTool
-                | CannibalizationAction::ProceduralSkill
-                | CannibalizationAction::DashboardSpaSurface
-                | CannibalizationAction::MemoryDdlGraphSchema
-                | CannibalizationAction::EvolutiveHarnessFiber
-                | CannibalizationAction::LifeAutomationWorkflow
-                | CannibalizationAction::DataModelSchema
-                | CannibalizationAction::SandboxMechanism
-        ) {
-            sol.cannibalization_action = CannibalizationAction::Concept;
-        }
-        let lower_rl = sol.red_line_constraint.to_ascii_lowercase();
-        if !lower_rl.contains("copyleft") && !lower_rl.contains("licen") {
-            let suffix = "PROIBIDO copiar código por licença copyleft viral (estudo clean-room apenas).";
-            if sol.red_line_constraint.trim().is_empty() {
-                sol.red_line_constraint = format!("NUNCA FAZER {suffix}");
-            } else {
-                sol.red_line_constraint = format!("{} | {suffix}", sol.red_line_constraint.trim());
-            }
-        }
-    }
+    enforce_block5_license_firewall(&mut sol);
 
     let now = Utc::now().timestamp();
     let derived = compute_derived_scores(&sol.base_scores(), weights);
@@ -843,4 +919,26 @@ fn default_synth_binding(slot: StageModelSlot) -> StageModelBindingDto {
             max_tokens: 4_096,
             timeout_secs: 240,
         })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_block5_license_firewall_fails_closed_for_unknown() {
+        let mut sol = AnthropophagySolutionDto {
+            project_name: "acme/no-license".to_string(),
+            license_policy_status: LicensePolicyStatus::Unknown,
+            terminal_classification: TerminalClassification::AbsorbPartially,
+            cannibalization_action: CannibalizationAction::RustCrateModule,
+            ..Default::default()
+        };
+
+        enforce_block5_license_firewall(&mut sol);
+
+        assert_eq!(sol.terminal_classification, TerminalClassification::AbsorbConcept);
+        assert_eq!(sol.cannibalization_action, CannibalizationAction::Concept);
+        assert!(sol.red_line_constraint.to_ascii_lowercase().contains("licen"));
+    }
 }

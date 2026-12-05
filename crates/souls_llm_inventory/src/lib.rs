@@ -10,6 +10,8 @@
 //! - **Resilient Downloader:** Sequential FIFO queue, HTTP Range requests for resume, and SHA-256 integrity verification.
 //! - **Zero-Copy Catalog:** Mmap-backed local model inspection and directory lifecycle management.
 
+#![forbid(unsafe_code)]
+
 pub mod catalog;
 pub mod checksum;
 pub mod downloader;

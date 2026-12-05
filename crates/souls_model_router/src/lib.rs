@@ -12,6 +12,8 @@
 //! - $E^3$ (Efficacy, Economics, Execution) retrospective scoring metric.
 //! - Fractional Bayesian updating via pseudo-observations with continuous rewards.
 
+#![forbid(unsafe_code)]
+
 pub mod bandit;
 pub mod circuit_breaker;
 pub mod cloud_provider;

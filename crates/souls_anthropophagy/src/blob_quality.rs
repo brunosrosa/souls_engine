@@ -476,7 +476,7 @@ pub fn evaluate_blob_quality(artifact_type: &str, payload: &str) -> BlobQualityS
         score_canonical_structure(&sample, artifact_type)
     };
 
-    let (lei_score, lei_detail, lei_compliant) = score_lei_iv_compliance(&sample);
+    let (lei_score, lei_detail, lei_compliant) = score_lei_iv_compliance(payload);
 
     let dim_diversity = if is_clean_audit {
         (100.0, "clean(findings=0)".to_string())
@@ -497,7 +497,7 @@ pub fn evaluate_blob_quality(artifact_type: &str, payload: &str) -> BlobQualityS
     };
 
     let dim_slop = score_no_slop(&sample);
-    let dim_rebrand = score_rebrand_clean(&sample);
+    let dim_rebrand = score_rebrand_clean(payload);
     let dim_schema = score_retrocompat_schema(&sample, payload, artifact_type);
 
     let weighted_dims: [(&str, f64, &(f64, String)); 8] = [
@@ -532,5 +532,32 @@ pub fn evaluate_blob_quality(artifact_type: &str, payload: &str) -> BlobQualityS
         total_score: (total * 100.0).round() / 100.0,
         lei_iv_compliant: lei_compliant,
         dimensions,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_evaluate_blob_quality_scans_full_payload_beyond_head_sample() {
+        let clean_line = "pub fn safe_helper() -> usize { 1 }\n";
+        // head = 0..2000, mid = ~7100..9100, tail = ~14200..16200.
+        // Inject violations around offset 3600 (completely outside the truncated sample).
+        let mut payload = clean_line.repeat(100);
+        payload.push_str("\nERROR: Timeout running step\ngenesis_mc\n");
+        payload.push_str(&clean_line.repeat(350));
+
+        let score = evaluate_blob_quality("blob_04_repo_outline", &payload);
+        assert!(
+            !score.lei_iv_compliant,
+            "Lei IV violation past SAMPLE_HEAD_BYTES must be detected on full payload"
+        );
+        let rebrand_dim = score
+            .dimensions
+            .iter()
+            .find(|d| d.dimension == "rebrand_clean")
+            .expect("rebrand_clean dimension");
+        assert_eq!(rebrand_dim.score, 0.0);
     }
 }

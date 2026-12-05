@@ -47,7 +47,7 @@ impl CanonicalResolver {
             // Sem prefixo de fornecedor (ex: "claude-sonnet-5.5" -> "anthropic/claude-sonnet-5.5")
             if let Some((_, model)) = norm.split_once('/') {
                 self.aliases.entry(model.to_string()).or_insert_with(|| norm.clone());
-                let dashed = model.replace('.', "-").replace('_', "-");
+                let dashed = model.replace(['.', '_'], "-");
                 self.aliases.entry(dashed).or_insert_with(|| norm.clone());
             }
         }
@@ -118,7 +118,7 @@ impl CanonicalResolver {
         }
 
         // Normalização de pontos para hífens (ex: "claude-3.7-sonnet" -> "claude-3-7-sonnet")
-        let dashed = without_prefix.replace('.', "-").replace('_', "-");
+        let dashed = without_prefix.replace(['.', '_'], "-");
         if let Some(canonical) = self.aliases.get(&dashed) {
             return canonical.clone();
         }

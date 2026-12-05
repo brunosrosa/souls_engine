@@ -79,11 +79,23 @@ pub async fn run_distillation_for_repo(
     overrides: &PromptOverridesDto,
     project_name: &str,
 ) -> Result<DistillationOutcome, AnthropophagyError> {
+    run_distillation_for_repo_with_options(store, llm, binding, overrides, project_name, false).await
+}
+
+/// Executes Stage 4a distillation with optional `force_refresh` to invalidate cached essences.
+pub async fn run_distillation_for_repo_with_options(
+    store: &AnthropophagyStore,
+    llm: &dyn AnthropophagyLlmPort,
+    binding: &StageModelBindingDto,
+    overrides: &PromptOverridesDto,
+    project_name: &str,
+    force_refresh: bool,
+) -> Result<DistillationOutcome, AnthropophagyError> {
     store
         .update_repo_status(project_name, PipelineStatus::Distilling, None, None, false)
         .await?;
 
-    match run_distillation_inner(store, llm, binding, overrides, project_name).await {
+    match run_distillation_inner(store, llm, binding, overrides, project_name, force_refresh).await {
         Ok(out) => Ok(out),
         Err(err) => {
             let _ = store
@@ -106,6 +118,7 @@ async fn run_distillation_inner(
     binding: &StageModelBindingDto,
     overrides: &PromptOverridesDto,
     project_name: &str,
+    force_refresh: bool,
 ) -> Result<DistillationOutcome, AnthropophagyError> {
     let blobs = store.list_blobs(project_name).await?;
     if blobs.is_empty() {
@@ -139,12 +152,15 @@ async fn run_distillation_inner(
         let tokens = estimate_tokens(&blob.payload_text);
         let essence_name = essence_name_for_blob(&blob.artifact_type);
 
-        if let Some(prev_ess) = existing_essences.get(&essence_name) {
-            if prev_ess.distilled_at >= blob.extracted_at
-                && !prev_ess.payload_essence.trim().is_empty()
-            {
-                essences_map.insert(blob.artifact_type.clone(), prev_ess.payload_essence.clone());
-                continue;
+        if !force_refresh {
+            if let Some(prev_ess) = existing_essences.get(&essence_name) {
+                if prev_ess.distilled_at >= blob.extracted_at
+                    && !prev_ess.payload_essence.trim().is_empty()
+                {
+                    essences_map
+                        .insert(blob.artifact_type.clone(), prev_ess.payload_essence.clone());
+                    continue;
+                }
             }
         }
 

@@ -519,7 +519,7 @@ impl VaultManager {
             spec_map.entry(m_id).or_insert(speedup);
         }
 
-        const SAFE_WDDM_CEILING: f64 = 5294.0;
+        let safe_wddm_ceiling = crate::harness::default_wddm_usable_vram_mb();
 
         struct EvaluatedModel {
             model_id: String,
@@ -573,14 +573,14 @@ impl VaultManager {
             let s_tps_50 = (tps / 50.0 * 100.0).min(100.0);
             let s_tps_150 = (tps / 150.0 * 100.0).min(100.0);
             let s_ttft = (100.0 - ttft / 50.0).clamp(0.0, 100.0);
-            let s_vram_free = ((1.0 - vram / SAFE_WDDM_CEILING) * 100.0).clamp(0.0, 100.0);
+            let s_vram_free = ((1.0 - vram / safe_wddm_ceiling) * 100.0).clamp(0.0, 100.0);
 
             let score_coding = 0.40 * ast + 0.25 * ctx_score + 0.20 * s_tps_50 + 0.15 * s_ttft;
             let score_agentic = 0.45 * json + 0.25 * ctx_score + 0.15 * s_ttft + 0.15 * s_tps_50;
             let score_reasoning = 0.45 * cot + 0.35 * ctx_score + 0.20 * ast;
             let score_fast = 0.45 * s_tps_150 + 0.25 * s_vram_free + 0.20 * s_ttft + 0.10 * spec_score;
 
-            let c_silicon = 0.50 * (vram / SAFE_WDDM_CEILING) + 0.30 * (ttft / 3000.0) + 0.20 * (30.0 / (tps + 1.0));
+            let c_silicon = 0.50 * (vram / safe_wddm_ceiling) + 0.30 * (ttft / 3000.0) + 0.20 * (30.0 / (tps + 1.0));
             let damp = (1.0 + c_silicon + 1.0).ln();
 
             let roi_coding = if damp > 0.0 { score_coding / damp } else { 0.0 };

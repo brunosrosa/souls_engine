@@ -9,7 +9,7 @@ use souls_protocol::{
 
 use crate::error::AnthropophagyError;
 use crate::ports::{extract_json_object, AnthropophagyLlmPort, StageUsageTotals};
-use crate::prompts::lens_prompts;
+use crate::prompts::lens_prompts_for_repo_kind;
 use crate::store::AnthropophagyStore;
 
 /// Executes all 3 Swarm lenses in parallel (`ProductUX`, `Architecture`, `Operations`).
@@ -42,7 +42,7 @@ pub async fn run_swarm_for_repo(
                     PipelineStatus::StageError,
                     None,
                     Some(&err.to_string()),
-                    true,
+                    false,
                 )
                 .await;
             Err(err)
@@ -76,7 +76,7 @@ async fn run_swarm_inner(
     let pkg_b = opt_pkg_b.unwrap_or_else(|| "[Package B missing]".to_string());
     let pkg_c = opt_pkg_c.unwrap_or_else(|| "[Package C missing]".to_string());
 
-    let (_repo_kind, intake_note) = store.get_repo_distill_context(project_name).await?;
+    let (repo_kind, intake_note) = store.get_repo_distill_context(project_name).await?;
 
     let binding_a = matrix
         .binding_for(StageModelSlot::LensProductUx)
@@ -91,9 +91,30 @@ async fn run_swarm_inner(
         .cloned()
         .unwrap_or_else(|| default_lens_binding(StageModelSlot::LensOperations));
 
-    let (sys_a, usr_a) = lens_prompts("product_ux", overrides, project_name, intake_note.as_deref(), &pkg_a);
-    let (sys_b, usr_b) = lens_prompts("architecture", overrides, project_name, intake_note.as_deref(), &pkg_b);
-    let (sys_c, usr_c) = lens_prompts("operations", overrides, project_name, intake_note.as_deref(), &pkg_c);
+    let (sys_a, usr_a) = lens_prompts_for_repo_kind(
+        "product_ux",
+        overrides,
+        project_name,
+        repo_kind,
+        intake_note.as_deref(),
+        &pkg_a,
+    );
+    let (sys_b, usr_b) = lens_prompts_for_repo_kind(
+        "architecture",
+        overrides,
+        project_name,
+        repo_kind,
+        intake_note.as_deref(),
+        &pkg_b,
+    );
+    let (sys_c, usr_c) = lens_prompts_for_repo_kind(
+        "operations",
+        overrides,
+        project_name,
+        repo_kind,
+        intake_note.as_deref(),
+        &pkg_c,
+    );
 
     let req_a = AnthropophagyLlmRequest {
         slot: StageModelSlot::LensProductUx,

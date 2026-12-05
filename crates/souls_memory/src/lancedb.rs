@@ -12,7 +12,7 @@
 
 use crate::error::MemoryError;
 use crate::rrf::VectorCandidate;
-use arrow_array::{FixedSizeListArray, Float32Array, RecordBatch, StringArray};
+use arrow_array::{FixedSizeListArray, Float32Array, RecordBatch, RecordBatchIterator, StringArray};
 use arrow_schema::{DataType, Field, Schema, SchemaRef};
 use futures_util::StreamExt;
 use lancedb::connect;
@@ -21,6 +21,7 @@ use lancedb::query::{ExecutableQuery, QueryBase};
 use lancedb::table::Table;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use tokio::sync::OnceCell;
 
 /// Default embedding vector dimension for fast local embeddings (bge-small-en-v1.5 / MiniLM).
 pub const VECTOR_DIMENSION: usize = 384;
@@ -48,9 +49,18 @@ pub fn get_vector_table_schema() -> SchemaRef {
 }
 
 /// Dedicated LanceDB vector store operating with 0 MB of VRAM.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct LanceDbVectorStore {
     db_path: PathBuf,
+    conn: Arc<OnceCell<Connection>>,
+}
+
+impl std::fmt::Debug for LanceDbVectorStore {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("LanceDbVectorStore")
+            .field("db_path", &self.db_path)
+            .finish_non_exhaustive()
+    }
 }
 
 impl LanceDbVectorStore {
@@ -58,6 +68,7 @@ impl LanceDbVectorStore {
     pub fn new<P: AsRef<Path>>(db_path: P) -> Self {
         Self {
             db_path: db_path.as_ref().to_path_buf(),
+            conn: Arc::new(OnceCell::new()),
         }
     }
 
@@ -72,13 +83,18 @@ impl LanceDbVectorStore {
         &self.db_path
     }
 
-    /// Connects to LanceDB in embedded serverless mode.
+    /// Connects to LanceDB in embedded serverless mode, reusing the established connection.
     pub async fn connect_db(&self) -> Result<Connection, MemoryError> {
-        let path_str = self.db_path.to_string_lossy().to_string();
-        connect(&path_str)
-            .execute()
-            .await
-            .map_err(|e| MemoryError::LanceDb(format!("Failed to connect to LanceDB at '{path_str}': {e}")))
+        let conn = self
+            .conn
+            .get_or_try_init(|| async {
+                let path_str = self.db_path.to_string_lossy().to_string();
+                connect(&path_str).execute().await.map_err(|e| {
+                    MemoryError::LanceDb(format!("Failed to connect to LanceDB at '{path_str}': {e}"))
+                })
+            })
+            .await?;
+        Ok(conn.clone())
     }
 
     /// Opens or initializes the canonical table in LanceDB.
@@ -200,15 +216,14 @@ impl LanceDbVectorStore {
         let conn = self.connect_db().await?;
         let table = self.get_or_create_table(&conn).await?;
 
-        let filter = format!("observation_id = '{}'", observation_id.replace('\'', "''"));
-        table
-            .delete(&filter)
-            .await
-            .map_err(|e| MemoryError::LanceDb(format!("Failed to delete prior vector for '{observation_id}': {e}")))?;
-
-        table
-            .add(vec![batch])
-            .execute()
+        let schema = batch.schema();
+        let reader = RecordBatchIterator::new(vec![Ok(batch)], schema);
+        let mut merge_insert = table.merge_insert(&["observation_id"]);
+        merge_insert
+            .when_matched_update_all(None)
+            .when_not_matched_insert_all();
+        merge_insert
+            .execute(Box::new(reader))
             .await
             .map_err(|e| MemoryError::LanceDb(format!("Failed to upsert batch to LanceDB: {e}")))?;
 
@@ -404,5 +419,42 @@ mod tests {
         assert_eq!(results.len(), 1);
         assert_eq!(results[0].id, "mem_anthro_test_1");
         assert_eq!(results[0].content, "new content v2");
+    }
+
+    #[tokio::test]
+    async fn test_lancedb_upsert_preserves_siblings_and_reuses_connection() {
+        let dir = tempdir().expect("Failed to create tempdir");
+        let db_path = dir.path().join("test_upsert_siblings.lance");
+        let store = LanceDbVectorStore::new(&db_path);
+
+        let mut vec_a1 = vec![0.0f32; VECTOR_DIMENSION];
+        vec_a1[0] = 1.0;
+        let mut vec_b = vec![0.0f32; VECTOR_DIMENSION];
+        vec_b[1] = 1.0;
+        let mut vec_a2 = vec![0.0f32; VECTOR_DIMENSION];
+        vec_a2[2] = 1.0;
+
+        store
+            .upsert_vector("obs_a", "entity_a", "alpha v1", "STABLE", vec_a1)
+            .await
+            .unwrap();
+        store
+            .upsert_vector("obs_b", "entity_b", "beta intact", "STABLE", vec_b.clone())
+            .await
+            .unwrap();
+        store
+            .upsert_vector("obs_a", "entity_a", "alpha v2", "STABLE", vec_a2.clone())
+            .await
+            .unwrap();
+
+        let cloned = store.clone();
+        let _reused_conn = cloned.connect_db().await.unwrap();
+
+        let results = store.search_vectors(vec_a2, 10, None).await.unwrap();
+        assert_eq!(results.len(), 2);
+        let obs_a = results.iter().find(|r| r.id == "obs_a").unwrap();
+        let obs_b = results.iter().find(|r| r.id == "obs_b").unwrap();
+        assert_eq!(obs_a.content, "alpha v2");
+        assert_eq!(obs_b.content, "beta intact");
     }
 }

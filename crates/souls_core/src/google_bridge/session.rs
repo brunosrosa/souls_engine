@@ -207,10 +207,13 @@ impl GoogleSessionCredentials {
     pub fn masked(&self) -> Self {
         let mask_str = |s: &Option<String>| {
             s.as_ref().map(|val| {
-                if val.len() <= 8 {
+                let char_count = val.chars().count();
+                if char_count <= 8 {
                     "********".to_string()
                 } else {
-                    format!("{}...{}", &val[..4], &val[val.len() - 4..])
+                    let head: String = val.chars().take(4).collect();
+                    let tail: String = val.chars().skip(char_count - 4).collect();
+                    format!("{head}...{tail}")
                 }
             })
         };

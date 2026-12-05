@@ -214,21 +214,47 @@ impl MpscBatchLogWriter {
 
         let target_path = path.to_path_buf();
         // Offload physical I/O to spawn_blocking to eliminate ReFS/NTFS locks on Tokio reactor
-        let _ = tokio::task::spawn_blocking(move || {
+        if let Err(join_err) = tokio::task::spawn_blocking(move || {
             if let Some(parent) = target_path.parent() {
-                let _ = std::fs::create_dir_all(parent);
+                if let Err(e) = std::fs::create_dir_all(parent) {
+                    eprintln!(
+                        "souls_core::logging failed to create log dir '{}': {e}",
+                        parent.display()
+                    );
+                    return;
+                }
             }
-            if let Ok(mut file) = std::fs::OpenOptions::new()
+            use std::io::Write;
+            match std::fs::OpenOptions::new()
                 .create(true)
                 .append(true)
                 .open(&target_path)
             {
-                use std::io::Write;
-                let _ = file.write_all(lines.as_bytes());
-                let _ = file.flush();
+                Ok(mut file) => {
+                    if let Err(e) = file.write_all(lines.as_bytes()) {
+                        eprintln!(
+                            "souls_core::logging failed writing '{}': {e}",
+                            target_path.display()
+                        );
+                    } else if let Err(e) = file.flush() {
+                        eprintln!(
+                            "souls_core::logging failed flushing '{}': {e}",
+                            target_path.display()
+                        );
+                    }
+                }
+                Err(e) => {
+                    eprintln!(
+                        "souls_core::logging failed opening '{}': {e}",
+                        target_path.display()
+                    );
+                }
             }
         })
-        .await;
+        .await
+        {
+            eprintln!("souls_core::logging disk flush task panicked/cancelled: {join_err}");
+        }
     }
 }
 
@@ -275,7 +301,7 @@ impl tracing::field::Visit for StringVisitor {
             self.0.push(' ');
         }
         if field.name() == "message" {
-            self.0.push_str(&format!("{value:?}").trim_matches('"'));
+            self.0.push_str(format!("{value:?}").trim_matches('"'));
         } else {
             self.0.push_str(&format!("{}={:?}", field.name(), value));
         }

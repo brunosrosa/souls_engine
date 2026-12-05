@@ -6,6 +6,28 @@ use crate::domain::result::{
     SpeculativeResult,
 };
 
+fn truncate_utf8_chars(s: &str, max_chars: usize) -> String {
+    let count = s.chars().count();
+    if count <= max_chars {
+        s.to_string()
+    } else {
+        let keep = max_chars.saturating_sub(3);
+        let head: String = s.chars().take(keep).collect();
+        format!("{head}...")
+    }
+}
+
+fn truncate_utf8_tail_chars(s: &str, max_chars: usize) -> String {
+    let count = s.chars().count();
+    if count <= max_chars {
+        s.to_string()
+    } else {
+        let keep = max_chars.saturating_sub(3);
+        let tail: String = s.chars().skip(count.saturating_sub(keep)).collect();
+        format!("...{tail}")
+    }
+}
+
 pub fn print_model_list_table(models: &[ModelDescriptor]) {
     if models.is_empty() {
         println!("\n[!] Nenhum modelo local encontrado nos diretórios padrão.");
@@ -21,17 +43,10 @@ pub fn print_model_list_table(models: &[ModelDescriptor]) {
     println!("  -----------+--------------------------------------------+-----------+------------+----------+---------+----------+-----------------------------");
 
     for m in models {
-        let name = if m.model_id.len() > 42 {
-            format!("{}...", &m.model_id[..39])
-        } else {
-            m.model_id.clone()
-        };
+        let name = truncate_utf8_chars(&m.model_id, 42);
         let mmproj_str = if m.has_mmproj { "  SIM   " } else { "   -    " };
-        let path_str = if m.file_path.to_string_lossy().len() > 38 {
-            format!("...{}", &m.file_path.to_string_lossy()[m.file_path.to_string_lossy().len() - 35..])
-        } else {
-            m.file_path.to_string_lossy().to_string()
-        };
+        let path_lossy = m.file_path.to_string_lossy();
+        let path_str = truncate_utf8_tail_chars(&path_lossy, 38);
 
         println!(
             "  {:<10} | {:<42} | {:<9} | {:<10} | {:>8.1} | {:>7} | {:<8} | {}",
@@ -62,11 +77,7 @@ pub fn print_hardware_profile_table(results: &[HardwareProfileResult]) {
     println!("  -----------+--------------------------------------+-------------+----------+----------+----------+-----------+-----------+--------+---------+-----------");
 
     for r in results {
-        let name = if r.model_id.len() > 36 {
-            format!("{}...", &r.model_id[..33])
-        } else {
-            r.model_id.clone()
-        };
+        let name = truncate_utf8_chars(&r.model_id, 36);
         let ceil_str = r
             .ceiling_pct
             .map(|p| format!("{:.1}%", p))
@@ -104,11 +115,7 @@ pub fn print_cognitive_eval_table(results: &[CognitiveEvalResult]) {
     println!("  ---------------------------------------+------------------------+----------+-----------+-----------+------------+----------+-------------");
 
     for r in results {
-        let name = if r.model_id.len() > 38 {
-            format!("{}...", &r.model_id[..35])
-        } else {
-            r.model_id.clone()
-        };
+        let name = truncate_utf8_chars(&r.model_id, 38);
         let ast_mark = if r.ast_valid { "   SIM   " } else { "   NÃO   " };
 
         println!(
@@ -194,4 +201,22 @@ pub fn print_pressure_table(results: &[ContextPressureResult]) {
         );
     }
     println!("=========================================================================================================================================\n");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_truncate_utf8_chars_handles_multibyte_boundaries_safely() {
+        let id = "modelo-português-🚀-muito-longo-para-coluna-de-tabela";
+        let truncated = truncate_utf8_chars(id, 22);
+        assert!(truncated.ends_with("..."));
+        assert!(truncated.chars().count() <= 22);
+
+        let path = "Z:/modelos/atenção-🚀/diretório/arquivo-gguf-final.gguf";
+        let tail = truncate_utf8_tail_chars(path, 24);
+        assert!(tail.starts_with("..."));
+        assert!(tail.chars().count() <= 24);
+    }
 }

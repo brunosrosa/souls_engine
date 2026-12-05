@@ -134,7 +134,7 @@ impl BlockBoundaryPadder {
 
     /// Checks if a given length is strictly aligned to the configured block boundary.
     pub fn is_aligned(&self, len: usize) -> bool {
-        self.alignment > 0 && len > 0 && (len % self.alignment == 0)
+        self.alignment > 0 && len > 0 && len.is_multiple_of(self.alignment)
     }
 }
 

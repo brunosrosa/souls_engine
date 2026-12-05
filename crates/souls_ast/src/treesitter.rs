@@ -246,12 +246,9 @@ impl WasmSandboxEngine {
     }
 }
 
-/// Reads grammar bytecode from disk with lazy pagination via `memmap2`.
+/// Reads grammar bytecode cleanly from disk in pure safe Rust.
 pub fn load_grammar_bytecode_mmap(path: &Path) -> Result<Vec<u8>, AstError> {
-    let file = std::fs::File::open(path)?;
-    // SAFETY: File handle is opened strictly read-only and mapped for lazy paging of WASM grammar bytecodes.
-    let mmap = unsafe { memmap2::Mmap::map(&file)? };
-    Ok(mmap.to_vec())
+    Ok(std::fs::read(path)?)
 }
 
 /// Resolves the bytecode for a target language, prioritizing lazy disk mmap if present,
@@ -359,7 +356,16 @@ pub fn parse_code_isolated(
         }
     };
 
-    let execution_result = engine.execute_sandboxed(&module, MEMORY_LIMIT_BYTES_GRAMMAR, |store, instance| {
+    execute_parse_module(engine, &module, source, language)
+}
+
+fn execute_parse_module(
+    engine: &WasmSandboxEngine,
+    module: &Module,
+    source: &str,
+    language: &str,
+) -> Result<ParsedSyntaxTree, AstError> {
+    let execution_result = engine.execute_sandboxed(module, MEMORY_LIMIT_BYTES_GRAMMAR, |store, instance| {
         // Look for `parse` export
         let parse_func = match instance.get_typed_func::<(i32, i32, i32, i32), i32>(&mut *store, "parse") {
             Ok(f) => f,
@@ -397,8 +403,14 @@ pub fn parse_code_isolated(
         if written < 0 {
             return Err(wasmtime::Error::msg(format!("guest reported parse error: {written}")));
         }
+        let written_usize = written as usize;
+        if written_usize > output_capacity {
+            return Err(wasmtime::Error::msg(format!(
+                "guest reported output length {written_usize} exceeding capacity {output_capacity}"
+            )));
+        }
 
-        let mut output_buf = vec![0u8; written as usize];
+        let mut output_buf = vec![0u8; written_usize];
         memory.read(&*store, out_ptr as usize, &mut output_buf)?;
         let raw_output = String::from_utf8_lossy(&output_buf).to_string();
 
@@ -455,6 +467,70 @@ pub struct SymbolSlice {
 /// Dehydrates source code into a compact syntactic skeleton, suppressing function bodies.
 ///
 /// Yields 70% to 85% token reduction for FinOps context preservation.
+fn count_braces_outside_strings(line: &str) -> (usize, usize) {
+    let bytes = line.as_bytes();
+    let mut i = 0usize;
+    let mut open = 0usize;
+    let mut close = 0usize;
+    let mut in_string = false;
+
+    while i < bytes.len() {
+        let b = bytes[i];
+        if in_string {
+            if b == b'\\' {
+                i = i.saturating_add(2);
+                continue;
+            }
+            if b == b'"' {
+                in_string = false;
+            }
+            i += 1;
+            continue;
+        }
+        if b == b'/' && i + 1 < bytes.len() && bytes[i + 1] == b'/' {
+            break;
+        }
+        if b == b'/' && i + 1 < bytes.len() && bytes[i + 1] == b'*' {
+            i += 2;
+            while i + 1 < bytes.len() && !(bytes[i] == b'*' && bytes[i + 1] == b'/') {
+                i += 1;
+            }
+            if i + 1 < bytes.len() {
+                i += 2;
+            } else {
+                break;
+            }
+            continue;
+        }
+        if b == b'"' {
+            in_string = true;
+            i += 1;
+            continue;
+        }
+        if b == b'\'' {
+            if i + 2 < bytes.len() && bytes[i + 1] == b'\\' {
+                if i + 3 < bytes.len() && bytes[i + 3] == b'\'' {
+                    i += 4;
+                    continue;
+                }
+            } else if i + 2 < bytes.len() && bytes[i + 2] == b'\'' {
+                i += 3;
+                continue;
+            }
+            i += 1;
+            continue;
+        }
+        if b == b'{' {
+            open += 1;
+        } else if b == b'}' {
+            close += 1;
+        }
+        i += 1;
+    }
+
+    (open, close)
+}
+
 pub fn dehydrate_outline(
     source: &str,
     language: &str,
@@ -468,10 +544,10 @@ pub fn dehydrate_outline(
     let mut symbols = Vec::new();
 
     let mut in_block = false;
-    let mut brace_depth = 0;
-    let mut omitted_count = 0;
+    let mut brace_depth = 0usize;
+    let mut omitted_count = 0usize;
 
-    for (_idx, line) in original_lines.iter().enumerate() {
+    for line in &original_lines {
         let trimmed = line.trim();
 
         // Detect symbol declarations
@@ -493,25 +569,28 @@ pub fn dehydrate_outline(
             }
 
             if is_rust_fn && trimmed.contains('{') && !trimmed.ends_with('}') {
-                in_block = true;
-                brace_depth = line.chars().filter(|&c| c == '{').count() - line.chars().filter(|&c| c == '}').count();
-                omitted_count = 0;
+                let (open, close) = count_braces_outside_strings(line);
+                let net_depth = open.saturating_sub(close);
+                if net_depth > 0 {
+                    in_block = true;
+                    brace_depth = net_depth;
+                    omitted_count = 0;
 
-                // Keep header up to `{`
-                if let Some(brace_pos) = line.find('{') {
-                    let header = &line[..=brace_pos];
-                    dehydrated_lines.push(format!("{header} /* ... omitted ... */ }}"));
-                } else {
-                    dehydrated_lines.push(line.to_string());
+                    // Keep header up to `{`
+                    if let Some(brace_pos) = line.find('{') {
+                        let header = &line[..=brace_pos];
+                        dehydrated_lines.push(format!("{header} /* ... omitted ... */ }}"));
+                    } else {
+                        dehydrated_lines.push(line.to_string());
+                    }
+                    continue;
                 }
-                continue;
             }
 
             dehydrated_lines.push(line.to_string());
         } else {
             // Inside a function body being suppressed
-            let open = line.chars().filter(|&c| c == '{').count();
-            let close = line.chars().filter(|&c| c == '}').count();
+            let (open, close) = count_braces_outside_strings(line);
             brace_depth = brace_depth.saturating_add(open).saturating_sub(close);
             omitted_count += 1;
 
@@ -571,15 +650,15 @@ pub fn extract_symbol_slice(source: &str, symbol_query: &str) -> Option<SymbolSl
                 });
             }
 
-            let mut brace_depth = line.chars().filter(|&c| c == '{').count().saturating_sub(line.chars().filter(|&c| c == '}').count());
+            let (open_head, close_head) = count_braces_outside_strings(line);
+            let mut brace_depth = open_head.saturating_sub(close_head);
             let mut slice_lines = vec![*line];
 
             if brace_depth > 0 {
                 for next_line in &lines[idx + 1..] {
                     slice_lines.push(*next_line);
                     end_line += 1;
-                    let open = next_line.chars().filter(|&c| c == '{').count();
-                    let close = next_line.chars().filter(|&c| c == '}').count();
+                    let (open, close) = count_braces_outside_strings(next_line);
                     brace_depth = brace_depth.saturating_add(open).saturating_sub(close);
                     if brace_depth == 0 {
                         break;
@@ -818,5 +897,36 @@ pub fn calculate_entropy(data: &[f32]) -> f32 {
         assert!(s.content.contains("pub fn calculate_entropy"));
         assert!(s.content.contains("sum"));
         assert_eq!(s.line_count, 7);
+    }
+
+    #[test]
+    fn test_dehydrate_outline_unbalanced_braces_and_strings_no_underflow() {
+        let code = r#"
+pub fn weird_braces() { /* } } } */
+    let txt = "}}}}"; // }}}}
+    let ch = '}';
+    println!("{txt} {ch}");
+}
+"#;
+        let outline = dehydrate_outline(code, "rust", true);
+        assert!(outline.symbols.contains(&"weird_braces".to_string()));
+        assert!(outline.outline_text.contains("/* ... omitted"));
+    }
+
+    #[test]
+    fn test_wasm_guest_oversized_return_rejected_without_oom() {
+        let engine = WasmSandboxEngine::global();
+        let wat = br#"
+        (module
+            (memory (export "memory") 1)
+            (func (export "parse") (param i32 i32 i32 i32) (result i32)
+                i32.const 2147483647
+            )
+        )"#;
+        let module = engine.load_module(wat).expect("WAT module should compile");
+        let parsed = execute_parse_module(engine, &module, "fn main() {}", "rust")
+            .expect("oversized guest return must degrade gracefully without OOM");
+        assert!(parsed.is_empty_fallback);
+        assert!(parsed.symbols.is_empty());
     }
 }

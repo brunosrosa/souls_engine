@@ -323,13 +323,32 @@ pub async fn fetch_prior(
     match row_opt {
         Some(r) => {
             let pull_count: i64 = r.get("pull_count");
+            let (default_alpha, default_beta) = default_cold_start_prior(tier_name);
+            let raw_alpha: f64 = r.get("alpha");
+            let raw_beta: f64 = r.get("beta");
+            let raw_cum: f64 = r.get("cumulative_reward");
+            let alpha = if raw_alpha.is_finite() && raw_alpha > 0.0 {
+                raw_alpha
+            } else {
+                default_alpha
+            };
+            let beta = if raw_beta.is_finite() && raw_beta > 0.0 {
+                raw_beta
+            } else {
+                default_beta
+            };
+            let cumulative_reward = if raw_cum.is_finite() && raw_cum >= 0.0 {
+                raw_cum
+            } else {
+                0.0
+            };
             Ok(BanditPrior {
                 tier_name: r.get("tier_name"),
                 task_category: r.get("task_category"),
-                alpha: r.get("alpha"),
-                beta: r.get("beta"),
-                pull_count: pull_count as u64,
-                cumulative_reward: r.get("cumulative_reward"),
+                alpha,
+                beta,
+                pull_count: pull_count.max(0) as u64,
+                cumulative_reward,
                 last_updated_at: r.get("last_updated_at"),
             })
         }
@@ -362,7 +381,11 @@ pub async fn update_bayesian_prior(
     reward: f64,
     now_epoch_sec: i64,
 ) -> Result<BanditPrior, RouterError> {
-    let r_clamped = reward.clamp(0.0, 1.0);
+    let r_clamped = if reward.is_finite() {
+        reward.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
     let penalty = 1.0 - r_clamped;
     let (init_alpha, init_beta) = default_cold_start_prior(tier_name);
     let alpha_insert = init_alpha + r_clamped;

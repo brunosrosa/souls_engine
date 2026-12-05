@@ -7,8 +7,8 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use tracing::{debug, info};
 
-/// Safe WDDM VRAM ceiling for NVIDIA RTX 2060m.
-pub const SAFE_WDDM_CEILING_MB: u32 = 5294;
+/// Safe WDDM VRAM ceiling derived from hardware total minus default reserve.
+pub const SAFE_WDDM_CEILING_MB: u32 = souls_inference_runtime::RTX_2060M_VRAM_TOTAL_MB - 850;
 
 /// Runtime parameters recommended in model manifests.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -77,11 +77,26 @@ impl LocalModelInventory {
             }
         }
 
-        PathBuf::from(r"C:\Users\rosas\llm_local_models")
+        if let Ok(home_dir) = std::env::var("HOME") {
+            let p = PathBuf::from(home_dir).join("llm_local_models");
+            if p.exists() {
+                return p;
+            }
+        }
+
+        PathBuf::from(r"Z:\souls_engine\.souls_data\models")
     }
 
-    /// Scans a directory recursively for `.gguf` weights and manifest metadata.
+    /// Scans a directory recursively (bounded depth, skipping symlinks) for `.gguf` weights and manifests.
     fn scan_directory(&mut self, root: &Path) {
+        self.scan_directory_bounded(root, 0);
+        // Sort models by size ascending (ultralightweight tiers first)
+        self.models
+            .sort_by(|a, b| a.size_mb.total_cmp(&b.size_mb));
+    }
+
+    fn scan_directory_bounded(&mut self, root: &Path, depth: usize) {
+        const MAX_SCAN_DEPTH: usize = 10;
         let entries = match std::fs::read_dir(root) {
             Ok(e) => e,
             Err(_) => return,
@@ -89,20 +104,23 @@ impl LocalModelInventory {
 
         for entry in entries.flatten() {
             let path = entry.path();
-            if path.is_dir() {
+            let Ok(meta) = std::fs::symlink_metadata(&path) else {
+                continue;
+            };
+            if meta.file_type().is_symlink() {
+                continue;
+            }
+            if meta.is_dir() {
                 // Check if this directory contains GGUF files directly
                 let ggufs = Self::find_ggufs_in_dir(&path);
                 if !ggufs.is_empty() {
                     self.ingest_model_dir(&path, &ggufs);
-                } else {
+                } else if depth < MAX_SCAN_DEPTH {
                     // Recurse into tier subdirectories (e.g. tier_1_master_dgpu)
-                    self.scan_directory(&path);
+                    self.scan_directory_bounded(&path, depth + 1);
                 }
             }
         }
-
-        // Sort models by size ascending (ultralightweight tiers first)
-        self.models.sort_by(|a, b| a.size_mb.partial_cmp(&b.size_mb).unwrap_or(std::cmp::Ordering::Equal));
     }
 
     fn find_ggufs_in_dir(dir: &Path) -> Vec<PathBuf> {
@@ -201,7 +219,7 @@ impl LocalModelInventory {
             });
 
         let is_gpu = tier.contains("Tier 1") || tier.contains("Tier 3") || tier.contains("Tier 4");
-        let wddm_safe = size_mb < (SAFE_WDDM_CEILING_MB as f64);
+        let wddm_safe = size_mb < crate::harness::default_wddm_usable_vram_mb();
 
         self.models.push(LocalModelItem {
             model_id: model_id.clone(),

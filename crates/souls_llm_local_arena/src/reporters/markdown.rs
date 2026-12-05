@@ -49,7 +49,7 @@ pub fn export_markdown_dossier<P: AsRef<Path>>(
                 r.status
             ));
         }
-        md.push_str("\n");
+        md.push('\n');
     }
 
     if !cognitive_results.is_empty() {
@@ -63,7 +63,7 @@ pub fn export_markdown_dossier<P: AsRef<Path>>(
                 r.model_id, r.track, r.accuracy_pct, ast_str, r.think_tokens_avg, r.cot_efficiency_ratio, r.e3_score, r.status
             ));
         }
-        md.push_str("\n");
+        md.push('\n');
     }
 
     md.push_str("---\n*Gerado automaticamente pela CLI `souls_arena` (Souls Engine).*\n");

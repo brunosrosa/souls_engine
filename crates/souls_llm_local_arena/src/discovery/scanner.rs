@@ -52,7 +52,7 @@ pub fn scan_local_models<P: AsRef<Path>>(search_paths: &[P]) -> Vec<ModelDescrip
             continue;
         }
         info!("Scanning directory for local models: {:?}", root);
-        scan_dir_recursive(root, &mut descriptors);
+        scan_dir_recursive(root, 0, &mut descriptors);
     }
 
     // Deduplicate by canonical file path
@@ -73,7 +73,8 @@ pub fn scan_local_models<P: AsRef<Path>>(search_paths: &[P]) -> Vec<ModelDescrip
     unique_descriptors
 }
 
-fn scan_dir_recursive(dir: &Path, acc: &mut Vec<ModelDescriptor>) {
+fn scan_dir_recursive(dir: &Path, depth: usize, acc: &mut Vec<ModelDescriptor>) {
+    const MAX_SCAN_DEPTH: usize = 10;
     let entries = match std::fs::read_dir(dir) {
         Ok(e) => e,
         Err(_) => return,
@@ -81,9 +82,17 @@ fn scan_dir_recursive(dir: &Path, acc: &mut Vec<ModelDescriptor>) {
 
     for entry in entries.flatten() {
         let path = entry.path();
-        if path.is_dir() {
-            scan_dir_recursive(&path, acc);
-        } else if path.is_file() {
+        let Ok(meta) = std::fs::symlink_metadata(&path) else {
+            continue;
+        };
+        if meta.file_type().is_symlink() {
+            continue;
+        }
+        if meta.is_dir() {
+            if depth < MAX_SCAN_DEPTH {
+                scan_dir_recursive(&path, depth + 1, acc);
+            }
+        } else if meta.is_file() {
             let ext = path.extension().and_then(|s| s.to_str()).unwrap_or("").to_lowercase();
             if ext == "gguf" || ext == "onnx" {
                 let filename = path.file_name().and_then(|s| s.to_str()).unwrap_or("");

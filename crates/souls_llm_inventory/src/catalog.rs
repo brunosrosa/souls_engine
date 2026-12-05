@@ -236,14 +236,20 @@ pub fn scan_local_models(
     }
 
     let mut results = Vec::new();
-    scan_recursive(root, diag, &mut results);
+    scan_recursive(root, 0, diag, &mut results);
 
     // Sort by file name
     results.sort_by(|a, b| a.file_name.cmp(&b.file_name));
     Ok(results)
 }
 
-fn scan_recursive(dir: &Path, diag: &HardwareDiagnostic, results: &mut Vec<LocalModelMeta>) {
+fn scan_recursive(
+    dir: &Path,
+    depth: usize,
+    diag: &HardwareDiagnostic,
+    results: &mut Vec<LocalModelMeta>,
+) {
+    const MAX_SCAN_DEPTH: usize = 10;
     let entries = match std::fs::read_dir(dir) {
         Ok(e) => e,
         Err(_) => return,
@@ -251,9 +257,17 @@ fn scan_recursive(dir: &Path, diag: &HardwareDiagnostic, results: &mut Vec<Local
 
     for entry in entries.flatten() {
         let path = entry.path();
-        if path.is_dir() {
-            scan_recursive(&path, diag, results);
-        } else if path.is_file() {
+        let Ok(meta) = std::fs::symlink_metadata(&path) else {
+            continue;
+        };
+        if meta.file_type().is_symlink() {
+            continue;
+        }
+        if meta.is_dir() {
+            if depth < MAX_SCAN_DEPTH {
+                scan_recursive(&path, depth + 1, diag, results);
+            }
+        } else if meta.is_file() {
             let ext = path
                 .extension()
                 .and_then(|e| e.to_str())

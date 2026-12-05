@@ -146,7 +146,8 @@ pub fn calculate_repo_frecency_from_repo(
         .all()
         .map_err(|e| AstError::GitError(format!("rev_walk failed: {e}")))?;
 
-    for commit_info in revwalk {
+    const MAX_COMMITS_SCANNED: usize = 2_000;
+    for commit_info in revwalk.take(MAX_COMMITS_SCANNED) {
         let commit_info = commit_info.map_err(|e| AstError::GitError(format!("rev_walk item error: {e}")))?;
         let commit_obj = commit_info
             .object()
@@ -251,7 +252,20 @@ pub struct BlastRadiusResult {
     pub total_impacted: usize,
 }
 
-/// Analyzes reverse blast radius impact of changes in target_files across repo_path.
+fn normalize_rel_key(rel: &str) -> String {
+    let cleaned = rel.replace('\\', "/");
+    let trimmed = cleaned.trim_start_matches("./");
+    #[cfg(windows)]
+    {
+        trimmed.to_ascii_lowercase()
+    }
+    #[cfg(not(windows))]
+    {
+        trimmed.to_string()
+    }
+}
+
+/// Analyzes reverse blast radius impact of changes in target_files across repo_path via multi-hop BFS.
 pub fn calculate_blast_radius(
     repo_path: &Path,
     target_files: &[&str],
@@ -259,46 +273,71 @@ pub fn calculate_blast_radius(
 ) -> Result<BlastRadiusResult, AstError> {
     let mut affected = Vec::new();
     let mut visited = std::collections::HashSet::new();
+    let mut queue = std::collections::VecDeque::new();
 
     let roots: Vec<String> = target_files.iter().map(|s| s.to_string()).collect();
     for r in &roots {
-        visited.insert(r.clone());
+        let key = normalize_rel_key(r);
+        if visited.insert(key.clone()) {
+            queue.push_back((r.replace('\\', "/"), 0usize));
+        }
     }
 
-    let _depth_limit = if max_depth == 0 { 3 } else { max_depth };
+    let depth_limit = if max_depth == 0 { 3 } else { max_depth.min(10) };
 
-    if repo_path.exists() {
-        for target in target_files {
-            let target_path = Path::new(target);
-            let stem = target_path.file_stem().and_then(|s| s.to_str()).unwrap_or("");
+    if repo_path.exists() && !queue.is_empty() {
+        let candidates: Vec<(String, String, String)> = walkdir_heuristic(repo_path)
+            .into_iter()
+            .filter_map(|candidate| {
+                let rel = candidate
+                    .strip_prefix(repo_path)
+                    .unwrap_or(&candidate)
+                    .to_string_lossy()
+                    .replace('\\', "/");
+                let key = normalize_rel_key(&rel);
+                let content = std::fs::read_to_string(&candidate).ok()?;
+                Some((rel, key, content))
+            })
+            .collect();
+
+        while let Some((current_file, dist)) = queue.pop_front() {
+            if dist >= depth_limit || affected.len() >= 50 {
+                continue;
+            }
+            let stem = Path::new(&current_file)
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or("");
             if stem.is_empty() {
                 continue;
             }
 
-            let walker = walkdir_heuristic(repo_path);
-            for candidate in walker {
-                let rel = candidate.strip_prefix(repo_path).unwrap_or(&candidate).to_string_lossy().to_string();
-                let norm_rel = rel.replace('\\', "/");
-                if visited.contains(&norm_rel) {
+            let pat_mod = format!("mod {stem};");
+            let pat_use_mod = format!("use {stem}::");
+            let pat_use_crate = format!("use crate::{stem}");
+            let pat_py = format!("from {stem} import");
+            let pat_js = format!("require('{stem}')");
+
+            for (rel, key, content) in &candidates {
+                if visited.contains(key) {
                     continue;
                 }
-
-                if let Ok(content) = std::fs::read_to_string(&candidate) {
-                    if content.contains(&format!("mod {stem};"))
-                        || content.contains(&format!("use {stem}::"))
-                        || content.contains(&format!("use crate::{stem}"))
-                        || content.contains(&format!("from {stem} import"))
-                        || content.contains(&format!("require('{stem}')"))
-                    {
-                        visited.insert(norm_rel.clone());
-                        affected.push(BlastRadiusEntry {
-                            file_path: norm_rel,
-                            distance: 1,
-                            reason: format!("imports module '{stem}'"),
-                        });
-                        if affected.len() >= 50 {
-                            break;
-                        }
+                if content.contains(&pat_mod)
+                    || content.contains(&pat_use_mod)
+                    || content.contains(&pat_use_crate)
+                    || content.contains(&pat_py)
+                    || content.contains(&pat_js)
+                {
+                    visited.insert(key.clone());
+                    let next_dist = dist + 1;
+                    affected.push(BlastRadiusEntry {
+                        file_path: rel.clone(),
+                        distance: next_dist,
+                        reason: format!("imports module '{stem}'"),
+                    });
+                    queue.push_back((rel.clone(), next_dist));
+                    if affected.len() >= 50 {
+                        break;
                     }
                 }
             }
@@ -313,20 +352,44 @@ pub fn calculate_blast_radius(
     })
 }
 
-fn walkdir_heuristic(dir: &Path) -> Vec<PathBuf> {
+fn walkdir_heuristic(root: &Path) -> Vec<PathBuf> {
+    const MAX_WALK_DEPTH: usize = 32;
+    const MAX_WALK_FILES: usize = 10_000;
+
     let mut files = Vec::new();
-    if let Ok(entries) = std::fs::read_dir(dir) {
+    let mut stack = vec![(root.to_path_buf(), 0usize)];
+
+    while let Some((dir, depth)) = stack.pop() {
+        if depth > MAX_WALK_DEPTH || files.len() >= MAX_WALK_FILES {
+            continue;
+        }
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
         for entry in entries.flatten() {
             let path = entry.path();
-            if path.is_dir() {
+            let Ok(meta) = std::fs::symlink_metadata(&path) else {
+                continue;
+            };
+            if meta.file_type().is_symlink() {
+                continue;
+            }
+            if meta.is_dir() {
                 let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
                 if !name.starts_with('.') && name != "target" && name != "node_modules" {
-                    files.extend(walkdir_heuristic(&path));
+                    stack.push((path, depth + 1));
                 }
-            } else if path.is_file() {
-                let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
-                if matches!(ext, "rs" | "py" | "ts" | "js" | "go") {
+            } else if meta.is_file() {
+                let ext = path
+                    .extension()
+                    .and_then(|e| e.to_str())
+                    .unwrap_or("")
+                    .to_ascii_lowercase();
+                if matches!(ext.as_str(), "rs" | "py" | "ts" | "js" | "go") {
                     files.push(path);
+                    if files.len() >= MAX_WALK_FILES {
+                        break;
+                    }
                 }
             }
         }
@@ -527,6 +590,28 @@ mod tests {
         assert_eq!(res.root_files.len(), 1);
         assert_eq!(res.total_impacted, 1);
         assert_eq!(res.affected_files[0].file_path, "module_b.rs");
+    }
+
+    #[test]
+    fn test_calculate_blast_radius_multi_hop_bfs() {
+        let temp_dir = tempfile::tempdir().expect("create temp dir");
+        let dir_path = temp_dir.path();
+
+        std::fs::write(dir_path.join("a.rs"), "pub fn core() {}").expect("write a");
+        std::fs::write(dir_path.join("b.rs"), "use crate::a;\npub fn mid() {}").expect("write b");
+        std::fs::write(dir_path.join("c.rs"), "use crate::b;\npub fn top() {}").expect("write c");
+
+        let depth1 = calculate_blast_radius(dir_path, &["a.rs"], 1).expect("depth 1");
+        assert_eq!(depth1.total_impacted, 1);
+        assert_eq!(depth1.affected_files[0].file_path, "b.rs");
+        assert_eq!(depth1.affected_files[0].distance, 1);
+
+        let depth2 = calculate_blast_radius(dir_path, &["a.rs"], 2).expect("depth 2");
+        assert_eq!(depth2.total_impacted, 2);
+        let b_entry = depth2.affected_files.iter().find(|e| e.file_path == "b.rs").unwrap();
+        let c_entry = depth2.affected_files.iter().find(|e| e.file_path == "c.rs").unwrap();
+        assert_eq!(b_entry.distance, 1);
+        assert_eq!(c_entry.distance, 2);
     }
 }
 
