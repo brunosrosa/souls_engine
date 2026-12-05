@@ -45,6 +45,53 @@ use souls_protocol::google::{
     PulseCategory, PulseEventDto, PulseSnapshotDto, PulseUrgency, SlideDeckPlanDto,
 };
 
+/// Sanitizes an `api_base_override` URL to block SSRF in production.
+///
+/// Overrides are permitted ONLY when `(cfg!(test) || SOULS_TEST_MODE ∈ {"1", "true"})`
+/// AND the URL targets a strict loopback HTTP origin (`http://127.0.0.1`,
+/// `http://localhost`, or `http://[::1]`) with no userinfo (`@`).
+pub fn sanitize_api_base_override(raw: Option<&str>) -> Option<&str> {
+    let trimmed = raw.map(str::trim).filter(|s| !s.is_empty())?;
+    let is_test_env = cfg!(test)
+        || std::env::var("SOULS_TEST_MODE")
+            .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
+            .unwrap_or(false);
+    if !is_test_env {
+        warn!("Blocked api_base_override in non-test runtime");
+        return None;
+    }
+
+    let rest = trimmed.strip_prefix("http://").or_else(|| trimmed.strip_prefix("HTTP://"));
+    let Some(authority_and_path) = rest else {
+        warn!("Blocked non-HTTP api_base_override: '{trimmed}'");
+        return None;
+    };
+
+    let authority = authority_and_path.split(['/', '?', '#']).next().unwrap_or("");
+    if authority.is_empty() || authority.contains('@') {
+        warn!("Blocked malformed or userinfo api_base_override: '{trimmed}'");
+        return None;
+    }
+
+    let host_ok = if let Some(after) = authority.strip_prefix("[::1]") {
+        after.is_empty() || after.starts_with(':')
+    } else if let Some(after) = authority.strip_prefix("127.0.0.1") {
+        after.is_empty() || after.starts_with(':')
+    } else if authority.len() >= 9 && authority[..9].eq_ignore_ascii_case("localhost") {
+        let after = &authority[9..];
+        after.is_empty() || after.starts_with(':')
+    } else {
+        false
+    };
+
+    if !host_ok {
+        warn!("Blocked non-loopback api_base_override (SSRF guard): '{trimmed}'");
+        return None;
+    }
+
+    Some(trimmed)
+}
+
 /// Pending RFC 7636 OAuth2 PKCE challenge waiting for callback completion.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PendingPkce {
@@ -304,6 +351,7 @@ impl GoogleHubService {
     }
 
     /// Records a redacted BMAD audit event into `<data_dir>/audit_log.jsonl`.
+    #[allow(clippy::too_many_arguments)]
     pub fn record_audit_event(
         &self,
         session_id: &str,
@@ -509,10 +557,9 @@ impl GoogleHubService {
         proposal: &BmadProposalDto,
         access_token: &str,
     ) -> Result<Value, String> {
-        let base_override = proposal
-            .payload_json
-            .get("api_base_override")
-            .and_then(Value::as_str);
+        let base_override = sanitize_api_base_override(
+            proposal.payload_json.get("api_base_override").and_then(Value::as_str),
+        );
 
         let ws = match base_override {
             Some(base) => GoogleWorkspaceClient::with_base_urls(base, base, base, base, base, base),
@@ -2163,7 +2210,7 @@ impl GoogleHubService {
                 )
             })?;
 
-        let base = req.api_base_override.as_deref();
+        let base = sanitize_api_base_override(req.api_base_override.as_deref());
         let ws = match base {
             Some(ep) => GoogleWorkspaceClient::with_base_urls(ep, ep, ep, ep, ep, ep),
             None => GoogleWorkspaceClient::new(),
@@ -2336,6 +2383,7 @@ fn pulse_category_key(cat: PulseCategory) -> &'static str {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn make_pulse_event(
     category: PulseCategory,
     urgency: PulseUrgency,

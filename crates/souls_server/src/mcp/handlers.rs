@@ -462,7 +462,7 @@ fn map_subagent_memory_err(err: souls_memory::MemoryError) -> McpDomainError {
     }
 }
 
-fn resolve_subagent_id<'a>(args: &'a serde_json::Map<String, Value>) -> &'a str {
+fn resolve_subagent_id(args: &serde_json::Map<String, Value>) -> &str {
     args.get("agent_id")
         .or_else(|| args.get("session_id"))
         .and_then(Value::as_str)
@@ -859,7 +859,7 @@ pub async fn handle_thinking(
     };
 
     let record = engine.add_thought(input).map_err(|_| McpDomainError::InternalEnginePanic)?;
-    let _ = engine.persist_to_db(&*state.memory.pool()).await;
+    let _ = engine.persist_to_db(&state.memory.pool()).await;
 
     // Socratic Sheaf Cohomology evaluation over reasoning graph
     let mut fact_graph = souls_inference_runtime::cohomology::SocraticFactGraph::new();
@@ -1602,8 +1602,20 @@ pub fn handle_delta_diff(
     }))
 }
 
+fn is_code_delimiter_checked_ext(path: &std::path::Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .map(|ext| {
+            matches!(
+                ext.to_ascii_lowercase().as_str(),
+                "rs" | "js" | "ts" | "tsx" | "jsx" | "json" | "css" | "toml"
+            )
+        })
+        .unwrap_or(false)
+}
+
 /// Handles `edit` atomic string substitution.
-pub fn handle_edit(
+pub async fn handle_edit(
     _state: &AppState,
     args: &serde_json::Map<String, Value>,
 ) -> Result<Value, McpDomainError> {
@@ -1612,7 +1624,12 @@ pub fn handle_edit(
     let new_str = args.get("new_string").and_then(Value::as_str).unwrap_or("");
 
     let resolved = souls_core::fs::resolve_workspace_path(path_str).map_err(|_| McpDomainError::InvalidInputParameters)?;
-    let content = std::fs::read_to_string(&resolved).map_err(|_| McpDomainError::InvalidInputParameters)?;
+    let lock = souls_core::acquire_file_lock(&resolved);
+    let _guard = lock.lock().await;
+
+    let content = tokio::fs::read_to_string(&resolved)
+        .await
+        .map_err(|_| McpDomainError::InvalidInputParameters)?;
     let clean = souls_ast::sanitize_lf(&content);
     let clean_old = souls_ast::sanitize_lf(old_str);
     let clean_new = souls_ast::sanitize_lf(new_str);
@@ -1627,7 +1644,15 @@ pub fn handle_edit(
     }
 
     let modified = clean.replacen(&clean_old, &clean_new, 1);
-    std::fs::write(&resolved, modified).map_err(|_| McpDomainError::InternalEnginePanic)?;
+    if is_code_delimiter_checked_ext(&resolved)
+        && souls_core::validate_balanced_delimiters(&clean)
+        && !souls_core::validate_balanced_delimiters(&modified)
+    {
+        return Err(McpDomainError::InvalidInputParameters);
+    }
+    souls_core::atomic_write_file(&resolved, &modified)
+        .await
+        .map_err(|_| McpDomainError::InternalEnginePanic)?;
 
     Ok(json!({
         "content": [{
@@ -1640,7 +1665,7 @@ pub fn handle_edit(
 }
 
 /// Handles `replace` semantic range replacement.
-pub fn handle_replace(
+pub async fn handle_replace(
     _state: &AppState,
     args: &serde_json::Map<String, Value>,
 ) -> Result<Value, McpDomainError> {
@@ -1649,15 +1674,30 @@ pub fn handle_replace(
     let replacement = args.get("replacement").and_then(Value::as_str).unwrap_or("");
 
     let resolved = souls_core::fs::resolve_workspace_path(path_str).map_err(|_| McpDomainError::InvalidInputParameters)?;
-    let content = std::fs::read_to_string(&resolved).map_err(|_| McpDomainError::InvalidInputParameters)?;
-    let clean = souls_ast::sanitize_lf(&content);
+    let lock = souls_core::acquire_file_lock(&resolved);
+    let _guard = lock.lock().await;
 
-    if !clean.contains(target) {
+    let content = tokio::fs::read_to_string(&resolved)
+        .await
+        .map_err(|_| McpDomainError::InvalidInputParameters)?;
+    let clean = souls_ast::sanitize_lf(&content);
+    let clean_target = souls_ast::sanitize_lf(target);
+    let clean_replacement = souls_ast::sanitize_lf(replacement);
+
+    if !clean.contains(&clean_target) {
         return Err(McpDomainError::InvalidInputParameters);
     }
 
-    let modified = clean.replacen(target, replacement, 1);
-    std::fs::write(&resolved, modified).map_err(|_| McpDomainError::InternalEnginePanic)?;
+    let modified = clean.replacen(&clean_target, &clean_replacement, 1);
+    if is_code_delimiter_checked_ext(&resolved)
+        && souls_core::validate_balanced_delimiters(&clean)
+        && !souls_core::validate_balanced_delimiters(&modified)
+    {
+        return Err(McpDomainError::InvalidInputParameters);
+    }
+    souls_core::atomic_write_file(&resolved, &modified)
+        .await
+        .map_err(|_| McpDomainError::InternalEnginePanic)?;
 
     Ok(json!({
         "content": [{
@@ -1678,7 +1718,8 @@ pub fn handle_repo_heatmap(
     let window_days = args.get("time_window_days").and_then(Value::as_u64).unwrap_or(30) as u32;
     let half_life = args.get("half_life_days").and_then(Value::as_f64).unwrap_or(7.0);
 
-    let resolved_repo = souls_core::fs::resolve_workspace_path(repo_path).unwrap_or_else(|_| std::path::PathBuf::from(repo_path));
+    let resolved_repo = souls_core::fs::resolve_workspace_path(repo_path)
+        .map_err(|_| McpDomainError::RefsPathLeakViolation)?;
     let entries = souls_ast::calculate_repo_frecency(&resolved_repo, window_days, half_life)
         .unwrap_or_default();
 
@@ -1717,7 +1758,8 @@ pub fn handle_repo_impact(
         targets.push("crates/souls_core/src/lib.rs");
     }
 
-    let resolved_repo = souls_core::fs::resolve_workspace_path(repo_path).unwrap_or_else(|_| std::path::PathBuf::from(repo_path));
+    let resolved_repo = souls_core::fs::resolve_workspace_path(repo_path)
+        .map_err(|_| McpDomainError::RefsPathLeakViolation)?;
     let blast = souls_ast::calculate_blast_radius(&resolved_repo, &targets, depth)
         .map_err(|_| McpDomainError::InternalEnginePanic)?;
 

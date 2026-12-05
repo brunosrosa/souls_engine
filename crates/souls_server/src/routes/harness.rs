@@ -49,6 +49,15 @@ use crate::skills_hub::{
 };
 use crate::state::AppState;
 
+/// Samples OS keyboard/mouse idle seconds outside test runs (`None` in tests / `SOULS_TEST_MODE`).
+pub fn sample_host_idle_secs() -> Option<u64> {
+    if cfg!(test) || std::env::var("SOULS_TEST_MODE").ok().as_deref() == Some("1") {
+        None
+    } else {
+        Some(souls_inference_runtime::get_idle_seconds())
+    }
+}
+
 const VALID_SLICE_KINDS: &[&str] = &[
     "shadow_probe_ppc",
     "ladybug_reconcile",
@@ -291,8 +300,8 @@ impl EvolutiveHarnessService {
             let baselines = guard.export_baselines();
             if let Ok(pretty) = serde_json::to_string_pretty(&baselines) {
                 let normalized = pretty.replace("\r\n", "\n") + "\n";
-                let _ = fs::write(
-                    self.data_dir.join("constitutional_pins.json"),
+                let _ = crate::research_hub::atomic_write_file(
+                    &self.data_dir.join("constitutional_pins.json"),
                     normalized.as_bytes(),
                 );
             }
@@ -373,8 +382,8 @@ impl EvolutiveHarnessService {
             if exported != saved_baselines {
                 if let Ok(pretty) = serde_json::to_string_pretty(&exported) {
                     let normalized = pretty.replace("\r\n", "\n") + "\n";
-                    let _ = fs::write(
-                        data_dir.join("constitutional_pins.json"),
+                    let _ = crate::research_hub::atomic_write_file(
+                        &data_dir.join("constitutional_pins.json"),
                         normalized.as_bytes(),
                     );
                 }
@@ -571,7 +580,7 @@ impl EvolutiveHarnessService {
         let fibers = self.cordis.list_persistent_fibers();
         if let Ok(pretty) = serde_json::to_string_pretty(&fibers) {
             let normalized = pretty.replace("\r\n", "\n") + "\n";
-            let _ = fs::write(path, normalized.as_bytes());
+            let _ = crate::research_hub::atomic_write_file(&path, normalized.as_bytes());
         }
     }
 
@@ -663,7 +672,7 @@ impl EvolutiveHarnessService {
             .read()
             .map(|g| g.clone())
             .unwrap_or_default();
-        items.sort_by(|a, b| b.created_at.cmp(&a.created_at));
+        items.sort_by_key(|a| std::cmp::Reverse(a.created_at));
         items
     }
 
@@ -671,7 +680,7 @@ impl EvolutiveHarnessService {
         let path = self.data_dir.join("ralph_candidates.json");
         if let Ok(pretty) = serde_json::to_string_pretty(items) {
             let normalized = pretty.replace("\r\n", "\n") + "\n";
-            let _ = fs::write(path, normalized.as_bytes());
+            let _ = crate::research_hub::atomic_write_file(&path, normalized.as_bytes());
         }
     }
 
@@ -682,7 +691,7 @@ impl EvolutiveHarnessService {
         }
         let existing = fs::read_to_string(&self.config_path).unwrap_or_default();
         let updated = upsert_evolutive_harness_toml_block(&existing, cfg);
-        fs::write(&self.config_path, updated.as_bytes()).map_err(|e| e.to_string())
+        crate::research_hub::atomic_write_file(&self.config_path, updated.as_bytes())
     }
 
     /// Produces a scrubbed candidate execution environment (`SCRUB_ENV`).
@@ -722,10 +731,16 @@ impl EvolutiveHarnessService {
         };
         let active_conns = state.active_connections();
         let current_hour = chrono::Local::now().hour() as u8;
-        let catnap_state = self.catnap.snapshot_state();
-        let (gate_allowed, gate_reason) =
-            self.catnap
-                .evaluate_gate(active_conns, gpu_temp_c, 8.0, current_hour);
+        let host_idle = sample_host_idle_secs();
+        let catnap_state = self.catnap.snapshot_state_with_host_idle(host_idle);
+        let (gate_allowed, gate_reason) = self.catnap.evaluate_gate_for_slice_with_host_idle(
+            active_conns,
+            gpu_temp_c,
+            8.0,
+            current_hour,
+            None,
+            host_idle,
+        );
         let quiet_now = is_within_quiet_hours(&catnap_state.config, current_hour);
 
         let tombstones: Vec<MemoryTombstoneDto> = list_memory_tombstones(&pool, 50)
@@ -897,6 +912,15 @@ impl EvolutiveHarnessService {
             .filter(|s| VALID_SLICE_KINDS.contains(&s.as_str()))
             .unwrap_or_else(|| self.catnap.next_round_robin_slice_kind().to_string());
 
+        let pins = self.verify_constitutional_pins_fresh();
+        if pins.iter().any(|p| p.fail_closed_triggered) {
+            self.catnap.record_slice_failure(&requested_kind);
+            return Err(
+                "Integridade constitucional c1 falhou (SHA-256 mismatch): Catnap suspenso (fail-closed)."
+                    .to_string(),
+            );
+        }
+
         if !force_manual && self.catnap.is_slice_in_backoff(&requested_kind) {
             return Ok(json!({
                 "status": "deferred",
@@ -910,12 +934,13 @@ impl EvolutiveHarnessService {
         let current_hour = chrono::Local::now().hour() as u8;
 
         if !force_manual {
-            let (allowed, reason) = self.catnap.evaluate_gate_for_slice(
+            let (allowed, reason) = self.catnap.evaluate_gate_for_slice_with_host_idle(
                 active_conns,
                 gpu_temp_c,
                 8.0,
                 current_hour,
                 Some(&requested_kind),
+                sample_host_idle_secs(),
             );
             if !allowed {
                 return Ok(json!({
@@ -924,15 +949,6 @@ impl EvolutiveHarnessService {
                     "reason": reason,
                 }));
             }
-        }
-
-        let pins = self.verify_constitutional_pins_fresh();
-        if pins.iter().any(|p| p.fail_closed_triggered) {
-            self.catnap.record_slice_failure(&requested_kind);
-            return Err(
-                "Integridade constitucional c1 falhou (SHA-256 mismatch): Catnap suspenso (fail-closed)."
-                    .to_string(),
-            );
         }
         let constitutional_sha = pins
             .first()
@@ -1401,7 +1417,9 @@ impl EvolutiveHarnessService {
         fs::create_dir_all(&target_dir).map_err(|e| e.to_string())?;
 
         let skill_path = target_dir.join("SKILL.md");
-        fs::write(&skill_path, skill_md.as_bytes()).map_err(|e| e.to_string())?;
+        souls_core::atomic_write_bytes(&skill_path, skill_md.as_bytes())
+            .await
+            .map_err(|e| e.to_string())?;
 
         let q_item = QuarantineItem {
             slug: slug.clone(),
@@ -1420,8 +1438,12 @@ impl EvolutiveHarnessService {
         };
         let meta_path = target_dir.join("quarantine_meta.json");
         let meta_pretty = serde_json::to_string_pretty(&q_item).unwrap_or_default() + "\n";
-        fs::write(meta_path, meta_pretty.replace("\r\n", "\n").as_bytes())
-            .map_err(|e| e.to_string())?;
+        souls_core::atomic_write_bytes(
+            &meta_path,
+            meta_pretty.replace("\r\n", "\n").as_bytes(),
+        )
+        .await
+        .map_err(|e| e.to_string())?;
 
         let quarantine_path_posix =
             normalize_posix_rel_path(&format!("skills_hub/quarantine/{slug}/SKILL.md"))
@@ -1493,7 +1515,9 @@ impl EvolutiveHarnessService {
             // Isolated test surface: install inside data_dir/approved_skills to keep workspace untouched
             let dest_dir = self.data_dir.join("approved_skills").join(&slug);
             fs::create_dir_all(&dest_dir).map_err(|e| e.to_string())?;
-            fs::write(dest_dir.join("SKILL.md"), lf_md.as_bytes()).map_err(|e| e.to_string())?;
+            souls_core::atomic_write_bytes(&dest_dir.join("SKILL.md"), lf_md.as_bytes())
+                .await
+                .map_err(|e| e.to_string())?;
             let _ = fs::remove_dir_all(&q_dir);
             json!({ "status": "approved", "targets": ["isolated_test"], "slug": slug })
         } else {

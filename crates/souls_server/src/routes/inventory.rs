@@ -12,8 +12,7 @@ use std::collections::{HashMap, HashSet};
 use std::convert::Infallible;
 use std::time::Duration;
 use tokio::task::JoinSet;
-use tokio_stream::wrappers::BroadcastStream;
-use tokio_stream::{Stream, StreamExt};
+use tokio_stream::Stream;
 
 use crate::state::AppState;
 use souls_llm_inventory::{
@@ -284,10 +283,8 @@ pub async fn inventory_recommendations_handler(
             state.hf_client.search_models_ext("Llama-3.2 GGUF", "downloads", 8),
         );
         let mut combined_raw = Vec::new();
-        for res in [qwen3, r1, gemma3, llama32] {
-            if let Ok(items) = res {
-                combined_raw.extend(items);
-            }
+        for items in [qwen3, r1, gemma3, llama32].into_iter().flatten() {
+            combined_raw.extend(items);
         }
         let discovered = hydrate_hf_catalog_items(
             &state.hf_client,
@@ -316,10 +313,8 @@ pub async fn inventory_recommendations_handler(
             state.hf_client.search_models_ext("DeepSeek", "recent", 6),
         );
         let mut raw_trending = Vec::new();
-        for res in [trend_res, recent_qwen, recent_r1] {
-            if let Ok(items) = res {
-                raw_trending.extend(items);
-            }
+        for items in [trend_res, recent_qwen, recent_r1].into_iter().flatten() {
+            raw_trending.extend(items);
         }
         let empty_set = HashSet::new();
         trending_catalog = hydrate_hf_catalog_items(
@@ -474,10 +469,8 @@ fn build_hf_search_query(raw_q: &str, param_filter: &str, task_filter: &str) -> 
         "14b" => parts.push("14B"),
         "32b" => parts.push("32B"),
         "70b_plus" => parts.push("70B"),
-        "fit_gpu" => {
-            if parts.is_empty() {
-                parts.push("Qwen3");
-            }
+        "fit_gpu" if parts.is_empty() => {
+            parts.push("Qwen3");
         }
         _ => {}
     }
@@ -864,16 +857,31 @@ pub async fn inventory_delete_model_handler(
 pub async fn inventory_download_stream_handler(
     State(state): State<AppState>,
 ) -> Sse<impl Stream<Item = Result<Event, Infallible>>> {
-    let rx = state.inventory_downloader.subscribe_progress();
-    let stream = BroadcastStream::new(rx).filter_map(|msg| match msg {
-        Ok(item) => {
-            let data = serde_json::to_string(&item).unwrap_or_default();
-            Some(Ok(Event::default().event("download_progress").data(data)))
+    let mut rx = state.inventory_downloader.subscribe_progress();
+    let mut shutdown_rx = state.subscribe_shutdown();
+    let (tx, out_rx) = tokio::sync::mpsc::channel::<Result<Event, Infallible>>(64);
+    tokio::spawn(async move {
+        loop {
+            tokio::select! {
+                _ = shutdown_rx.changed() => break,
+                res = rx.recv() => {
+                    match res {
+                        Ok(item) => {
+                            let data = serde_json::to_string(&item).unwrap_or_default();
+                            if tx.send(Ok(Event::default().event("download_progress").data(data))).await.is_err() {
+                                break;
+                            }
+                        }
+                        Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                        Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+                    }
+                }
+            }
         }
-        Err(_) => None,
     });
 
-    Sse::new(stream).keep_alive(KeepAlive::new().interval(Duration::from_secs(10)))
+    Sse::new(tokio_stream::wrappers::ReceiverStream::new(out_rx))
+        .keep_alive(KeepAlive::new().interval(Duration::from_secs(10)))
 }
 
 #[cfg(test)]

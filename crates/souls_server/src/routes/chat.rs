@@ -299,22 +299,18 @@ pub fn normalize_upstream_usage_and_cache(parsed: &mut Value) -> (Option<u32>, O
         .and_then(Value::as_u64)
         .map(|n| n as u32);
 
-    if let Some(cn) = cache_n {
-        if cn > 0 {
-            if parsed.get("usage").and_then(Value::as_object).is_some() {
-                if let Some(usage_obj) = parsed.get_mut("usage").and_then(Value::as_object_mut) {
-                    let details = usage_obj
-                        .entry("prompt_tokens_details")
-                        .or_insert_with(|| json!({}));
-                    if let Some(d_obj) = details.as_object_mut() {
-                        let existing = d_obj
-                            .get("cached_tokens")
-                            .and_then(Value::as_u64)
-                            .unwrap_or(0);
-                        if existing == 0 {
-                            d_obj.insert("cached_tokens".to_string(), json!(cn));
-                        }
-                    }
+    if let Some(cn) = cache_n.filter(|&n| n > 0) {
+        if let Some(usage_obj) = parsed.get_mut("usage").and_then(Value::as_object_mut) {
+            let details = usage_obj
+                .entry("prompt_tokens_details")
+                .or_insert_with(|| json!({}));
+            if let Some(d_obj) = details.as_object_mut() {
+                let existing = d_obj
+                    .get("cached_tokens")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(0);
+                if existing == 0 {
+                    d_obj.insert("cached_tokens".to_string(), json!(cn));
                 }
             }
         }
@@ -346,7 +342,7 @@ pub async fn chat_completions_handler(
     State(state): State<AppState>,
     Json(payload): Json<ChatCompletionRequest>,
 ) -> Response {
-    let _conn_guard = state.acquire_connection();
+    let conn_guard = state.acquire_connection();
 
     if payload.messages.is_empty() {
         return (
@@ -431,6 +427,7 @@ pub async fn chat_completions_handler(
     if payload.stream {
         handle_streaming_completion(
             state,
+            conn_guard,
             payload,
             prompt,
             model_name,
@@ -525,6 +522,7 @@ async fn ensure_upstream_warm_server_endpoint(
     None
 }
 
+#[allow(clippy::too_many_arguments)]
 fn spawn_outcome_recording(
     router: Arc<souls_model_router::ParetoBanditRouter>,
     completion_id: String,
@@ -709,6 +707,7 @@ async fn handle_sync_completion(
 #[allow(clippy::too_many_arguments)]
 async fn handle_streaming_completion(
     state: AppState,
+    conn_guard: crate::state::ConnectionGuard,
     payload: ChatCompletionRequest,
     prompt: String,
     model_name: String,
@@ -726,6 +725,7 @@ async fn handle_streaming_completion(
     let router = Arc::clone(&state.router);
 
     tokio::spawn(async move {
+        let _stream_guard = conn_guard;
         let client = reqwest::Client::new();
 
         // 1. Primary path: live SSE streaming passthrough from warm llama-server --jinja

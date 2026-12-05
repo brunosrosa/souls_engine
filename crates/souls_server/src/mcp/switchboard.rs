@@ -155,7 +155,7 @@ pub static CANONICAL_SKILLS: &[SkillMeta] = &[
         name: "souls-anthropophagy",
         description: "Motor soberano de Antropofagia Digital: enfileiramento de repositórios GitHub, Radar ETag ($0), Triagem Scout, Harvester estático (11 Blobs), Destilação, Swarm 3 Lentes, Síntese SGR (5 blocos), Dossiê 360° e promoção ao Hipocampo.",
         primary_tools: &["anthropophagy_enqueue", "anthropophagy_query", "anthropophagy_get_dossier", "anthropophagy_run_stage", "anthropophagy_promote_to_memory"],
-        keywords: &["antropofagia", "anthropophagy", "cannibal", "canibalizar", "dissect", "dissecar", "harvester", "dossier", "dossie", "verdict", "veredito", "github", "repo", "repos", "repositorio", "open-source", "opensource", "radar", "scout", "triage", "triagem", "distill", "swarm", "sgr", "score", "embargo", "spdx", "licenca"],
+        keywords: &["antropofagia", "anthropophagy", "cannibal", "canibalizar", "dissect", "dissecar", "harvester", "dossier", "dossie", "verdict", "veredito", "github", "repo", "repos", "repositorio", "opensource", "radar", "scout", "triage", "triagem", "distill", "swarm", "sgr", "score", "embargo", "spdx", "licenca", "license"],
     },
 ];
 
@@ -290,13 +290,12 @@ fn compute_semantic_score(
             "antropofagia" | "anthropophagy" | "cannibal" | "canibalizar" | "dissect" | "dissecar"
             | "harvester" | "dossier" | "dossie" | "verdict" | "veredito" | "github"
             | "repositorio" | "repositorios" | "opensource" | "scout" | "embargo" | "spdx"
-            | "licenca" => {
+            | "licenca" | "license"
                 if namespace == "anthropophagy"
                     || target_lower.contains("anthropophagy")
-                    || target_lower.contains("antropofagia")
-                {
-                    domain_boost = 1.8;
-                }
+                    || target_lower.contains("antropofagia") =>
+            {
+                domain_boost = 1.8;
             }
             _ => {}
         }
@@ -369,14 +368,7 @@ pub fn execute_stage1(
     // 2. Score tools with skill harmony boost
     let mut tool_scores: Vec<RankedTool> = all_tools
         .iter()
-        .filter(|t| {
-            if let Some(ns) = ns_active {
-                if !ns.eq_ignore_ascii_case(t.namespace) {
-                    return false;
-                }
-            }
-            true
-        })
+        .filter(|t| !ns_active.is_some_and(|ns| !ns.eq_ignore_ascii_case(t.namespace)))
         .map(|t| {
             let mut score = if query_tokens.is_empty() && ns_active.is_some() {
                 0.85

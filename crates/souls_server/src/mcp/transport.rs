@@ -12,7 +12,6 @@ use axum::response::{IntoResponse, Json, Response};
 use serde_json::{json, Value};
 use tokio::sync::mpsc;
 use tokio_stream::wrappers::ReceiverStream;
-use tokio_stream::StreamExt;
 use tracing::{debug, info, warn};
 
 use crate::mcp::dispatcher::dispatch_jsonrpc;
@@ -46,7 +45,7 @@ pub async fn mcp_get_handler(
     State(state): State<AppState>,
     headers: HeaderMap,
 ) -> Response {
-    let _guard = state.acquire_connection();
+    let guard = state.acquire_connection();
 
     let session_id = headers
         .get("Mcp-Session-Id")
@@ -67,9 +66,29 @@ pub async fn mcp_get_handler(
 
     info!("Streamable HTTP GET /mcp connected for session: {}", session.session_id);
 
-    let stream = ReceiverStream::new(rx).map(Ok::<Event, Infallible>);
+    let (out_tx, out_rx) = mpsc::channel::<Result<Event, Infallible>>(128);
+    let mut shutdown_rx = state.subscribe_shutdown();
+    tokio::spawn(async move {
+        let _guard = guard;
+        let mut rx = rx;
+        loop {
+            tokio::select! {
+                _ = shutdown_rx.changed() => break,
+                maybe_ev = rx.recv() => {
+                    match maybe_ev {
+                        Some(ev) => {
+                            if out_tx.send(Ok(ev)).await.is_err() {
+                                break;
+                            }
+                        }
+                        None => break,
+                    }
+                }
+            }
+        }
+    });
 
-    Sse::new(stream)
+    Sse::new(ReceiverStream::new(out_rx))
         .keep_alive(
             KeepAlive::new()
                 .interval(MCP_KEEP_ALIVE_INTERVAL)
@@ -82,7 +101,7 @@ pub async fn mcp_get_handler(
 pub async fn sse_legacy_handler(
     State(state): State<AppState>,
 ) -> Response {
-    let _guard = state.acquire_connection();
+    let guard = state.acquire_connection();
 
     let (tx, rx) = mpsc::channel::<Event>(128);
     let session = state.mcp_sessions.create_session(tx.clone()).await;
@@ -96,9 +115,29 @@ pub async fn sse_legacy_handler(
 
     let _ = tx.send(initial_event).await;
 
-    let stream = ReceiverStream::new(rx).map(Ok::<Event, Infallible>);
+    let (out_tx, out_rx) = mpsc::channel::<Result<Event, Infallible>>(128);
+    let mut shutdown_rx = state.subscribe_shutdown();
+    tokio::spawn(async move {
+        let _guard = guard;
+        let mut rx = rx;
+        loop {
+            tokio::select! {
+                _ = shutdown_rx.changed() => break,
+                maybe_ev = rx.recv() => {
+                    match maybe_ev {
+                        Some(ev) => {
+                            if out_tx.send(Ok(ev)).await.is_err() {
+                                break;
+                            }
+                        }
+                        None => break,
+                    }
+                }
+            }
+        }
+    });
 
-    Sse::new(stream)
+    Sse::new(ReceiverStream::new(out_rx))
         .keep_alive(
             KeepAlive::new()
                 .interval(MCP_KEEP_ALIVE_INTERVAL)

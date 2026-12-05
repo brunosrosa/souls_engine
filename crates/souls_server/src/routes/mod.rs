@@ -56,6 +56,10 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/v1/vault/sample-note", get(dashboard::vault_sample_note_handler))
         .route("/api/v1/system/agents-md", get(dashboard::agents_md_handler))
         .route("/api/v1/tools/catalog", get(dashboard::tools_catalog_handler))
+        .route(
+            "/api/v1/mcp/governance",
+            get(dashboard::mcp_governance_get_handler).post(dashboard::mcp_governance_post_handler),
+        )
         // Milestone v0.6.0: Skills Hub, Zero-Trust Explorer & Agentic Forge Endpoints
         .route("/api/v1/skills/installed", get(dashboard::skills_hub_list_handler))
         .route("/api/v1/skills/detail", get(dashboard::skills_hub_detail_handler))

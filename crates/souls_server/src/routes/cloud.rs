@@ -449,6 +449,20 @@ pub async fn hermes_customs_repair_handler(
     let mut login_hint: Option<String> = None;
     if let Some(ref prov) = payload.launch_login_provider {
         let canonical = crate::profiles::normalize_hermes_provider_and_route(prov, "").provider;
+        if canonical.is_empty()
+            || canonical.len() > 64
+            || !canonical
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+        {
+            return Err((
+                StatusCode::BAD_REQUEST,
+                Json(json!({
+                    "status": "error",
+                    "message": "Invalid provider identifier; allowed characters: ASCII alphanumeric, '_' and '-'."
+                })),
+            ));
+        }
         let cmd_str = format!("hermes login --provider {}", canonical);
         login_hint = Some(cmd_str.clone());
         let hermes_venv_bin = hermes_root
@@ -463,7 +477,11 @@ pub async fn hermes_customs_repair_handler(
         };
         #[cfg(target_os = "windows")]
         {
-            let ps_cmd = format!("& '{}' login --provider {}", binary.replace('\'', "''"), canonical);
+            let ps_cmd = format!(
+                "& '{}' login --provider '{}'",
+                binary.replace('\'', "''"),
+                canonical
+            );
             if std::process::Command::new("cmd")
                 .args([
                     "/C",

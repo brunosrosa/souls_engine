@@ -5,6 +5,7 @@
 //! Zero UI, Zero Systray, strictly ReFS/NVMe bare-metal execution.
 
 #![recursion_limit = "256"]
+#![forbid(unsafe_code)]
 
 pub mod anthropophagy_hub;
 pub mod google_hub;
@@ -63,27 +64,58 @@ pub fn resolve_data_dir() -> PathBuf {
     PathBuf::from("Z:/souls_engine/.souls_data")
 }
 
+fn run_short_command_bounded(program: &str, args: &[&str], timeout: std::time::Duration) {
+    let mut cmd = std::process::Command::new(program);
+    cmd.args(args)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    let Ok(mut child) = cmd.spawn() else {
+        return;
+    };
+    let started = std::time::Instant::now();
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => break,
+            Ok(None) => {
+                if started.elapsed() >= timeout {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(25));
+            }
+            Err(_) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                break;
+            }
+        }
+    }
+}
+
 /// Auto-attaches Dev Drive VHDX if target ReFS volume is unmounted.
 fn ensure_dev_drive_mounted(target_dir: &Path) {
     #[cfg(windows)]
     {
         let target_str = target_dir.to_string_lossy().to_uppercase();
-        if target_str.starts_with("Z:") || target_str.starts_with("Z:/") || target_str.starts_with("Z:\\") {
-            if !Path::new("Z:\\").exists() {
-                let vhdx = Path::new("C:\\dev_projects\\Souls_FORGE.vhdx");
-                if vhdx.exists() {
-                    tracing::warn!("Dev Drive Z:\\ is unmounted. Auto-attaching VHDX: {}", vhdx.display());
-                    let _ = std::process::Command::new("powershell")
-                        .stdin(std::process::Stdio::null())
-                        .args(&[
-                            "-NoProfile",
-                            "-NonInteractive",
-                            "-Command",
-                            "Mount-DiskImage -ImagePath 'C:\\dev_projects\\Souls_FORGE.vhdx' -NoDriveLetter:$false",
-                        ])
-                        .output();
-                    std::thread::sleep(std::time::Duration::from_millis(1500));
-                }
+        if (target_str.starts_with("Z:") || target_str.starts_with("Z:/") || target_str.starts_with("Z:\\"))
+            && !Path::new("Z:\\").exists()
+        {
+            let vhdx = Path::new("C:\\dev_projects\\Souls_FORGE.vhdx");
+            if vhdx.exists() {
+                tracing::warn!("Dev Drive Z:\\ is unmounted. Auto-attaching VHDX: {}", vhdx.display());
+                run_short_command_bounded(
+                    "powershell",
+                    &[
+                        "-NoProfile",
+                        "-NonInteractive",
+                        "-Command",
+                        "Mount-DiskImage -ImagePath 'C:\\dev_projects\\Souls_FORGE.vhdx' -NoDriveLetter:$false",
+                    ],
+                    std::time::Duration::from_secs(10),
+                );
+                std::thread::sleep(std::time::Duration::from_millis(1500));
             }
         }
     }
@@ -247,14 +279,16 @@ async fn main() -> ExitCode {
                 println!("Encerrando daemon Souls Engine...");
                 #[cfg(windows)]
                 {
-                    let _ = std::process::Command::new("taskkill")
-                        .stdin(std::process::Stdio::null())
-                        .args(&["/F", "/T", "/IM", "souls_server.exe"])
-                        .output();
-                    let _ = std::process::Command::new("taskkill")
-                        .stdin(std::process::Stdio::null())
-                        .args(&["/F", "/T", "/IM", "souls_engine.exe"])
-                        .output();
+                    run_short_command_bounded(
+                        "taskkill",
+                        &["/F", "/T", "/IM", "souls_server.exe"],
+                        std::time::Duration::from_secs(5),
+                    );
+                    run_short_command_bounded(
+                        "taskkill",
+                        &["/F", "/T", "/IM", "souls_engine.exe"],
+                        std::time::Duration::from_secs(5),
+                    );
                 }
                 println!("Comando de encerramento executado.");
                 return ExitCode::SUCCESS;
@@ -323,24 +357,34 @@ async fn main() -> ExitCode {
 
     // 10. Background lease sweeper for Research Hub (sweeps expired claimed missions every 60s)
     let research_for_sweeper = Arc::clone(&state.research);
+    let mut sweeper_shutdown = state.subscribe_shutdown();
     tokio::spawn(async move {
         let mut interval = tokio::time::interval(std::time::Duration::from_secs(60));
         loop {
-            interval.tick().await;
-            research_for_sweeper.sweep_expired_leases();
+            tokio::select! {
+                _ = sweeper_shutdown.changed() => break,
+                _ = interval.tick() => {
+                    research_for_sweeper.sweep_expired_leases();
+                }
+            }
         }
     });
 
     // 11. Proactive Google Pulse Heartbeat Loop (checks every 30s if dynamic cadence is due)
     let google_for_pulse = Arc::clone(&state.google_hub);
+    let mut pulse_shutdown = state.subscribe_shutdown();
     tokio::spawn(async move {
         let mut interval = tokio::time::interval(std::time::Duration::from_secs(30));
         interval.tick().await;
         loop {
-            interval.tick().await;
-            let now_ts = chrono::Utc::now().timestamp();
-            if google_for_pulse.pulse.is_due(now_ts) {
-                let _ = google_for_pulse.run_proactive_pulse_cycle(false).await;
+            tokio::select! {
+                _ = pulse_shutdown.changed() => break,
+                _ = interval.tick() => {
+                    let now_ts = chrono::Utc::now().timestamp();
+                    if google_for_pulse.pulse.is_due(now_ts) {
+                        let _ = google_for_pulse.run_proactive_pulse_cycle(false).await;
+                    }
+                }
             }
         }
     });
@@ -351,31 +395,70 @@ async fn main() -> ExitCode {
         .hydrate_catnap_today_from_db(&state.memory.pool())
         .await;
     let state_for_catnap = state.clone();
+    let mut catnap_shutdown = state.subscribe_shutdown();
     tokio::spawn(async move {
         let mut interval = tokio::time::interval(std::time::Duration::from_secs(45));
         interval.tick().await;
         loop {
-            interval.tick().await;
-            let cfg = state_for_catnap.evolutive_harness.catnap.get_config();
-            if cfg.enabled
-                && state_for_catnap.evolutive_harness.catnap.idle_elapsed_secs() >= cfg.min_idle_secs
-            {
-                let _ = state_for_catnap
-                    .evolutive_harness
-                    .run_catnap_micro_slice(&state_for_catnap, None, false)
-                    .await;
+            tokio::select! {
+                _ = catnap_shutdown.changed() => break,
+                _ = interval.tick() => {
+                    let cfg = state_for_catnap.evolutive_harness.catnap.get_config();
+                    let host_idle = crate::routes::harness::sample_host_idle_secs();
+                    if cfg.enabled
+                        && state_for_catnap
+                            .evolutive_harness
+                            .catnap
+                            .effective_idle_elapsed_secs(host_idle)
+                            >= cfg.min_idle_secs
+                    {
+                        let _ = state_for_catnap
+                            .evolutive_harness
+                            .run_catnap_micro_slice(&state_for_catnap, None, false)
+                            .await;
+                    }
+                }
             }
         }
     });
 
     // 13. Warm llama-server idle reaper loop (60s heartbeat -> evicts VRAM after idle timeout)
     let state_for_warm = state.clone();
+    let mut warm_shutdown = state.subscribe_shutdown();
     tokio::spawn(async move {
         let mut interval = tokio::time::interval(std::time::Duration::from_secs(60));
         interval.tick().await;
         loop {
-            interval.tick().await;
-            let _ = state_for_warm.runtime.warm_server().reap_if_idle().await;
+            tokio::select! {
+                _ = warm_shutdown.changed() => break,
+                _ = interval.tick() => {
+                    let _ = state_for_warm.runtime.warm_server().reap_if_idle().await;
+                }
+            }
+        }
+    });
+
+    // 14. NVML -> ParetoBandit Telemetry Feeder (2s heartbeat, lock-free atomic publish)
+    let runtime_for_telemetry = Arc::clone(&state.runtime);
+    let router_for_telemetry = Arc::clone(&state.router);
+    let mut telemetry_shutdown = state.subscribe_shutdown();
+    tokio::spawn(async move {
+        let mut interval = tokio::time::interval(std::time::Duration::from_secs(2));
+        loop {
+            tokio::select! {
+                _ = telemetry_shutdown.changed() => break,
+                _ = interval.tick() => {
+                    if let Ok(mut wd) = runtime_for_telemetry.watchdog().lock() {
+                        wd.sample_once();
+                        let snap = wd.snapshot();
+                        router_for_telemetry.set_gpu_telemetry(
+                            snap.gpu_temp_c,
+                            snap.vram_allocated_mb,
+                            snap.operational_zone,
+                        );
+                    }
+                }
+            }
         }
     });
 
@@ -384,12 +467,17 @@ async fn main() -> ExitCode {
     let _ = std::fs::write(&pid_file, std::process::id().to_string());
 
     // Run Axum with graceful shutdown on interrupt signal
+    let state_for_shutdown = state.clone();
     if let Err(err) = axum::serve(listener, app)
-        .with_graceful_shutdown(shutdown_signal())
+        .with_graceful_shutdown(async move {
+            shutdown_signal().await;
+            state_for_shutdown.trigger_shutdown();
+        })
         .await
     {
         eprintln!("Server runtime error: {err}");
     }
+    state.trigger_shutdown();
 
     let _ = state.runtime.warm_server().evict("daemon_shutdown").await;
 
@@ -464,6 +552,7 @@ mod tests {
             .expect("Failed to initialize isolated AnthropophagyService for tests"),
         );
 
+        let test_gov_path = test_harness_dir.join("mcp_governance.json");
         AppState::new(
             Arc::new(memory),
             runtime_arc,
@@ -471,6 +560,7 @@ mod tests {
             cloud_arena,
             anthropophagy,
         )
+        .with_mcp_governance_path(test_gov_path)
         .with_google_hub(Arc::new(crate::google_hub::GoogleHubService::new(test_google_dir)))
         .with_evolutive_harness(Arc::new(
             crate::routes::harness::EvolutiveHarnessService::new_isolated(test_harness_dir),
@@ -500,7 +590,11 @@ mod tests {
         assert_eq!(val["catnap_active"], false);
         assert!(val["hardware"]["vram_free_mb"].as_u64().unwrap() > 0);
         assert!(val["hardware"]["vram_usable_mb"].is_u64());
-        assert_eq!(val["hardware"]["operational_zone"], "Nominal");
+        let zone = val["hardware"]["operational_zone"].as_str().unwrap_or("");
+        assert!(
+            matches!(zone, "Nominal" | "Preventive" | "Critical"),
+            "Unexpected live NVML operational_zone: {zone}"
+        );
     }
 
     #[tokio::test]
@@ -2235,7 +2329,7 @@ model:
         assert_eq!(json_mcp["id"], 99);
         let projected_tools = json_mcp["result"]["tools"].as_array().unwrap();
         assert!(projected_tools.len() <= 3);
-        assert!(projected_tools.len() > 0);
+        assert!(!projected_tools.is_empty());
         assert!(json_mcp["result"]["switchboard"].is_object());
     }
 
@@ -3750,7 +3844,7 @@ model:
             .clone()
             .oneshot(
                 Request::builder()
-                    .uri(&format!("/api/v1/google/accounts/acct_work?state={pkce_state}"))
+                    .uri(format!("/api/v1/google/accounts/acct_work?state={pkce_state}"))
                     .method("DELETE")
                     .body(Body::empty())
                     .unwrap(),
@@ -3828,7 +3922,7 @@ model:
             .clone()
             .oneshot(
                 Request::builder()
-                    .uri(&format!("/api/v1/inbox/proposals/{prop_id}/approve"))
+                    .uri(format!("/api/v1/inbox/proposals/{prop_id}/approve"))
                     .method("POST")
                     .header("content-type", "application/json")
                     .body(Body::from(
@@ -3848,7 +3942,7 @@ model:
             .clone()
             .oneshot(
                 Request::builder()
-                    .uri(&format!("/api/v1/inbox/proposals/{prop_id}/approve"))
+                    .uri(format!("/api/v1/inbox/proposals/{prop_id}/approve"))
                     .method("POST")
                     .header("content-type", "application/json")
                     .body(Body::from(
@@ -3869,7 +3963,7 @@ model:
             .clone()
             .oneshot(
                 Request::builder()
-                    .uri(&format!("/api/v1/inbox/proposals/{prop_id}/approve"))
+                    .uri(format!("/api/v1/inbox/proposals/{prop_id}/approve"))
                     .method("POST")
                     .header("content-type", "application/json")
                     .body(Body::from(
@@ -4719,7 +4813,7 @@ model:
             .clone()
             .oneshot(
                 Request::builder()
-                    .uri(&format!(
+                    .uri(format!(
                         "/api/v1/google/forms/form_abc/responses?account_id=personal_1&api_base_override={mock_base}"
                     ))
                     .method("GET")
@@ -5101,6 +5195,66 @@ model:
             "Expected pending run scope chip in anthropophagy.html"
         );
 
+        // Turno F UI Audit regressions
+        let overview_html = include_str!("templates/tabs/overview.html");
+        let styles_css = include_str!("templates/styles.css");
+        for canonical_blob in souls_anthropophagy::CANONICAL_BLOB_TYPES {
+            assert!(
+                anthro_js.contains(canonical_blob),
+                "Expected canonical blob key '{canonical_blob}' in anthropophagy.js"
+            );
+        }
+        for stale_blob in ["blob_01_overview", "blob_10_sast_security_scan"] {
+            assert!(
+                !anthro_js.contains(stale_blob),
+                "Stale blob key '{stale_blob}' must not appear in anthropophagy.js"
+            );
+        }
+        assert!(
+            anthro_html.contains(r#"class="badge anthro-badge-warn" id="anthro-kpi-hitl""#)
+                && anthro_html.contains(r#"class="badge anthro-badge-ok" id="anthro-kpi-approved""#),
+            "KPI badges must use semantic warn/ok colors"
+        );
+        assert!(
+            overview_html.contains("switchTab('tab-anthropophagy')"),
+            "Overview Quick Actions must include shortcut to #tab-anthropophagy"
+        );
+        assert!(
+            styles_css.contains(".anthro-sidecars-grid { grid-template-columns: 1fr; }"),
+            "Responsive CSS must stack .anthro-sidecars-grid under max-width 1024px"
+        );
+        if let Some(pos) = styles_css.find(".anthro-drawer-header") {
+            let block = &styles_css[pos..styles_css.len().min(pos + 220)];
+            assert!(
+                block.contains("flex-wrap: wrap;"),
+                ".anthro-drawer-header must wrap cleanly on smaller viewports"
+            );
+        }
+        for forbidden_ui_jargon in [
+            "Automático (Pareto)",
+            "CLI Agêntica",
+            "Alerta Embargo",
+            "Restrição Red Line",
+            "Conceito Clean-Room",
+            "Modelos Frontier",
+        ] {
+            assert!(
+                !anthro_js.contains(forbidden_ui_jargon) && !anthro_html.contains(forbidden_ui_jargon),
+                "Primary UI must not expose internal jargon '{forbidden_ui_jargon}'"
+            );
+        }
+        for required_turno_f in [
+            "humanizeEssenceName",
+            "enum_list",
+            "anthro-error-callout",
+            "search_query",
+        ] {
+            assert!(
+                anthro_js.contains(required_turno_f),
+                "Expected Turno F improvement '{required_turno_f}' in anthropophagy.js"
+            );
+        }
+
         // Forbidden hardcodes check
         assert!(!html.contains("RTX 2060"));
         assert!(!html.contains("9980HK"));
@@ -5272,7 +5426,7 @@ model:
             .clone()
             .oneshot(
                 Request::builder()
-                    .uri(&format!("/api/v1/inbox/proposals/{prop_id}/approve"))
+                    .uri(format!("/api/v1/inbox/proposals/{prop_id}/approve"))
                     .method("POST")
                     .header("content-type", "application/json")
                     .body(Body::from(approve_req.to_string()))
@@ -8997,6 +9151,742 @@ telegram:
         assert_eq!(
             no_scope_val["result"]["structuredContent"]["code"],
             "scope_required"
+        );
+    }
+
+    #[tokio::test]
+    async fn test_v095_alfandega_turno_e_regressions() {
+        let state = create_test_state().await;
+        let app = build_router(state.clone());
+
+        // 1. Switchboard must NOT select souls-anthropophagy for generic "open file"
+        let (_, skill_open, _) =
+            crate::mcp::switchboard::execute_stage1("open file", None, 5);
+        assert_ne!(
+            skill_open.as_ref().map(|s| s.name.as_str()),
+            Some("souls-anthropophagy")
+        );
+
+        // 2. POST /decision rejects invalid Gate 1 -> Gate 2 transition with 409 Conflict
+        state
+            .anthropophagy
+            .store()
+            .upsert_repo_intake(
+                "acme/gate-conflict",
+                "https://github.com/acme/gate-conflict",
+                "audit_5e",
+                &[],
+                None,
+            )
+            .await
+            .unwrap();
+        let resp_gate = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/v1/anthropophagy/decision")
+                    .method("POST")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::json!({
+                            "project_name": "acme/gate-conflict",
+                            "decision": "approved_for_deep_analysis"
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resp_gate.status(), StatusCode::CONFLICT);
+
+        // 3. MCP anthropophagy_run_stage rejects string "estimate_only": "true" & unknown key
+        let res_bad_bool = crate::mcp::tools_anthropophagy::try_dispatch_anthropophagy_tool(
+            &state,
+            "anthropophagy_run_stage",
+            serde_json::json!({
+                "target_stage": "radar_only",
+                "all_eligible": true,
+                "estimate_only": "true"
+            })
+            .as_object()
+            .unwrap(),
+            None,
+        )
+        .await
+        .unwrap();
+        assert!(res_bad_bool.is_err());
+
+        let res_bad_key = crate::mcp::tools_anthropophagy::try_dispatch_anthropophagy_tool(
+            &state,
+            "anthropophagy_run_stage",
+            serde_json::json!({
+                "target_stage": "radar_only",
+                "all_eligible": true,
+                "estimateOnly": true
+            })
+            .as_object()
+            .unwrap(),
+            None,
+        )
+        .await
+        .unwrap();
+        assert!(res_bad_key.is_err());
+
+        // 4. MCP anthropophagy_query rejects invalid sort_by & unknown key
+        let res_bad_sort = crate::mcp::tools_anthropophagy::try_dispatch_anthropophagy_tool(
+            &state,
+            "anthropophagy_query",
+            serde_json::json!({ "sort_by": "non_existent_column" })
+                .as_object()
+                .unwrap(),
+            None,
+        )
+        .await
+        .unwrap();
+        assert!(res_bad_sort.is_err());
+
+        let res_bad_qkey = crate::mcp::tools_anthropophagy::try_dispatch_anthropophagy_tool(
+            &state,
+            "anthropophagy_query",
+            serde_json::json!({ "bogusParam": 123 })
+                .as_object()
+                .unwrap(),
+            None,
+        )
+        .await
+        .unwrap();
+        assert!(res_bad_qkey.is_err());
+
+        // 5. MCP anthropophagy_get_dossier omits debate/history by default and includes when requested
+        let dos_default = crate::mcp::tools_anthropophagy::try_dispatch_anthropophagy_tool(
+            &state,
+            "anthropophagy_get_dossier",
+            serde_json::json!({ "project_name": "acme/gate-conflict" })
+                .as_object()
+                .unwrap(),
+            None,
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        let obj_def = dos_default["structuredContent"].as_object().unwrap();
+        assert!(!obj_def.contains_key("debate"));
+        assert!(!obj_def.contains_key("history"));
+        assert_eq!(obj_def.get("debate_available").and_then(|v| v.as_bool()), Some(false));
+
+        let dos_full = crate::mcp::tools_anthropophagy::try_dispatch_anthropophagy_tool(
+            &state,
+            "anthropophagy_get_dossier",
+            serde_json::json!({
+                "project_name": "acme/gate-conflict",
+                "include_debate": true,
+                "include_history": true
+            })
+            .as_object()
+            .unwrap(),
+            None,
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        let obj_full = dos_full["structuredContent"].as_object().unwrap();
+        assert!(obj_full.contains_key("debate"));
+        assert!(obj_full.contains_key("history"));
+    }
+
+    #[tokio::test]
+    async fn test_v095_alfandega_turno_f_export_filters() {
+        let state = create_test_state().await;
+        let app = build_router(state.clone());
+
+        for (name, stars, lic) in [
+            ("acme/perm-fast", 500, souls_protocol::LicensePolicyStatus::Permissive),
+            ("acme/copyleft-heavy", 900, souls_protocol::LicensePolicyStatus::CopyleftViral),
+        ] {
+            let repo_url = format!("https://github.com/{name}");
+            state
+                .anthropophagy
+                .store()
+                .upsert_repo_intake(name, &repo_url, "export_f", &[], None)
+                .await
+                .unwrap();
+            let sol = souls_protocol::AnthropophagySolutionDto {
+                project_name: name.to_string(),
+                repo_url,
+                batch_id: "export_f".to_string(),
+                stars_count: stars,
+                spdx_license: if lic == souls_protocol::LicensePolicyStatus::Permissive {
+                    "MIT".to_string()
+                } else {
+                    "GPL-3.0-only".to_string()
+                },
+                license_policy_status: lic,
+                executive_verdict: format!("Veredito para {name}"),
+                ..Default::default()
+            };
+            state.anthropophagy.store().upsert_solution(&sol).await.unwrap();
+        }
+
+        let ok_resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/v1/anthropophagy/export?format=csv&search_query=perm&license_policy=permissive&sort_by=stars_count&sort_desc=true")
+                    .method("GET")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(ok_resp.status(), StatusCode::OK);
+        let csv_body = String::from_utf8(
+            to_bytes(ok_resp.into_body(), usize::MAX).await.unwrap().to_vec(),
+        )
+        .unwrap();
+        assert!(csv_body.contains("acme/perm-fast"));
+        assert!(!csv_body.contains("acme/copyleft-heavy"));
+
+        let bad_resp = app
+            .oneshot(
+                Request::builder()
+                    .uri("/api/v1/anthropophagy/export?format=csv&license_policy=bogus_policy")
+                    .method("GET")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(bad_resp.status(), StatusCode::BAD_REQUEST);
+    }
+
+    #[test]
+    fn test_t11_sanitize_api_base_override_blocks_ssrf() {
+        assert_eq!(
+            crate::google_hub::sanitize_api_base_override(Some("http://127.0.0.1:18080/api")),
+            Some("http://127.0.0.1:18080/api")
+        );
+        assert_eq!(
+            crate::google_hub::sanitize_api_base_override(Some("http://localhost:8080")),
+            Some("http://localhost:8080")
+        );
+        assert_eq!(
+            crate::google_hub::sanitize_api_base_override(Some("https://evil.example/api")),
+            None
+        );
+        assert_eq!(
+            crate::google_hub::sanitize_api_base_override(Some("http://169.254.169.254/latest/meta-data")),
+            None
+        );
+        assert_eq!(
+            crate::google_hub::sanitize_api_base_override(Some("http://127.0.0.1@evil.com/path")),
+            None
+        );
+    }
+
+    #[tokio::test]
+    async fn test_t11_agentic_cli_allowlist_and_workspace_confinement() {
+        let state = create_test_state().await;
+        let app = build_router(state);
+
+        // 1. REST rejects arbitrary CLI
+        let bad_cli_rest = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/v1/connections/cli/dispatch")
+                    .method("POST")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::json!({
+                            "cli": "powershell",
+                            "prompt": "whoami"
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(bad_cli_rest.status(), StatusCode::BAD_REQUEST);
+
+        // 2. REST rejects outside-workspace working_dir
+        let bad_dir_rest = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/v1/connections/cli/dispatch")
+                    .method("POST")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::json!({
+                            "cli": "codex",
+                            "prompt": "status",
+                            "working_dir": "C:\\Windows"
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(bad_dir_rest.status(), StatusCode::BAD_REQUEST);
+
+        // 3. MCP agentic_dispatch rejects arbitrary CLI
+        let bad_cli_mcp = app
+            .oneshot(
+                Request::builder()
+                    .uri("/mcp")
+                    .method("POST")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::json!({
+                            "jsonrpc": "2.0",
+                            "id": 701,
+                            "method": "tools/call",
+                            "params": {
+                                "name": "agentic_dispatch",
+                                "arguments": {
+                                    "cli": "cmd",
+                                    "prompt": "dir"
+                                }
+                            }
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(bad_cli_mcp.status(), StatusCode::OK);
+        let body: serde_json::Value =
+            serde_json::from_slice(&to_bytes(bad_cli_mcp.into_body(), usize::MAX).await.unwrap())
+                .unwrap();
+        assert!(body["error"].is_object());
+    }
+
+    #[tokio::test]
+    async fn test_t11_hermes_customs_repair_rejects_ps_injection() {
+        let state = create_test_state().await;
+        let app = build_router(state);
+
+        let resp = app
+            .oneshot(
+                Request::builder()
+                    .uri("/api/v1/hermes/customs/repair")
+                    .method("POST")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::json!({
+                            "launch_login_provider": "openai; calc.exe"
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn test_t11_inbox_proposals_redact_gravity_lock_token() {
+        let state = create_test_state().await;
+        let google_dir = state.google_hub.data_dir.clone();
+        let app = build_router(state);
+
+        let _ = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/v1/google/docs/scratchpad")
+                    .method("POST")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::json!({
+                            "doc_id": "doc_redact_t11",
+                            "op": "insert",
+                            "at_line": 1,
+                            "lines": ["Redaction check"]
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+
+        let push_resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/v1/google/docs/scratchpad/push")
+                    .method("POST")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::json!({
+                            "doc_id": "doc_redact_t11",
+                            "remote_baseline": "Old"
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(push_resp.status(), StatusCode::ACCEPTED);
+        let push_json: serde_json::Value =
+            serde_json::from_slice(&to_bytes(push_resp.into_body(), usize::MAX).await.unwrap())
+                .unwrap();
+        let prop_id = push_json["proposal"]["id"].as_str().unwrap().to_string();
+        assert!(push_json["proposal"]["gravity_lock_token"].as_str().is_some());
+
+        // Public list & get MUST redact gravity_lock_token
+        let list_resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/v1/inbox/proposals")
+                    .method("GET")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let list_json: serde_json::Value =
+            serde_json::from_slice(&to_bytes(list_resp.into_body(), usize::MAX).await.unwrap())
+                .unwrap();
+        assert!(list_json["proposals"][0]["gravity_lock_token"].is_null());
+
+        let get_resp = app
+            .oneshot(
+                Request::builder()
+                    .uri(format!("/api/v1/inbox/proposals/{prop_id}"))
+                    .method("GET")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let get_json: serde_json::Value =
+            serde_json::from_slice(&to_bytes(get_resp.into_body(), usize::MAX).await.unwrap())
+                .unwrap();
+        assert!(get_json["proposal"]["gravity_lock_token"].is_null());
+
+        let _ = std::fs::remove_dir_all(&google_dir);
+    }
+
+    #[tokio::test]
+    async fn test_t11_pulse_config_validate_rejects_invalid_values() {
+        let state = create_test_state().await;
+        let app = build_router(state);
+
+        let bad_resp = app
+            .oneshot(
+                Request::builder()
+                    .uri("/api/v1/google/pulse/config")
+                    .method("POST")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::json!({
+                            "quiet_hours_start": 30
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(bad_resp.status(), StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn test_t11_mcp_governance_disables_tool_and_persists() {
+        let state = create_test_state().await;
+        let app = build_router(state.clone());
+
+        let gov_resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/v1/mcp/governance")
+                    .method("POST")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::json!({
+                            "disabled_tools": ["repo_meta"],
+                            "domain_overrides": { "coding": "qwen3-coder" }
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(gov_resp.status(), StatusCode::OK);
+
+        // Disabled tool blocked on tools/call (-32010)
+        let call_resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/mcp")
+                    .method("POST")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::json!({
+                            "jsonrpc": "2.0",
+                            "id": 702,
+                            "method": "tools/call",
+                            "params": { "name": "repo_meta", "arguments": {} }
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let call_json: serde_json::Value =
+            serde_json::from_slice(&to_bytes(call_resp.into_body(), usize::MAX).await.unwrap())
+                .unwrap();
+        assert_eq!(call_json["error"]["code"], -32010);
+
+        // Excluded from tools/list full mode
+        let list_resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/mcp")
+                    .method("POST")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::json!({
+                            "jsonrpc": "2.0",
+                            "id": 703,
+                            "method": "tools/list",
+                            "params": { "full": true }
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let list_json: serde_json::Value =
+            serde_json::from_slice(&to_bytes(list_resp.into_body(), usize::MAX).await.unwrap())
+                .unwrap();
+        let has_repo_meta = list_json["result"]["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|t| t["name"] == "repo_meta");
+        assert!(!has_repo_meta);
+
+        // Catalog reports enabled: false and domain_overrides
+        let cat_resp = app
+            .oneshot(
+                Request::builder()
+                    .uri("/api/v1/tools/catalog")
+                    .method("GET")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let cat_json: serde_json::Value =
+            serde_json::from_slice(&to_bytes(cat_resp.into_body(), usize::MAX).await.unwrap())
+                .unwrap();
+        assert_eq!(cat_json["governance"]["domain_overrides"]["coding"], "qwen3-coder");
+        let cat_entry = cat_json["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|t| t["name"] == "repo_meta")
+            .unwrap();
+        assert_eq!(cat_entry["enabled"], false);
+    }
+
+    #[tokio::test]
+    async fn test_t11_merge_sessions_fuses_thoughts_and_persists() {
+        let state = create_test_state().await;
+        let app = build_router(state.clone());
+
+        for (sess, text) in [("src_a", "Hypothesis A"), ("src_b", "Hypothesis B")] {
+            let resp = app
+                .clone()
+                .oneshot(
+                    Request::builder()
+                        .uri("/mcp")
+                        .method("POST")
+                        .header("content-type", "application/json")
+                        .body(Body::from(
+                            serde_json::json!({
+                                "jsonrpc": "2.0",
+                                "id": 704,
+                                "method": "tools/call",
+                                "params": {
+                                    "name": "thinking",
+                                    "arguments": {
+                                        "session_id": sess,
+                                        "thought": text,
+                                        "thought_number": 1,
+                                        "total_thoughts": 1,
+                                        "next_thought_needed": false
+                                    }
+                                }
+                            })
+                            .to_string(),
+                        ))
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(resp.status(), StatusCode::OK);
+        }
+
+        let merge_resp = app
+            .oneshot(
+                Request::builder()
+                    .uri("/mcp")
+                    .method("POST")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::json!({
+                            "jsonrpc": "2.0",
+                            "id": 705,
+                            "method": "tools/call",
+                            "params": {
+                                "name": "merge_sessions",
+                                "arguments": {
+                                    "source_sessions": ["src_a", "src_b"],
+                                    "target_session": "merged_target"
+                                }
+                            }
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let merge_json: serde_json::Value =
+            serde_json::from_slice(&to_bytes(merge_resp.into_body(), usize::MAX).await.unwrap())
+                .unwrap();
+        assert_eq!(merge_json["result"]["structuredContent"]["merged_thoughts_count"], 2);
+        assert_eq!(merge_json["result"]["structuredContent"]["total_target_thoughts"], 2);
+
+        let loaded = souls_memory::ThinkingEngine::load_from_db(&state.memory.pool(), "merged_target")
+            .await
+            .unwrap()
+            .expect("merged session must be persisted in SQLite");
+        assert_eq!(loaded.thoughts().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn test_t11_vault_sanitize_generic_pii_without_hardcodes() {
+        let state = create_test_state().await;
+        let app = build_router(state);
+
+        let resp = app
+            .oneshot(
+                Request::builder()
+                    .uri("/api/v1/vault/sanitize")
+                    .method("POST")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::json!({
+                            "text": "Paciente: Maria Oliveira | CPF: 111.222.333-44 | E-mail: maria@hospital.org | CNPJ: 12.345.678/0001-99 | Tel: (11) 98765-4321 | CRM: 99123-RJ | Conta: 44556-7",
+                            "privacy_mode": "strict_local"
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        let json_val: serde_json::Value =
+            serde_json::from_slice(&to_bytes(resp.into_body(), usize::MAX).await.unwrap())
+                .unwrap();
+        let out = json_val["sanitized_text"].as_str().unwrap();
+        assert!(!out.contains("Maria Oliveira"));
+        assert!(!out.contains("111.222.333-44"));
+        assert!(!out.contains("maria@hospital.org"));
+        assert!(!out.contains("12.345.678/0001-99"));
+        assert!(!out.contains("98765-4321"));
+        assert!(!out.contains("99123-RJ"));
+        assert!(!out.contains("44556-7"));
+        assert!(out.contains("[TITULAR_PROTEGIDO]"));
+        assert!(out.contains("[CPF_PROTEGIDO]"));
+        assert!(out.contains("[EMAIL_PROTEGIDO]"));
+        assert!(out.contains("[CNPJ_PROTEGIDO]"));
+        assert!(out.contains("[TELEFONE_PROTEGIDO]"));
+    }
+
+    #[test]
+    fn test_t12_frontend_ux_and_zero_teatro_gates() {
+        let html = crate::templates::DASHBOARD_HTML;
+
+        // Zero hardcoded PII, simulated stubs, or orphan controls
+        assert!(!html.contains("Bruno Rosa"));
+        assert!(!html.contains("bruno@gmail.com"));
+        assert!(!html.contains("modo simulado"));
+        assert!(!html.contains("Modo Offline / Sem OAuth"));
+        assert!(!html.contains("OAuth2 Google ainda nao conectado nesta conta"));
+        assert!(!html.contains(r#"id="nb-backend-select""#));
+        assert!(!html.contains(r#"href="${c.url}""#));
+        assert!(html.contains("function safeHttpUrl"));
+        assert!(html.contains(r#"id="arena-batch-modal" class="modal-backdrop" role="dialog" aria-modal="true""#));
+
+        // Unique sort-ind-name ID & renamed skills sort indicator
+        assert_eq!(
+            html.match_indices(r#"id="sort-ind-name""#).count(),
+            1,
+            "Duplicate id='sort-ind-name' found in compiled DASHBOARD_HTML"
+        );
+        assert!(html.contains(r#"id="skills-sort-ind-name""#));
+
+        // Real functional bindings & a11y
+        assert!(html.contains("addEventListener('download_progress'"));
+        assert!(html.contains("function renderHighlightedEpistemicReport"));
+        assert!(html.contains("/api/v1/mcp/governance"));
+        assert!(html.contains(r#"role="dialog" aria-modal="true""#));
+        assert!(html.contains("closeAllOpenModalsOnEscape"));
+
+        // Zero hardcoded legacy 55/47 tool labels; dynamic 104-tool catalog & delegated namespace filters
+        assert!(!html.contains("55 Ferramentas Nativas"));
+        assert!(!html.contains("de 55 ferramentas"));
+        assert!(!html.contains("Todas (55)"));
+        assert!(!html.contains("Sob Demanda (47)"));
+        assert!(html.contains(r#"id="tools-total-count-label""#));
+        assert!(html.contains("data-tools-ns"));
+
+        // Zero inline style="..." across all HTML partial templates
+        let templates_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("src")
+            .join("templates");
+        fn collect_html_inline_styles(dir: &std::path::Path, violations: &mut Vec<String>) {
+            if let Ok(entries) = std::fs::read_dir(dir) {
+                for entry in entries.flatten() {
+                    let p = entry.path();
+                    if p.is_dir() {
+                        collect_html_inline_styles(&p, violations);
+                    } else if p.extension().and_then(|e| e.to_str()) == Some("html") {
+                        if let Ok(content) = std::fs::read_to_string(&p) {
+                            if content.contains(r#"style=""#) {
+                                violations.push(p.display().to_string());
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        let mut violations = Vec::new();
+        collect_html_inline_styles(&templates_dir, &mut violations);
+        assert!(
+            violations.is_empty(),
+            "Inline style attributes found in HTML templates: {:?}",
+            violations
         );
     }
 }

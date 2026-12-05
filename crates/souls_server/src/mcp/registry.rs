@@ -1848,8 +1848,8 @@ fn build_canonical_tools() -> Vec<ToolMeta> {
                         "description": "Campo de ordenação (ex.: score_overall_fit, stars_count, updated_at)."
                     },
                     "sort_desc": { "type": "boolean", "default": true, "description": "Ordenar em ordem decrescente." },
-                    "limit": { "type": "integer", "default": 25, "description": "Máximo de itens retornados (1..200)." },
-                    "offset": { "type": "integer", "default": 0, "description": "Deslocamento de paginação." },
+                    "limit": { "type": "integer", "minimum": 1, "maximum": 200, "default": 25, "description": "Máximo de itens retornados (1..200)." },
+                    "offset": { "type": "integer", "minimum": 0, "default": 0, "description": "Deslocamento de paginação." },
                     "compact": { "type": "boolean", "default": true, "description": "Retorna projeção compacta de veredito e scores para economizar tokens." }
                 },
                 "additionalProperties": false
@@ -1866,6 +1866,8 @@ fn build_canonical_tools() -> Vec<ToolMeta> {
                     "project_name": { "type": "string", "description": "Identificador canônico owner/repo." },
                     "include_blobs": { "type": "boolean", "default": false, "description": "Inclui conteúdo completo dos 11 Blobs estáticos." },
                     "include_essences": { "type": "boolean", "default": false, "description": "Inclui as 10 Essências destiladas completas." },
+                    "include_debate": { "type": "boolean", "default": false, "description": "Inclui a transcrição JSON completa das 3 Lentes do Swarm." },
+                    "include_history": { "type": "boolean", "default": false, "description": "Inclui todos os snapshots históricos de reanálise." },
                     "include_markdown": { "type": "boolean", "default": false, "description": "Inclui o Spec Dossier completo em Markdown pronto para especificação." }
                 },
                 "required": ["project_name"],

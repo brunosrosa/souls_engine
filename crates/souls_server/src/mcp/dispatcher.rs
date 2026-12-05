@@ -64,7 +64,12 @@ pub fn validate_refs_path(path_str: &str) -> Result<(), McpDomainError> {
 fn validate_tool_arguments_paths(args: &serde_json::Map<String, Value>) -> Result<(), McpDomainError> {
     for (k, v) in args {
         let k_lower = k.to_lowercase();
-        if (k_lower.contains("path") || k_lower.contains("dir") || k_lower.contains("file")) && v.is_string() {
+        if (k_lower.contains("path")
+            || k_lower.contains("dir")
+            || k_lower.contains("file")
+            || k_lower == "cwd")
+            && v.is_string()
+        {
             if let Some(path_str) = v.as_str() {
                 validate_refs_path(path_str)?;
             }
@@ -155,6 +160,7 @@ pub async fn dispatch_jsonrpc(
                     let tools_json: Vec<Value> = decision
                         .tools
                         .into_iter()
+                        .filter(|t| !state.mcp_governance.is_tool_disabled(&t.name))
                         .map(|t| {
                             json!({
                                 "name": t.name,
@@ -175,10 +181,26 @@ pub async fn dispatch_jsonrpc(
                         }
                     }))
                 } else {
-                    Ok(list_tools(full_mode))
+                    let mut val = list_tools(full_mode);
+                    if let Some(arr) = val.get_mut("tools").and_then(Value::as_array_mut) {
+                        arr.retain(|t| {
+                            t.get("name")
+                                .and_then(Value::as_str)
+                                .is_none_or(|n| !state.mcp_governance.is_tool_disabled(n))
+                        });
+                    }
+                    Ok(val)
                 }
             } else {
-                Ok(list_tools(full_mode))
+                let mut val = list_tools(full_mode);
+                if let Some(arr) = val.get_mut("tools").and_then(Value::as_array_mut) {
+                    arr.retain(|t| {
+                        t.get("name")
+                            .and_then(Value::as_str)
+                            .is_none_or(|n| !state.mcp_governance.is_tool_disabled(n))
+                    });
+                }
+                Ok(val)
             }
         }
 
@@ -204,6 +226,15 @@ pub async fn dispatch_jsonrpc(
             };
 
             let norm_tool = normalize_tool_name(raw_tool_name);
+            if state.mcp_governance.is_tool_disabled(norm_tool) {
+                return Some(serde_json::to_value(JsonRpcResponse::<()>::error(
+                    id,
+                    JsonRpcError::new(
+                        -32010,
+                        format!("Tool '{norm_tool}' is disabled by MCP Governance policy"),
+                    ),
+                )).unwrap_or_default());
+            }
             let empty_map = serde_json::Map::new();
             let args = params_obj
                 .get("arguments")
@@ -346,8 +377,8 @@ pub async fn dispatch_jsonrpc(
                 "callees" => handlers::handle_callees(state, args).map_err(|e| e.to_jsonrpc_error()),
                 "get_ast" => handlers::handle_get_ast(state, args).map_err(|e| e.to_jsonrpc_error()),
                 "delta_diff" => handlers::handle_delta_diff(state, args).map_err(|e| e.to_jsonrpc_error()),
-                "edit" => handlers::handle_edit(state, args).map_err(|e| e.to_jsonrpc_error()),
-                "replace" => handlers::handle_replace(state, args).map_err(|e| e.to_jsonrpc_error()),
+                "edit" => handlers::handle_edit(state, args).await.map_err(|e| e.to_jsonrpc_error()),
+                "replace" => handlers::handle_replace(state, args).await.map_err(|e| e.to_jsonrpc_error()),
                 "repo_heatmap" => handlers::handle_repo_heatmap(state, args).map_err(|e| e.to_jsonrpc_error()),
                 "repo_impact" => handlers::handle_repo_impact(state, args).map_err(|e| e.to_jsonrpc_error()),
                 "intent" => {
@@ -562,14 +593,29 @@ pub async fn dispatch_jsonrpc(
                     };
                     let kind = match cli_str.to_ascii_lowercase().as_str() {
                         "agy" | "antigravity" => souls_core::harness::AgenticCliKind::Antigravity,
-                        "claude" | "claudecode" => souls_core::harness::AgenticCliKind::ClaudeCode,
+                        "claude" | "claudecode" | "claude-code" => souls_core::harness::AgenticCliKind::ClaudeCode,
                         "codex" => souls_core::harness::AgenticCliKind::Codex,
-                        other => souls_core::harness::AgenticCliKind::Custom(other.to_string()),
+                        other => {
+                            return Some(serde_json::to_value(JsonRpcResponse::<()>::error(
+                                id,
+                                JsonRpcError::new(-32602, format!("Unsupported CLI '{other}'; allowed: agy, claude, codex")),
+                            )).unwrap_or_default());
+                        }
                     };
-                    let cwd = args.get("working_dir")
-                        .and_then(Value::as_str)
-                        .map(std::path::PathBuf::from)
-                        .unwrap_or_else(|| std::path::PathBuf::from(r"Z:\souls_engine"));
+                    let cwd = match args.get("working_dir").and_then(Value::as_str) {
+                        Some(dir_str) if !dir_str.trim().is_empty() => {
+                            match souls_core::fs::resolve_workspace_path(dir_str.trim()) {
+                                Ok(safe) => safe,
+                                Err(_) => {
+                                    return Some(serde_json::to_value(JsonRpcResponse::<()>::error(
+                                        id,
+                                        McpDomainError::RefsPathLeakViolation.into(),
+                                    )).unwrap_or_default());
+                                }
+                            }
+                        }
+                        _ => std::path::PathBuf::from(r"Z:\souls_engine"),
+                    };
                     let timeout = args.get("timeout_secs").and_then(Value::as_u64).unwrap_or(300);
                     let auto_restore = args.get("auto_restore").and_then(Value::as_bool).unwrap_or(true);
 

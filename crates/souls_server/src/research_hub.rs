@@ -58,9 +58,10 @@ pub fn is_valid_run_id(id: &str) -> bool {
 // DOMAIN MODELS & ENUMS
 // ============================================================================
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum MissionStatus {
+    #[default]
     Draft,
     Queued,
     Claimed,
@@ -74,24 +75,13 @@ pub enum MissionStatus {
     Cancelled,
 }
 
-impl Default for MissionStatus {
-    fn default() -> Self {
-        MissionStatus::Draft
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum EffortLevel {
     L1FactFinding,
+    #[default]
     L2Comparative,
     L3Exhaustive,
-}
-
-impl Default for EffortLevel {
-    fn default() -> Self {
-        EffortLevel::L2Comparative
-    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -687,7 +677,7 @@ impl ResearchIndex {
             let path = dir.join("events.jsonl");
             if let Ok(file) = File::open(path) {
                 let reader = BufReader::new(file);
-                for line in reader.lines().flatten() {
+                for line in reader.lines().map_while(Result::ok) {
                     if let Ok(ev) = serde_json::from_str::<ResearchTimelineEvent>(&line) {
                         events.push(ev);
                     }
@@ -1566,6 +1556,7 @@ impl ResearchIndex {
     }
 
     /// Heartbeat or progress update from claiming agent.
+    #[allow(clippy::too_many_arguments)]
     pub fn record_agent_event(
         &self,
         run_id: &str,
@@ -1822,10 +1813,12 @@ pub fn create_mission_record(brief: ResearchBrief, cap_usd: Option<f64>) -> Miss
     let run_id = format!("{}-{}", now.format("%Y%m%d-%H%M%S"), slug);
     let finops = estimate_finops(&brief);
 
-    let mut budget = BudgetEnvelope::default();
-    budget.cap_usd = cap_usd.unwrap_or(finops.cap_usd);
-    budget.est_usd_low = finops.est_usd_low;
-    budget.est_usd_high = finops.est_usd_high;
+    let budget = BudgetEnvelope {
+        cap_usd: cap_usd.unwrap_or(finops.cap_usd),
+        est_usd_low: finops.est_usd_low,
+        est_usd_high: finops.est_usd_high,
+        ..Default::default()
+    };
 
     MissionRecord {
         run_id,
@@ -2317,22 +2310,40 @@ fn sanitize_slug(input: &str) -> String {
 }
 
 pub fn atomic_write_file(path: &Path, content: &[u8]) -> Result<(), String> {
-    let parent = path.parent().ok_or_else(|| "Caminho sem diretório pai".to_string())?;
-    let tmp_path = parent.join(format!(".tmp_{}", Utc::now().timestamp_nanos_opt().unwrap_or(0)));
+    let parent = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .ok_or_else(|| "Caminho sem diretório pai".to_string())?;
+    if !parent.exists() {
+        fs::create_dir_all(parent)
+            .map_err(|e| format!("Falha ao preparar diretório {}: {e}", parent.display()))?;
+    }
+    let tmp_path = parent.join(format!(
+        ".tmp_{}_{}",
+        std::process::id(),
+        Utc::now().timestamp_nanos_opt().unwrap_or(0)
+    ));
 
-    let mut file = File::create(&tmp_path)
-        .map_err(|e| format!("Falha ao criar arquivo temporário {}: {e}", tmp_path.display()))?;
+    {
+        let mut file = File::create(&tmp_path)
+            .map_err(|e| format!("Falha ao criar arquivo temporário {}: {e}", tmp_path.display()))?;
+        file.write_all(content)
+            .map_err(|e| format!("Falha ao escrever em {}: {e}", tmp_path.display()))?;
+        file.sync_all()
+            .map_err(|e| format!("Falha ao descarregar buffer em {}: {e}", tmp_path.display()))?;
+    }
 
-    file.write_all(content)
-        .map_err(|e| format!("Falha ao escrever em {}: {e}", tmp_path.display()))?;
-
-    file.flush()
-        .map_err(|e| format!("Falha ao descarregar buffer em {}: {e}", tmp_path.display()))?;
-
-    drop(file);
-
-    fs::rename(&tmp_path, path)
-        .map_err(|e| format!("Falha ao renomear {} para {}: {e}", tmp_path.display(), path.display()))?;
+    if let Err(rename_err) = fs::rename(&tmp_path, path) {
+        if let Err(copy_err) = fs::copy(&tmp_path, path) {
+            let _ = fs::remove_file(&tmp_path);
+            return Err(format!(
+                "Falha ao renomear {} para {} ({rename_err}; copy fallback: {copy_err})",
+                tmp_path.display(),
+                path.display()
+            ));
+        }
+        let _ = fs::remove_file(&tmp_path);
+    }
 
     Ok(())
 }
@@ -2499,7 +2510,7 @@ mod tests {
 
         // 9. Fase 3: Myers Diff between versions
         let diff_res = index.diff_mission_versions(&created.run_id, None).unwrap();
-        assert!(diff_res.diff_lines.len() >= 1);
+        assert!(!diff_res.diff_lines.is_empty());
 
         // 10. Fase 3: Promotion to Obsidian with PII sanitization
         let promo = index.promote_to_obsidian_and_hippocampus(&created.run_id, true, true, false).unwrap();

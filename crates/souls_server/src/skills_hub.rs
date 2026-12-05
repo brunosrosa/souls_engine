@@ -2064,7 +2064,7 @@ pub fn list_skill_history(roots: &SkillsHubRoots, slug: &str) -> Vec<SkillHistor
         });
     }
 
-    out.sort_by(|a, b| b.timestamp_epoch.cmp(&a.timestamp_epoch));
+    out.sort_by_key(|a| std::cmp::Reverse(a.timestamp_epoch));
     out
 }
 
@@ -3289,7 +3289,7 @@ pub fn list_quarantine_items(roots: &SkillsHubRoots) -> Vec<QuarantineItem> {
             }
         }
     }
-    items.sort_by(|a, b| b.fetched_at_epoch.cmp(&a.fetched_at_epoch));
+    items.sort_by_key(|a| std::cmp::Reverse(a.fetched_at_epoch));
     items
 }
 
@@ -3316,10 +3316,8 @@ pub fn clear_all_quarantine_items(roots: &SkillsHubRoots) -> Result<usize, Strin
     let mut count = 0;
     let rd = fs::read_dir(&q_dir).map_err(|e| format!("Falha ao listar diretório de quarentena: {e}"))?;
     for entry in rd.flatten() {
-        if entry.path().is_dir() {
-            if fs::remove_dir_all(entry.path()).is_ok() {
-                count += 1;
-            }
+        if entry.path().is_dir() && fs::remove_dir_all(entry.path()).is_ok() {
+            count += 1;
         }
     }
     info!(cleared_count = count, "Fila de quarentena limpa na totalidade");
@@ -4088,7 +4086,7 @@ mod tests {
 name: financial-audit\n\
 description: \"Audit ledger CSV rows with strict reconciliation.\"\n\
 version: 1.0.0\n\
-author: Bruno Rosa, Souls Engine\n\
+author: Souls Engine\n\
 license: MIT\n\
 platforms: [windows, linux]\n\
 metadata:\n  \

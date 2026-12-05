@@ -835,12 +835,19 @@ pub async fn oauth_start_handler(
         redirect_uri.clone(),
         scopes.clone(),
     );
-    if req.auth_endpoint_override.is_some() || req.token_endpoint_override.is_some() {
-        let auth_ep = req
-            .auth_endpoint_override
+    let safe_auth_override = crate::google_hub::sanitize_api_base_override(
+        req.auth_endpoint_override.as_deref(),
+    )
+    .map(str::to_string);
+    let safe_token_override = crate::google_hub::sanitize_api_base_override(
+        req.token_endpoint_override.as_deref(),
+    )
+    .map(str::to_string);
+
+    if safe_auth_override.is_some() || safe_token_override.is_some() {
+        let auth_ep = safe_auth_override
             .unwrap_or_else(|| cfg.auth_endpoint.clone());
-        let token_ep = req
-            .token_endpoint_override
+        let token_ep = safe_token_override
             .clone()
             .unwrap_or_else(|| cfg.token_endpoint.clone());
         cfg = cfg.with_endpoints(auth_ep, token_ep);
@@ -869,7 +876,7 @@ pub async fn oauth_start_handler(
                 account_id: req.account_id,
                 client_id: configured_client_id.clone(),
                 client_secret,
-                token_endpoint: req.token_endpoint_override,
+                token_endpoint: safe_token_override,
                 scopes,
             },
         )
@@ -980,9 +987,13 @@ pub async fn oauth_callback_handler(
         .map(|m| m.scopes.clone())
         .unwrap_or_default();
     let mut cfg = OAuth2Config::google_default(cid.clone(), client_secret.clone(), pending.redirect_uri.clone(), scopes.clone());
-    if let Some(ref token_ep) = meta.as_ref().and_then(|m| m.token_endpoint.clone()) {
-        let auth_ep = cfg.auth_endpoint.clone();
-        cfg = cfg.with_endpoints(auth_ep, token_ep.clone());
+    if let Some(ref raw_token_ep) = meta.as_ref().and_then(|m| m.token_endpoint.clone()) {
+        if let Some(safe_token_ep) =
+            crate::google_hub::sanitize_api_base_override(Some(raw_token_ep.as_str()))
+        {
+            let auth_ep = cfg.auth_endpoint.clone();
+            cfg = cfg.with_endpoints(auth_ep, safe_token_ep.to_string());
+        }
     }
 
     let http = reqwest::Client::new();
@@ -1129,8 +1140,8 @@ pub async fn nlm_login_handler(
             let mut cmd = std::process::Command::new(&path_clone);
             cmd.args(["login", "--check"])
                 .stdin(std::process::Stdio::null())
-                .stdout(std::process::Stdio::piped())
-                .stderr(std::process::Stdio::piped());
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null());
             let Ok(mut child) = cmd.spawn() else {
                 return false;
             };
@@ -1146,7 +1157,11 @@ pub async fn nlm_login_handler(
                         }
                         std::thread::sleep(std::time::Duration::from_millis(50));
                     }
-                    Err(_) => return false,
+                    Err(_) => {
+                        let _ = child.kill();
+                        let _ = child.wait();
+                        return false;
+                    }
                 }
             }
         })
@@ -1667,7 +1682,7 @@ pub async fn gmail_draft_handler(
                     "to": payload.to,
                     "subject": payload.subject,
                     "body": payload.body,
-                    "api_base_override": payload.api_base_override
+                    "api_base_override": crate::google_hub::sanitize_api_base_override(payload.api_base_override.as_deref())
                 }),
                 ttl_secs: 600,
             };
@@ -1769,7 +1784,7 @@ pub async fn gmail_bulk_handler(
                     "ids": payload.ids,
                     "add_labels": payload.add_labels,
                     "remove_labels": payload.remove_labels,
-                    "api_base_override": payload.api_base_override
+                    "api_base_override": crate::google_hub::sanitize_api_base_override(payload.api_base_override.as_deref())
                 }),
                 ttl_secs: 600,
             };
@@ -1844,7 +1859,7 @@ pub async fn gmail_send_handler(
             "to": payload.to,
             "subject": payload.subject,
             "body": payload.body,
-            "api_base_override": payload.api_base_override
+            "api_base_override": crate::google_hub::sanitize_api_base_override(payload.api_base_override.as_deref())
         }),
         ttl_secs: 600,
     };
@@ -2003,7 +2018,7 @@ pub async fn calendar_create_event_handler(
                     "location": payload.location,
                     "attendees": payload.attendees,
                     "send_updates": send_updates,
-                    "api_base_override": payload.api_base_override
+                    "api_base_override": crate::google_hub::sanitize_api_base_override(payload.api_base_override.as_deref())
                 }),
                 ttl_secs: 600,
             };
@@ -2219,7 +2234,7 @@ pub async fn drive_action_handler(
                     "role": payload.role,
                     "perm_type": payload.perm_type,
                     "email_address": payload.email_address,
-                    "api_base_override": payload.api_base_override
+                    "api_base_override": crate::google_hub::sanitize_api_base_override(payload.api_base_override.as_deref())
                 }),
                 ttl_secs: 600,
             };
@@ -2495,7 +2510,7 @@ pub async fn docs_scratchpad_push_handler(
                 myers_diff: None,
                 payload_json: json!({
                     "doc_id": payload.doc_id,
-                    "api_base_override": payload.api_base_override
+                    "api_base_override": crate::google_hub::sanitize_api_base_override(payload.api_base_override.as_deref())
                 }),
                 ttl_secs: 600,
             };
@@ -2612,7 +2627,7 @@ pub async fn sheets_write_handler(
             "spreadsheet_id": payload.spreadsheet_id,
             "range": payload.range,
             "values": payload.values,
-            "api_base_override": payload.api_base_override
+            "api_base_override": crate::google_hub::sanitize_api_base_override(payload.api_base_override.as_deref())
         }),
         ttl_secs: 600,
     };
@@ -2677,7 +2692,7 @@ pub async fn slides_plan_handler(
                 myers_diff: None,
                 payload_json: json!({
                     "plan": plan,
-                    "api_base_override": payload.api_base_override
+                    "api_base_override": crate::google_hub::sanitize_api_base_override(payload.api_base_override.as_deref())
                 }),
                 ttl_secs: 600,
             };
@@ -2739,7 +2754,7 @@ pub async fn tasks_list_handler(
         );
     };
 
-    let client = match query.api_base_override.as_deref() {
+    let client = match crate::google_hub::sanitize_api_base_override(query.api_base_override.as_deref()) {
         Some(base) => GoogleTasksClient::with_base_url(base),
         None => GoogleTasksClient::new(),
     };
@@ -2809,7 +2824,7 @@ pub async fn tasks_mutate_handler(
                     "notes": payload.notes,
                     "due_rfc3339": payload.due_rfc3339,
                     "task_id": payload.task_id,
-                    "api_base_override": payload.api_base_override
+                    "api_base_override": crate::google_hub::sanitize_api_base_override(payload.api_base_override.as_deref())
                 }),
                 ttl_secs: 600,
             };
@@ -2822,7 +2837,7 @@ pub async fn tasks_mutate_handler(
                     Json(json!({ "status": "unauthorized", "message": "No active OAuth token configured for Google Tasks." })),
                 );
             };
-            let client = match payload.api_base_override.as_deref() {
+            let client = match crate::google_hub::sanitize_api_base_override(payload.api_base_override.as_deref()) {
                 Some(base) => GoogleTasksClient::with_base_url(base),
                 None => GoogleTasksClient::new(),
             };
@@ -2925,7 +2940,7 @@ pub async fn contacts_handler(
         );
     };
 
-    let client = match query.api_base_override.as_deref() {
+    let client = match crate::google_hub::sanitize_api_base_override(query.api_base_override.as_deref()) {
         Some(base) => PeopleClient::with_base_url(base),
         None => PeopleClient::new(),
     };
@@ -2992,7 +3007,7 @@ pub async fn maps_commute_handler(Json(payload): Json<MapsCommuteRequest>) -> im
         );
     };
 
-    let client = match payload.api_base_override.as_deref() {
+    let client = match crate::google_hub::sanitize_api_base_override(payload.api_base_override.as_deref()) {
         Some(base) => RoutesV2Client::with_base_url(base),
         None => RoutesV2Client::new(),
     };
@@ -3047,7 +3062,7 @@ pub async fn youtube_transcript_handler(
     State(state): State<AppState>,
     Json(payload): Json<YouTubeTranscriptRequest>,
 ) -> impl IntoResponse {
-    let client = match payload.api_base_override.as_deref() {
+    let client = match crate::google_hub::sanitize_api_base_override(payload.api_base_override.as_deref()) {
         Some(base) => YouTubeClient::with_base_url(base),
         None => YouTubeClient::new(),
     };
@@ -3885,6 +3900,16 @@ pub async fn pulse_update_config_handler(
         }
     };
 
+    if let Err(err) = next_cfg.validate() {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({
+                "status": "error",
+                "message": err
+            })),
+        );
+    }
+
     if let Err(err) = state.google_hub.pulse.update_config(next_cfg) {
         return (
             StatusCode::INTERNAL_SERVER_ERROR,
@@ -3983,6 +4008,7 @@ pub async fn google_events_stream_handler(
     State(state): State<AppState>,
 ) -> Sse<ReceiverStream<Result<Event, Infallible>>> {
     let mut rx_broadcast = state.google_hub.pulse_tx.subscribe();
+    let mut shutdown_rx = state.subscribe_shutdown();
     let (tx, rx) = tokio::sync::mpsc::channel::<Result<Event, Infallible>>(32);
 
     tokio::spawn(async move {
@@ -3994,22 +4020,27 @@ pub async fn google_events_stream_handler(
         }
 
         loop {
-            match rx_broadcast.recv().await {
-                Ok(ev) => {
-                    let sse_ev = match Event::default()
-                        .event("pulse")
-                        .id(ev.id.clone())
-                        .json_data(&ev)
-                    {
-                        Ok(built) => built,
-                        Err(_) => continue,
-                    };
-                    if tx.send(Ok(sse_ev)).await.is_err() {
-                        break;
+            tokio::select! {
+                _ = shutdown_rx.changed() => break,
+                res = rx_broadcast.recv() => {
+                    match res {
+                        Ok(ev) => {
+                            let sse_ev = match Event::default()
+                                .event("pulse")
+                                .id(ev.id.clone())
+                                .json_data(&ev)
+                            {
+                                Ok(built) => built,
+                                Err(_) => continue,
+                            };
+                            if tx.send(Ok(sse_ev)).await.is_err() {
+                                break;
+                            }
+                        }
+                        Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                        Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
                     }
                 }
-                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
-                Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
             }
         }
     });
@@ -4208,7 +4239,7 @@ pub async fn apps_script_push_propose_handler(
         "security_scan": scan,
         "human_permission_summary": scan.human_permission_summary,
     });
-    if let Some(ref ep) = payload.api_base_override {
+    if let Some(ep) = crate::google_hub::sanitize_api_base_override(payload.api_base_override.as_deref()) {
         payload_json["api_base_override"] = json!(ep);
     }
 
@@ -4263,7 +4294,7 @@ pub async fn apps_script_deploy_propose_handler(
         "script_id": script_id,
         "description": payload.description,
     });
-    if let Some(ref ep) = payload.api_base_override {
+    if let Some(ep) = crate::google_hub::sanitize_api_base_override(payload.api_base_override.as_deref()) {
         payload_json["api_base_override"] = json!(ep);
     }
 
@@ -4332,7 +4363,7 @@ pub async fn apps_script_run_propose_handler(
         "parameters": payload.parameters,
         "dev_mode": payload.dev_mode.unwrap_or(false),
     });
-    if let Some(ref ep) = payload.api_base_override {
+    if let Some(ep) = crate::google_hub::sanitize_api_base_override(payload.api_base_override.as_deref()) {
         payload_json["api_base_override"] = json!(ep);
     }
 
@@ -4453,7 +4484,7 @@ pub async fn forms_create_propose_handler(
         "document_title": payload.document_title,
         "requests": payload.requests,
     });
-    if let Some(ref ep) = payload.api_base_override {
+    if let Some(ep) = crate::google_hub::sanitize_api_base_override(payload.api_base_override.as_deref()) {
         payload_json["api_base_override"] = json!(ep);
     }
 
@@ -4612,7 +4643,7 @@ pub async fn chat_send_propose_handler(
         .filter(|s| !s.is_empty())
     {
         let allow_local = payload.allow_local_test_webhook.unwrap_or(false)
-            || payload.api_base_override.is_some();
+            || crate::google_hub::sanitize_api_base_override(payload.api_base_override.as_deref()).is_some();
         let valid_prefix = webhook_url.starts_with("https://chat.googleapis.com/v1/spaces/")
             || (allow_local
                 && (webhook_url.starts_with("http://127.0.0.1:")
@@ -4733,7 +4764,7 @@ pub async fn chat_send_propose_handler(
         "space_name": space_name,
         "text": text,
     });
-    if let Some(ref ep) = payload.api_base_override {
+    if let Some(ep) = crate::google_hub::sanitize_api_base_override(payload.api_base_override.as_deref()) {
         payload_json["api_base_override"] = json!(ep);
     }
 
@@ -4985,21 +5016,21 @@ async fn require_account_oauth(
 }
 
 fn apps_script_client_from_override(base_override: Option<&str>) -> GoogleAppsScriptClient {
-    match base_override.map(str::trim).filter(|s| !s.is_empty()) {
+    match crate::google_hub::sanitize_api_base_override(base_override) {
         Some(base) => GoogleAppsScriptClient::with_base_url(base),
         None => GoogleAppsScriptClient::new(),
     }
 }
 
 fn forms_client_from_override(base_override: Option<&str>) -> GoogleFormsClient {
-    match base_override.map(str::trim).filter(|s| !s.is_empty()) {
+    match crate::google_hub::sanitize_api_base_override(base_override) {
         Some(base) => GoogleFormsClient::with_base_url(base),
         None => GoogleFormsClient::new(),
     }
 }
 
 fn chat_client_from_override(base_override: Option<&str>) -> GoogleChatClient {
-    match base_override.map(str::trim).filter(|s| !s.is_empty()) {
+    match crate::google_hub::sanitize_api_base_override(base_override) {
         Some(base) => GoogleChatClient::with_base_url(base),
         None => GoogleChatClient::new(),
     }
@@ -5096,7 +5127,7 @@ fn queue_proposal_response(
 }
 
 fn workspace_client_from_override(base_override: Option<&str>) -> GoogleWorkspaceClient {
-    match base_override.map(str::trim).filter(|s| !s.is_empty()) {
+    match crate::google_hub::sanitize_api_base_override(base_override) {
         Some(base) => GoogleWorkspaceClient::with_base_urls(base, base, base, base, base, base),
         None => GoogleWorkspaceClient::new(),
     }

@@ -72,7 +72,13 @@ pub async fn list_proposals_handler(
         }
     };
 
-    let proposals = state.google_hub.inbox.list(status_filter);
+    let proposals: Vec<_> = state
+        .google_hub
+        .inbox
+        .list(status_filter)
+        .into_iter()
+        .map(|p| p.redacted_for_public())
+        .collect();
     let pending_count = state.google_hub.inbox.pending_count();
 
     (
@@ -96,7 +102,7 @@ pub async fn get_proposal_handler(
             StatusCode::OK,
             Json(json!({
                 "status": "success",
-                "proposal": proposal
+                "proposal": proposal.redacted_for_public()
             })),
         ),
         None => (
@@ -134,7 +140,7 @@ pub async fn approve_proposal_handler(
             StatusCode::OK,
             Json(json!({
                 "status": "success",
-                "proposal": proposal
+                "proposal": proposal.redacted_for_public()
             })),
         ),
         Err((code, msg)) => (
@@ -174,7 +180,7 @@ pub async fn reject_proposal_handler(
                 StatusCode::OK,
                 Json(json!({
                     "status": "success",
-                    "proposal": proposal
+                    "proposal": proposal.redacted_for_public()
                 })),
             )
         }

@@ -4,7 +4,6 @@
 //! Replaces all legacy staging fallbacks with real bare-metal operations.
 
 use std::collections::HashMap;
-use std::path::PathBuf;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde_json::{json, Value};
@@ -277,9 +276,13 @@ pub async fn handle_stub_fill(args: &serde_json::Map<String, Value>) -> Result<V
     let path = souls_core::fs::resolve_workspace_path(path_str)
         .map_err(|_| McpDomainError::RefsPathLeakViolation)?;
 
-    let mut content = tokio::fs::read_to_string(&path).await.map_err(|_| {
+    let lock = souls_core::acquire_file_lock(&path);
+    let _file_lock = lock.lock().await;
+    let raw_content = tokio::fs::read_to_string(&path).await.map_err(|_| {
         McpDomainError::StructuredFailure
     })?;
+    let orig_clean = souls_ast::sanitize_lf(&raw_content);
+    let mut content = orig_clean.clone();
 
     let stubs = args
         .get("stubs")
@@ -288,15 +291,34 @@ pub async fn handle_stub_fill(args: &serde_json::Map<String, Value>) -> Result<V
 
     let mut applied_count = 0;
     for (stub_marker, replacement) in stubs {
-        let rep_str = replacement.as_str().unwrap_or("");
-        if content.contains(stub_marker) {
-            content = content.replace(stub_marker, rep_str);
+        let rep_str = souls_ast::sanitize_lf(replacement.as_str().unwrap_or(""));
+        let clean_marker = souls_ast::sanitize_lf(stub_marker);
+        if content.contains(&clean_marker) {
+            content = content.replace(&clean_marker, &rep_str);
             applied_count += 1;
         }
     }
 
     if applied_count > 0 {
-        tokio::fs::write(&path, &content).await.map_err(|_| McpDomainError::InternalEnginePanic)?;
+        let is_code_ext = path
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(|ext| {
+                matches!(
+                    ext.to_ascii_lowercase().as_str(),
+                    "rs" | "js" | "ts" | "tsx" | "jsx" | "json" | "css" | "toml"
+                )
+            })
+            .unwrap_or(false);
+        if is_code_ext
+            && souls_core::validate_balanced_delimiters(&orig_clean)
+            && !souls_core::validate_balanced_delimiters(&content)
+        {
+            return Err(McpDomainError::InvalidInputParameters);
+        }
+        souls_core::atomic_write_file(&path, &content)
+            .await
+            .map_err(|_| McpDomainError::InternalEnginePanic)?;
     }
 
     Ok(json!({
@@ -521,7 +543,8 @@ pub async fn handle_shell(args: &serde_json::Map<String, Value>) -> Result<Value
         .ok_or(McpDomainError::InvalidInputParameters)?;
 
     let cwd_str = args.get("cwd").and_then(Value::as_str).unwrap_or("Z:/souls_engine");
-    let cwd_path = PathBuf::from(cwd_str);
+    let cwd_path = souls_core::fs::resolve_workspace_path(cwd_str)
+        .map_err(|_| McpDomainError::RefsPathLeakViolation)?;
     let timeout_ms = args.get("timeout_ms").and_then(Value::as_u64).unwrap_or(15_000);
 
     match run_sandboxed_shell(command, &cwd_path, timeout_ms).await {
@@ -596,7 +619,8 @@ pub async fn handle_execute(args: &serde_json::Map<String, Value>) -> Result<Val
     }
 
     let cwd_str = args.get("cwd").and_then(Value::as_str).unwrap_or("Z:/souls_engine");
-    let cwd_path = PathBuf::from(cwd_str);
+    let cwd_path = souls_core::fs::resolve_workspace_path(cwd_str)
+        .map_err(|_| McpDomainError::RefsPathLeakViolation)?;
 
     match run_sandboxed_command(executable, &arg_strings, &cwd_path, timeout_ms).await {
         Ok(res) => {
@@ -737,30 +761,68 @@ pub async fn handle_web_search(args: &serde_json::Map<String, Value>) -> Result<
     }))
 }
 
+/// Runs a short-lived git command confined to `ws_root` under `SubprocessGuard` (`WindowsJobGuard`)
+/// and a bounded 5-second timeout, draining both stdout and stderr concurrently to avoid Windows pipe deadlocks.
+async fn run_bounded_git_command(ws_root: &std::path::Path, args: &[&str]) -> Option<String> {
+    use tokio::io::AsyncReadExt;
+
+    let cfg = souls_core::subprocess_guard::SubprocessConfig::new("git")
+        .with_args(args.iter().map(|s| (*s).to_string()).collect())
+        .with_working_dir(ws_root.to_string_lossy().into_owned())
+        .with_kill_on_drop(true);
+    let guard = souls_core::subprocess_guard::SubprocessGuard::spawn(&cfg).ok()?;
+    let (Some(mut child), job_guard) = guard.into_child_with_job() else {
+        return None;
+    };
+
+    drop(child.stdin.take());
+    let mut stdout = child.stdout.take();
+    let mut stderr = child.stderr.take();
+
+    let wait_and_drain = async {
+        let out_fut = async {
+            let mut buf = Vec::new();
+            if let Some(ref mut s) = stdout {
+                let _ = s.read_to_end(&mut buf).await;
+            }
+            buf
+        };
+        let err_fut = async {
+            let mut buf = Vec::new();
+            if let Some(ref mut s) = stderr {
+                let _ = s.read_to_end(&mut buf).await;
+            }
+            buf
+        };
+        let (out_bytes, _err_bytes, status) = tokio::join!(out_fut, err_fut, child.wait());
+        (out_bytes, status)
+    };
+
+    let result = tokio::time::timeout(std::time::Duration::from_secs(5), wait_and_drain).await;
+    drop(job_guard);
+
+    match result {
+        Ok((out_bytes, Ok(status))) if status.success() => String::from_utf8(out_bytes)
+            .ok()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty()),
+        Ok(_) => None,
+        Err(_) => {
+            let _ = child.start_kill();
+            let _ = child.wait().await;
+            None
+        }
+    }
+}
+
 /// Handles `repo_meta` extracting git metadata under ReFS.
 pub async fn handle_repo_meta(state: &AppState, _args: &serde_json::Map<String, Value>) -> Result<Value, McpDomainError> {
-    let branch_output = tokio::process::Command::new("git")
-        .args(["branch", "--show-current"])
-        .current_dir("Z:/souls_engine")
-        .output()
-        .await;
-
-    let branch = branch_output
-        .ok()
-        .and_then(|o| String::from_utf8(o.stdout).ok())
-        .map(|s| s.trim().to_string())
+    let ws_root = souls_core::fs::get_workspace_root();
+    let branch = run_bounded_git_command(&ws_root, &["branch", "--show-current"])
+        .await
         .unwrap_or_else(|| "main".to_string());
-
-    let commit_output = tokio::process::Command::new("git")
-        .args(["rev-parse", "--short", "HEAD"])
-        .current_dir("Z:/souls_engine")
-        .output()
-        .await;
-
-    let commit = commit_output
-        .ok()
-        .and_then(|o| String::from_utf8(o.stdout).ok())
-        .map(|s| s.trim().to_string())
+    let commit = run_bounded_git_command(&ws_root, &["rev-parse", "--short", "HEAD"])
+        .await
         .unwrap_or_else(|| "HEAD".to_string());
 
     let hw = state.runtime.watchdog().lock().map(|w| w.snapshot()).unwrap_or_default();
@@ -1177,19 +1239,110 @@ pub async fn handle_session(_state: &AppState, args: &serde_json::Map<String, Va
     }
 }
 
-/// Handles `merge_sessions` fusing deliberation branches.
-pub async fn handle_merge_sessions(_state: &AppState, args: &serde_json::Map<String, Value>) -> Result<Value, McpDomainError> {
-    let target = args.get("target_session").and_then(Value::as_str).unwrap_or("main");
-    let source = args.get("source_session").and_then(Value::as_str).unwrap_or("branch");
+/// Handles `merge_sessions` fusing Socratic deliberation sessions into a target session and persisting to SQLite.
+pub async fn handle_merge_sessions(state: &AppState, args: &serde_json::Map<String, Value>) -> Result<Value, McpDomainError> {
+    let target = args
+        .get("target_session")
+        .or_else(|| args.get("target_session_id"))
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("main")
+        .to_string();
+
+    let mut sources: Vec<String> = Vec::new();
+    for key in ["source_sessions", "session_ids"] {
+        if let Some(arr) = args.get(key).and_then(Value::as_array) {
+            for item in arr {
+                if let Some(s) = item.as_str().map(str::trim).filter(|s| !s.is_empty()) {
+                    sources.push(s.to_string());
+                }
+            }
+        }
+    }
+    if let Some(single) = args
+        .get("source_session")
+        .or_else(|| args.get("source_session_id"))
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        sources.push(single.to_string());
+    }
+
+    if sources.is_empty() {
+        return Err(McpDomainError::InvalidInputParameters);
+    }
+
+    let mut collected: Vec<(String, souls_memory::SocraticThoughtRecord)> = Vec::new();
+    for src_id in &sources {
+        if src_id == &target {
+            continue;
+        }
+        let src_lock = state.memory.get_or_create_thinking_engine(src_id).await;
+        let src_engine = src_lock.read().await;
+        for thought in src_engine.thoughts() {
+            collected.push((src_id.clone(), thought.clone()));
+        }
+    }
+
+    let target_lock = state.memory.get_or_create_thinking_engine(&target).await;
+    let mut target_engine = target_lock.write().await;
+
+    let base_count = target_engine.thoughts().len() as u32;
+    let projected_total = base_count.saturating_add(collected.len() as u32).max(1);
+    let mut number_map: std::collections::HashMap<(String, u32), u32> = std::collections::HashMap::new();
+    let mut merged_thoughts_count = 0usize;
+
+    for (src_id, rec) in collected {
+        let next_num = (target_engine.thoughts().len() as u32).saturating_add(1);
+        number_map.insert((src_id.clone(), rec.thought_number), next_num);
+
+        let remapped_revises = rec
+            .revises_thought
+            .and_then(|old_n| number_map.get(&(src_id.clone(), old_n)).copied());
+        let remapped_branch = rec
+            .branch_from_thought
+            .and_then(|old_n| number_map.get(&(src_id.clone(), old_n)).copied());
+        let is_rev = rec.is_revision && remapped_revises.is_some();
+
+        let input = souls_memory::SocraticThoughtInput {
+            thought: rec.thought_content,
+            thought_number: next_num,
+            total_thoughts: projected_total,
+            next_thought_needed: false,
+            is_revision: Some(is_rev),
+            revises_thought: if is_rev { remapped_revises } else { None },
+            branch_from_thought: remapped_branch,
+            branch_id: Some(format!("merged_from:{src_id}:{}", rec.branch_id)),
+        };
+        target_engine
+            .add_thought(input)
+            .map_err(|_| McpDomainError::InvalidInputParameters)?;
+        merged_thoughts_count += 1;
+    }
+
+    target_engine
+        .persist_to_db(&state.memory.pool())
+        .await
+        .map_err(|_| McpDomainError::InternalEnginePanic)?;
+
+    let total_target_thoughts = target_engine.thoughts().len();
+    drop(target_engine);
 
     Ok(json!({
         "content": [{
             "type": "text",
-            "text": format!("Deliberation session branch '{}' merged atomically into '{}'.", source, target)
+            "text": format!(
+                "Merged {} thought(s) from {:?} into '{}' (total steps now: {}).",
+                merged_thoughts_count, sources, target, total_target_thoughts
+            )
         }],
         "structuredContent": {
-            "target": target,
-            "source": source,
+            "target_session": target,
+            "source_sessions": sources,
+            "merged_thoughts_count": merged_thoughts_count,
+            "total_target_thoughts": total_target_thoughts,
             "status": "merged"
         },
         "isError": false

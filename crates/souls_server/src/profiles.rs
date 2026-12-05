@@ -691,6 +691,7 @@ pub async fn get_available_profiles(state: &AppState) -> Vec<MasterBrainProfile>
 }
 
 /// Atomically persists a new or updated profile to `souls_config.toml`.
+#[allow(clippy::too_many_arguments)]
 pub fn save_or_update_profile(
     profile_id: &str,
     name: &str,
@@ -1398,7 +1399,7 @@ pub fn sync_hermes_desktop_favorites(
         return Ok(false);
     }
 
-    prepend.extend(favs.drain(..));
+    prepend.append(&mut favs);
     let serialized = serde_json::to_string(&prepend)
         .map_err(|e| format!("Falha ao serializar favoritos: {e}"))?;
     values_obj.insert("hermes.desktop.favorite-models".to_string(), Value::String(serialized));
@@ -2529,7 +2530,7 @@ pub fn harden_hermes_delegation_and_kanban(
 ) -> Result<(Vec<String>, Vec<Value>), String> {
     let local_model = souls_llm_local_arena::LocalModelInventory::scan()
         .list_models()
-        .into_iter()
+        .iter()
         .find(|m| m.model_id == "qwen3-5-4b-agentic-coder-v4-i1-q4-k-s")
         .map(|m| m.model_id.clone())
         .unwrap_or_else(|| "qwen3-5-4b-agentic-coder-v4-i1-q4-k-s".to_string());

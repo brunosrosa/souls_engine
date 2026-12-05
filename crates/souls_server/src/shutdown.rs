@@ -49,9 +49,10 @@ pub async fn execute_graceful_shutdown(
     state: &AppState,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     info!("Starting atomic 5-phase shutdown sequence...");
+    state.trigger_shutdown();
 
     // Phase 1: Listener already stopped accepting new requests by Axum's graceful shutdown
-    info!("Phase 1: Axum HTTP listener successfully closed; active connections drained.");
+    info!("Phase 1: Axum HTTP listener successfully closed; background loops & SSE streams notified.");
 
     // Phase 2: Flush MPSC queue for FinOps telemetry and priors
     info!("Phase 2: Flushing pending FinOps telemetry outcomes via MPSC channel...");
@@ -67,7 +68,8 @@ pub async fn execute_graceful_shutdown(
         tracing::warn!("Warning: Error during anthropophagy.shutdown(): {e}");
     }
 
-    info!("Phase 3b: Draining SoulsMemoryStore SQLite pool and executing exclusive WAL checkpoint (TRUNCATE)...");
+    info!("Phase 3b: Closing cached read-only vault pool & draining SoulsMemoryStore SQLite pool...");
+    state.close_vault_ro_pool().await;
     if let Err(e) = state.memory.shutdown().await {
         tracing::warn!("Warning: Error during memory.shutdown(): {e}");
     } else {

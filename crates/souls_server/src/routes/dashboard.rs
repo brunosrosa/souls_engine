@@ -92,10 +92,11 @@ fn read_finops_config_limits() -> FinopsConfigLimits {
     let finops = parsed.get("finops");
     let obsidian = parsed.get("obsidian");
 
+    let default_vram_limit = souls_llm_local_arena::default_wddm_usable_vram_mb().round() as u64;
     let vram_hard_limit_mb = finops
         .and_then(|f| f.get("vram_hard_limit_mb"))
         .and_then(|v| v.as_u64())
-        .unwrap_or(5294);
+        .unwrap_or(default_vram_limit);
     let gpu_temp_preventive_c = finops
         .and_then(|f| f.get("gpu_temp_preventive_c"))
         .and_then(|v| v.as_f64())
@@ -250,22 +251,14 @@ struct VaultEmpiricalSummary {
     models_map: HashMap<String, (f64, f64, f64, f64)>, // model_id -> (tps, ttft_ms, vram_peak_mb, e3_score)
 }
 
-async fn query_vault_empirical_summary() -> VaultEmpiricalSummary {
+async fn query_vault_empirical_summary(state: &AppState) -> VaultEmpiricalSummary {
     let mut summary = VaultEmpiricalSummary::default();
     let vault_path = resolve_vault_db_path();
     if !vault_path.exists() {
         return summary;
     }
 
-    let conn_str = format!(
-        "sqlite://{}?mode=ro",
-        vault_path.to_string_lossy().replace('\\', "/")
-    );
-    let Ok(pool) = SqlitePoolOptions::new()
-        .max_connections(2)
-        .connect(&conn_str)
-        .await
-    else {
+    let Ok(pool) = state.get_vault_ro_pool(&vault_path).await else {
         return summary;
     };
 
@@ -376,16 +369,16 @@ pub async fn telemetry_handler(State(state): State<AppState>) -> Json<Value> {
             )
         } else {
             (
-                45.0,
-                850,
-                6144,
+                0.0,
                 0,
                 0,
                 0,
-                "dGPU Hardware Mode".to_string(),
+                0,
+                0,
+                "GPU Unavailable".to_string(),
                 "Host CPU".to_string(),
-                12.0,
-                "Nominal".to_string(),
+                0.0,
+                "Unavailable".to_string(),
             )
         }
     };
@@ -500,7 +493,7 @@ pub async fn telemetry_handler(State(state): State<AppState>) -> Json<Value> {
     .ok()
     .flatten();
 
-    let vault_summary = query_vault_empirical_summary().await;
+    let vault_summary = query_vault_empirical_summary(&state).await;
     let inventory = souls_llm_local_arena::LocalModelInventory::scan();
     let local_models_count = inventory.list_models().len();
 
@@ -939,7 +932,7 @@ pub async fn router_matrix_handler(State(state): State<AppState>) -> Json<Value>
         "dGPU Dedicada".to_string()
     };
 
-    let vault = query_vault_empirical_summary().await;
+    let vault = query_vault_empirical_summary(&state).await;
     let profiles = crate::profiles::get_available_profiles(&state).await;
     let arena_reports = state.cloud_arena.get_all_champions(None).await.unwrap_or_default();
     let local_inventory = souls_llm_local_arena::LocalModelInventory::scan();
@@ -953,10 +946,10 @@ pub async fn router_matrix_handler(State(state): State<AppState>) -> Json<Value>
             let tier_low = m.tier.to_lowercase();
             let mut score: i32 = 0;
 
-            if prefer_vision {
-                if low.contains("vl") || low.contains("vision") || tier_low.contains("tier 3") {
-                    score += 120;
-                }
+            if prefer_vision
+                && (low.contains("vl") || low.contains("vision") || tier_low.contains("tier 3"))
+            {
+                score += 120;
             }
             if prefer_fast_cpu {
                 if !m.is_gpu_accelerated || tier_low.contains("tier 0") {
@@ -968,22 +961,27 @@ pub async fn router_matrix_handler(State(state): State<AppState>) -> Json<Value>
             } else if m.is_gpu_accelerated {
                 score += 30;
             }
-            if prefer_code {
-                if low.contains("coder") || low.contains("code") || tier_low.contains("tier 1") {
-                    score += 100;
-                }
+            if prefer_code
+                && (low.contains("coder") || low.contains("code") || tier_low.contains("tier 1"))
+            {
+                score += 100;
             }
-            if !prefer_code && !prefer_vision && !prefer_fast_cpu {
-                if tier_low.contains("tier 0.5") || low.contains("nemotron") || low.contains("hermes") || low.contains("phi") {
-                    score += 85;
-                }
+            if !prefer_code
+                && !prefer_vision
+                && !prefer_fast_cpu
+                && (tier_low.contains("tier 0.5")
+                    || low.contains("nemotron")
+                    || low.contains("hermes")
+                    || low.contains("phi"))
+            {
+                score += 85;
             }
             // Prefer already benchmarked models slightly
             if vault.models_map.contains_key(&m.model_id.to_lowercase()) {
                 score += 15;
             }
 
-            if best.map_or(true, |(_, bs)| score > bs) {
+            if best.is_none_or(|(_, bs)| score > bs) {
                 best = Some((m, score));
             }
         }
@@ -1461,11 +1459,8 @@ pub async fn local_models_handler(State(state): State<AppState>) -> Json<Value> 
     let db_path = resolve_vault_db_path();
     // Armazena (tps, ttft_ms, tpot_ms, e3_score, created_at) indexado por múltiplas chaves normalizadas
     let mut arena_map: HashMap<String, (f64, f64, f64, f64, String)> = HashMap::new();
-    if let Ok(pool) = SqlitePoolOptions::new()
-        .max_connections(2)
-        .connect(&format!("sqlite://{}", db_path.display()))
-        .await
-    {
+    if db_path.exists() {
+        if let Ok(pool) = state.get_vault_ro_pool(&db_path).await {
         // 1. Coletar primeiro os scores de homologação cognitiva (HardEval / CognitiveEval / AdvancedCognitive)
         let mut cog_map: HashMap<String, f64> = HashMap::new();
         if let Ok(rows) = sqlx::query(
@@ -1581,6 +1576,7 @@ pub async fn local_models_handler(State(state): State<AppState>) -> Json<Value> 
                 }
             }
         }
+        }
     }
 
     let hw_diag = souls_llm_inventory::probe_hardware();
@@ -1653,7 +1649,7 @@ pub async fn local_models_handler(State(state): State<AppState>) -> Json<Value> 
                 };
 
                 // Opção A: Throughput & TTFT da Silicon Arena com busca inteligente
-                let lookup_keys = vec![
+                let lookup_keys = [
                     m.model_id.to_lowercase(),
                     m.name.to_lowercase(),
                     m.model_id.to_lowercase().replace(".gguf", ""),
@@ -1943,15 +1939,45 @@ pub async fn system_checkpoint_handler(State(state): State<AppState>) -> Json<Va
     }
 }
 
-/// Triggers safe batch curation in the Obsidian Vault.
+/// Audits the configured Obsidian Vault in read-only mode (never mutates `raw/`).
 pub async fn system_curate_obsidian_handler(State(state): State<AppState>) -> Json<Value> {
     let _guard = state.acquire_connection();
+    let limits = read_finops_config_limits();
+    let vault_root = Path::new(&limits.vault_path);
+    let vault_configured = !limits.vault_path.trim().is_empty() && vault_root.is_dir();
 
-    info!("Triggering batch obsidian curation cycle (5 notes maximum).");
+    if !vault_configured {
+        return Json(json!({
+            "status": "vault_not_configured",
+            "vault_configured": false,
+            "vault_path": limits.vault_path,
+            "raw_notes_count": 0,
+            "wiki_notes_count": 0,
+            "pending_curation_count": 0,
+            "notes_processed": 0,
+            "manifest_status": "not_configured"
+        }));
+    }
+
+    let (raw_notes_count, wiki_notes_count) = count_obsidian_vault_notes(&limits.vault_path);
+    let pending_curation_count = raw_notes_count.saturating_sub(wiki_notes_count);
+    let manifest_exists = vault_root.join("wiki").join("raw_manifest.json").exists()
+        || vault_root.join("manifest.yaml").exists();
+
+    info!(
+        "Obsidian vault read-only audit complete: raw={}, wiki={}, pending={}",
+        raw_notes_count, wiki_notes_count, pending_curation_count
+    );
+
     Json(json!({
-        "status": "success",
-        "notes_processed": 5,
-        "manifest_status": "synced"
+        "status": "audited",
+        "vault_configured": true,
+        "vault_path": limits.vault_path,
+        "raw_notes_count": raw_notes_count,
+        "wiki_notes_count": wiki_notes_count,
+        "pending_curation_count": pending_curation_count,
+        "notes_processed": 0,
+        "manifest_status": if manifest_exists { "synced" } else { "pending_manifest" }
     }))
 }
 
@@ -1961,7 +1987,190 @@ pub struct VaultSanitizeRequest {
     pub privacy_mode: Option<String>,
 }
 
-/// Live Bare-Metal PII Sanitization & Law 1 Guardrail Handler.
+fn replace_labeled_field(
+    mut text: String,
+    labels: &[&str],
+    replacement: &str,
+    entity_type: &str,
+    detected: &mut Vec<Value>,
+) -> String {
+    for &label in labels {
+        let mut search_from = 0usize;
+        while let Some(rel) = text[search_from..].find(label) {
+            let idx = search_from + rel;
+            let rest = &text[idx..];
+            let end_rel = rest
+                .find(['|', '\n', ';'])
+                .unwrap_or(rest.len());
+            let matched = rest[..end_rel].trim().to_string();
+            if matched.len() > label.len() && matched != replacement {
+                text = format!("{}{}{}", &text[..idx], replacement, &text[idx + end_rel..]);
+                detected.push(json!({ "type": entity_type, "token": replacement }));
+                search_from = (idx + replacement.len()).min(text.len());
+            } else {
+                search_from = (idx + label.len()).min(text.len());
+            }
+        }
+    }
+    text
+}
+
+fn redact_emails(input: &str, detected: &mut Vec<Value>) -> String {
+    let bytes = input.as_bytes();
+    let is_local = |b: u8| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'%' | b'+' | b'-');
+    let is_dom = |b: u8| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-');
+
+    let mut spans: Vec<(usize, usize)> = Vec::new();
+    let mut i = 0usize;
+    while i < bytes.len() {
+        if bytes[i] == b'@' {
+            let mut l = i;
+            while l > 0 && is_local(bytes[l - 1]) {
+                l -= 1;
+            }
+            let mut r = i + 1;
+            while r < bytes.len() && is_dom(bytes[r]) {
+                r += 1;
+            }
+            while r > i + 1 && bytes[r - 1] == b'.' {
+                r -= 1;
+            }
+            if l < i && r > i + 3 {
+                let domain = &input[i + 1..r];
+                if domain.contains('.') && !domain.starts_with('.') && !domain.ends_with('.') {
+                    spans.push((l, r));
+                    i = r;
+                    continue;
+                }
+            }
+        }
+        i += 1;
+    }
+
+    if spans.is_empty() {
+        return input.to_string();
+    }
+
+    let mut out = String::with_capacity(input.len());
+    let mut cursor = 0usize;
+    for (s, e) in spans {
+        out.push_str(&input[cursor..s]);
+        out.push_str("[EMAIL_PROTEGIDO]");
+        detected.push(json!({ "type": "EMAIL_PESSOAL", "token": "[EMAIL_PROTEGIDO]" }));
+        cursor = e;
+    }
+    out.push_str(&input[cursor..]);
+    out
+}
+
+fn redact_fixed_digit_patterns(input: &str, detected: &mut Vec<Value>) -> String {
+    let mut sanitized = input.to_string();
+
+    // CPF: ###.###.###-##
+    let mut cpfs = Vec::new();
+    let b = sanitized.as_bytes();
+    if b.len() >= 14 {
+        for i in 0..=b.len() - 14 {
+            if b[i].is_ascii_digit()
+                && b[i + 1].is_ascii_digit()
+                && b[i + 2].is_ascii_digit()
+                && b[i + 3] == b'.'
+                && b[i + 4].is_ascii_digit()
+                && b[i + 5].is_ascii_digit()
+                && b[i + 6].is_ascii_digit()
+                && b[i + 7] == b'.'
+                && b[i + 8].is_ascii_digit()
+                && b[i + 9].is_ascii_digit()
+                && b[i + 10].is_ascii_digit()
+                && b[i + 11] == b'-'
+                && b[i + 12].is_ascii_digit()
+                && b[i + 13].is_ascii_digit()
+            {
+                cpfs.push(sanitized[i..i + 14].to_string());
+            }
+        }
+    }
+    for cpf in cpfs {
+        if sanitized.contains(&cpf) {
+            detected.push(json!({ "type": "CPF_TITULAR", "token": "[CPF_PROTEGIDO]" }));
+            sanitized = sanitized.replace(&cpf, "[CPF_PROTEGIDO]");
+        }
+    }
+
+    // CNPJ: ##.###.###/####-##
+    let mut cnpjs = Vec::new();
+    let b = sanitized.as_bytes();
+    if b.len() >= 18 {
+        for i in 0..=b.len() - 18 {
+            if b[i].is_ascii_digit()
+                && b[i + 1].is_ascii_digit()
+                && b[i + 2] == b'.'
+                && b[i + 3].is_ascii_digit()
+                && b[i + 4].is_ascii_digit()
+                && b[i + 5].is_ascii_digit()
+                && b[i + 6] == b'.'
+                && b[i + 7].is_ascii_digit()
+                && b[i + 8].is_ascii_digit()
+                && b[i + 9].is_ascii_digit()
+                && b[i + 10] == b'/'
+                && b[i + 11].is_ascii_digit()
+                && b[i + 12].is_ascii_digit()
+                && b[i + 13].is_ascii_digit()
+                && b[i + 14].is_ascii_digit()
+                && b[i + 15] == b'-'
+                && b[i + 16].is_ascii_digit()
+                && b[i + 17].is_ascii_digit()
+            {
+                cnpjs.push(sanitized[i..i + 18].to_string());
+            }
+        }
+    }
+    for cnpj in cnpjs {
+        if sanitized.contains(&cnpj) {
+            detected.push(json!({ "type": "CNPJ_EMPRESA", "token": "[CNPJ_PROTEGIDO]" }));
+            sanitized = sanitized.replace(&cnpj, "[CNPJ_PROTEGIDO]");
+        }
+    }
+
+    // BR Phone: (##) #####-#### or (##) ####-####
+    let mut phones = Vec::new();
+    let b = sanitized.as_bytes();
+    for i in 0..b.len() {
+        if b.len() >= i + 15
+            && b[i] == b'('
+            && b[i + 1].is_ascii_digit()
+            && b[i + 2].is_ascii_digit()
+            && b[i + 3] == b')'
+            && b[i + 4] == b' '
+            && b[i + 5..i + 10].iter().all(u8::is_ascii_digit)
+            && b[i + 10] == b'-'
+            && b[i + 11..i + 15].iter().all(u8::is_ascii_digit)
+        {
+            phones.push(sanitized[i..i + 15].to_string());
+        } else if b.len() >= i + 14
+            && b[i] == b'('
+            && b[i + 1].is_ascii_digit()
+            && b[i + 2].is_ascii_digit()
+            && b[i + 3] == b')'
+            && b[i + 4] == b' '
+            && b[i + 5..i + 9].iter().all(u8::is_ascii_digit)
+            && b[i + 9] == b'-'
+            && b[i + 10..i + 14].iter().all(u8::is_ascii_digit)
+        {
+            phones.push(sanitized[i..i + 14].to_string());
+        }
+    }
+    for ph in phones {
+        if sanitized.contains(&ph) {
+            detected.push(json!({ "type": "TELEFONE_BR", "token": "[TELEFONE_PROTEGIDO]" }));
+            sanitized = sanitized.replace(&ph, "[TELEFONE_PROTEGIDO]");
+        }
+    }
+
+    sanitized
+}
+
+/// Live Bare-Metal PII Sanitization & Law 1 Guardrail Handler (pattern-based, zero hardcoded PII).
 pub async fn vault_sanitize_handler(
     Json(payload): Json<VaultSanitizeRequest>,
 ) -> Json<Value> {
@@ -1990,95 +2199,58 @@ pub async fn vault_sanitize_handler(
         }));
     }
 
-    let mut sanitized = text.clone();
     let mut detected = Vec::new();
+    let mut sanitized = text;
 
-    // Patient names / Bruno Rosa
-    if sanitized.contains("Bruno Rosa") || sanitized.contains("bruno rosa") || sanitized.contains("BRUNO ROSA") {
-        detected.push(json!({ "type": "NOME_TITULAR", "token": "[USUARIO_ALVO]" }));
-        sanitized = sanitized.replace("Bruno Rosa", "[USUARIO_ALVO]");
-        sanitized = sanitized.replace("bruno rosa", "[USUARIO_ALVO]");
-        sanitized = sanitized.replace("BRUNO ROSA", "[USUARIO_ALVO]");
-    }
+    // 1. Fixed structured digits (CPF, CNPJ, BR Phones)
+    sanitized = redact_fixed_digit_patterns(&sanitized, &mut detected);
 
-    // CPF scan (###.###.###-##)
-    let bytes = sanitized.as_bytes();
-    let mut cpfs_to_replace = Vec::new();
-    if bytes.len() >= 14 {
-        for i in 0..=bytes.len() - 14 {
-            if bytes[i].is_ascii_digit() && bytes[i+1].is_ascii_digit() && bytes[i+2].is_ascii_digit()
-                && bytes[i+3] == b'.'
-                && bytes[i+4].is_ascii_digit() && bytes[i+5].is_ascii_digit() && bytes[i+6].is_ascii_digit()
-                && bytes[i+7] == b'.'
-                && bytes[i+8].is_ascii_digit() && bytes[i+9].is_ascii_digit() && bytes[i+10].is_ascii_digit()
-                && bytes[i+11] == b'-'
-                && bytes[i+12].is_ascii_digit() && bytes[i+13].is_ascii_digit()
-            {
-                if let Ok(cpf) = std::str::from_utf8(&bytes[i..i+14]) {
-                    cpfs_to_replace.push(cpf.to_string());
-                }
-            }
-        }
-    }
-    for cpf in cpfs_to_replace {
-        detected.push(json!({ "type": "CPF_TITULAR", "token": "[CPF_PROTEGIDO]" }));
-        sanitized = sanitized.replace(&cpf, "[CPF_PROTEGIDO]");
-    }
+    // 2. Generic emails
+    sanitized = redact_emails(&sanitized, &mut detected);
 
-    // CRM scan (e.g. CRM: 48921-SP)
-    if let Some(idx) = sanitized.find("CRM:") {
-        let after = &sanitized[idx..];
-        let end = after.find('|').or_else(|| after.find('\n')).or_else(|| after.find(',')).unwrap_or(after.len());
-        let crm_part = after[..end].trim();
-        detected.push(json!({ "type": "CRM_MEDICO", "token": "CRM: [MEDICO_CRM_OCULTO]" }));
-        sanitized = sanitized.replace(crm_part, "CRM: [MEDICO_CRM_OCULTO]");
-    }
-
-    // Laboratory names
-    if sanitized.contains("Lab Fleury") || sanitized.contains("Laboratório Fleury") {
-        detected.push(json!({ "type": "LABORATORIO_CLINICO", "token": "[LAB_REFERENCIA]" }));
-        sanitized = sanitized.replace("Lab Fleury", "Lab: [LAB_REFERENCIA]");
-        sanitized = sanitized.replace("Laboratório Fleury", "Lab: [LAB_REFERENCIA]");
-    }
-
-    // Bank Account / Agência
-    if sanitized.contains("Agência:") || sanitized.contains("Agencia:") {
-        detected.push(json!({ "type": "AGENCIA_BANCARIA", "token": "Agência: [AGENCIA_A]" }));
-        if let Some(pos) = sanitized.find("Agência:") {
-            let slice = &sanitized[pos..];
-            let end = slice.find('|').or_else(|| slice.find('\n')).unwrap_or(slice.len());
-            let ag_str = slice[..end].trim();
-            sanitized = sanitized.replace(ag_str, "Agência: [AGENCIA_A]");
-        }
-    }
-
-    if sanitized.contains("Conta Corrente:") || sanitized.contains("Conta:") {
-        detected.push(json!({ "type": "CONTA_BANCARIA", "token": "Conta: [CONTA_CORRENTE_A]" }));
-        if let Some(pos) = sanitized.find("Conta Corrente:") {
-            let slice = &sanitized[pos..];
-            let end = slice.find('|').or_else(|| slice.find('\n')).unwrap_or(slice.len());
-            let acc_str = slice[..end].trim();
-            sanitized = sanitized.replace(acc_str, "Conta: [CONTA_CORRENTE_A]");
-        } else if let Some(pos) = sanitized.find("Conta:") {
-            let slice = &sanitized[pos..];
-            let end = slice.find('|').or_else(|| slice.find('\n')).unwrap_or(slice.len());
-            let acc_str = slice[..end].trim();
-            sanitized = sanitized.replace(acc_str, "Conta: [CONTA_CORRENTE_A]");
-        }
-    }
-
-    // Email / PIX
-    if sanitized.contains("bruno@gmail.com") {
-        detected.push(json!({ "type": "CHAVE_PIX_EMAIL", "token": "[CHAVE_PIX_REDACTED]" }));
-        sanitized = sanitized.replace("bruno@gmail.com", "[CHAVE_PIX_REDACTED]");
-    }
+    // 3. Labeled identity, medical, laboratory, and banking fields
+    sanitized = replace_labeled_field(
+        sanitized,
+        &["Paciente:", "paciente:", "Titular:", "titular:", "Nome:", "nome:"],
+        "[TITULAR_PROTEGIDO]",
+        "NOME_TITULAR",
+        &mut detected,
+    );
+    sanitized = replace_labeled_field(
+        sanitized,
+        &["CRM:", "crm:"],
+        "CRM: [MEDICO_CRM_OCULTO]",
+        "CRM_MEDICO",
+        &mut detected,
+    );
+    sanitized = replace_labeled_field(
+        sanitized,
+        &["Laboratório ", "Laboratorio ", "Lab "],
+        "Lab: [LAB_REFERENCIA]",
+        "LABORATORIO_CLINICO",
+        &mut detected,
+    );
+    sanitized = replace_labeled_field(
+        sanitized,
+        &["Agência:", "Agencia:"],
+        "Agência: [AGENCIA_A]",
+        "AGENCIA_BANCARIA",
+        &mut detected,
+    );
+    sanitized = replace_labeled_field(
+        sanitized,
+        &["Conta Corrente:", "Conta:"],
+        "Conta: [CONTA_CORRENTE_A]",
+        "CONTA_BANCARIA",
+        &mut detected,
+    );
 
     let elapsed_us = start.elapsed().as_micros();
     let verdict = if !detected.is_empty() {
         if mode == "strict_local" {
-            "✓ PII ANONIMIZADO NO SILÍCIO (Modo Air-Gap RTX 2060m — Zero Tráfego Externo)".to_string()
+            "✓ PII ANONIMIZADO NO SILÍCIO (Zero Tráfego Externo)".to_string()
         } else {
-            "✓ PII HIGIENIZADO NO SILÍCIO (Corpo Analítico Pronto para Modelo de Fronteira)".to_string()
+            "✓ PII HIGIENIZADO NO SILÍCIO (Pronto para Uso)".to_string()
         }
     } else {
         "✓ CONCEITO ATÔMICO VERIFICADO (Sem PII Sensível Detectado)".to_string()
@@ -2108,13 +2280,13 @@ pub async fn vault_sample_note_handler(
     let cat = query.category.as_deref().unwrap_or("saude");
     let (title, content, real_file) = match cat {
         "saude" => (
-            "Exame Clínico Laboratorial (Fleury)",
-            "Paciente: Bruno Rosa | CPF: 123.456.789-00 | CRM: 48921-SP | Lab Fleury | Hemoglobina Glicada: 5.4% | Glicemia Jejum: 88 mg/dL | Observações: Quadro glicêmico estável. Manter rotina alimentar e treinos matinais.".to_string(),
+            "Exame Clínico Laboratorial (Exemplo)",
+            "Paciente: Paciente Exemplo | CPF: 123.456.789-00 | CRM: 48921-SP | Lab Exemplo Diagnósticos | Hemoglobina Glicada: 5.4% | Glicemia Jejum: 88 mg/dL | Observações: Quadro glicêmico estável. Manter rotina alimentar e treinos matinais.".to_string(),
             false
         ),
         "financas" => (
-            "Extrato de Movimentação Financeira (Banco do Brasil)",
-            "Banco do Brasil | Agência: 1234-5 | Conta Corrente: 98765-4 | Chave PIX: bruno@gmail.com | Compra: Drogaria Raia R$ 145,20 | Saldo em Conta: R$ 4.250,00 | Aporte Tesouro Direto: R$ 1.500,00.".to_string(),
+            "Extrato de Movimentação Financeira (Exemplo)",
+            "Banco Exemplo S.A. | Agência: 1234-5 | Conta Corrente: 98765-4 | Chave PIX: exemplo@dominio.local | Compra: Farmácia Central R$ 145,20 | Saldo em Conta: R$ 4.250,00 | Aporte Tesouro Direto: R$ 1.500,00.".to_string(),
             false
         ),
         "deep_research" | "real_vault" => {
@@ -2219,11 +2391,15 @@ pub async fn telemetry_stream_handler(
     State(state): State<AppState>,
 ) -> Sse<ReceiverStream<Result<Event, Infallible>>> {
     let (tx, rx) = tokio::sync::mpsc::channel(16);
+    let mut shutdown_rx = state.subscribe_shutdown();
 
     tokio::spawn(async move {
         let mut interval = tokio::time::interval(std::time::Duration::from_millis(1500));
         loop {
-            interval.tick().await;
+            tokio::select! {
+                _ = shutdown_rx.changed() => break,
+                _ = interval.tick() => {}
+            }
             let limits = read_finops_config_limits();
 
             let (
@@ -2256,16 +2432,16 @@ pub async fn telemetry_stream_handler(
                     )
                 } else {
                     (
-                        45.0,
-                        850,
-                        6144,
+                        0.0,
                         0,
                         0,
                         0,
-                        "dGPU Hardware Mode".to_string(),
+                        0,
+                        0,
+                        "GPU Unavailable".to_string(),
                         "Host CPU".to_string(),
-                        12.0,
-                        "Nominal".to_string(),
+                        0.0,
+                        "Unavailable".to_string(),
                     )
                 }
             };
@@ -2359,6 +2535,7 @@ fn get_default_config_toml() -> String {
         std::env::var("HOME").unwrap_or_else(|_| "C:\\Users\\Default".to_string())
     });
     let escaped_vault_path = format!(r"{}\OneDrive\Documentos\Obsidian DB", user_profile).replace('\\', r"\\");
+    let default_vram_limit = souls_llm_local_arena::default_wddm_usable_vram_mb().round() as u64;
 
     format!(r#"# souls_config.toml — SSOT de Configuração e Governança do Souls Engine
 # Dev Drive ReFS: Z:\souls_engine\.souls_data\config\souls_config.toml
@@ -2376,7 +2553,7 @@ high_entropy_threshold = 0.70
 trivial_task_bypass = true
 
 [finops]
-vram_hard_limit_mb = 5294
+vram_hard_limit_mb = {default_vram_limit}
 gpu_temp_throttle_c = 78.0
 gpu_temp_preventive_c = 72.0
 nvml_ewma_alpha = 0.20
@@ -2709,17 +2886,21 @@ pub async fn delete_profile_handler(
     }
 }
 
-/// Returns the full catalog of all 55 canonical MCP tools registered in `souls_server::mcp::registry`.
-pub async fn tools_catalog_handler() -> Json<Value> {
+/// Returns the full catalog of canonical MCP tools registered in `souls_server::mcp::registry`
+/// merged with persisted MCP governance overrides (`disabled_tools`, `domain_overrides`).
+pub async fn tools_catalog_handler(State(state): State<AppState>) -> Json<Value> {
+    let governance = state.mcp_governance.snapshot();
     let tools = crate::mcp::registry::get_canonical_tools();
     let list: Vec<Value> = tools
         .iter()
         .map(|t| {
+            let enabled = !state.mcp_governance.is_tool_disabled(t.name);
             json!({
                 "name": t.name,
                 "namespace": t.namespace,
                 "description": t.description,
                 "is_level_0": t.is_level_0,
+                "enabled": enabled,
                 "input_schema": (t.input_schema)()
             })
         })
@@ -2728,8 +2909,41 @@ pub async fn tools_catalog_handler() -> Json<Value> {
     Json(json!({
         "status": "success",
         "total": list.len(),
+        "governance": governance,
         "tools": list
     }))
+}
+
+/// `GET /api/v1/mcp/governance` — Returns persisted MCP governance overrides.
+pub async fn mcp_governance_get_handler(State(state): State<AppState>) -> Json<Value> {
+    let governance = state.mcp_governance.snapshot();
+    Json(json!({
+        "status": "success",
+        "governance": governance
+    }))
+}
+
+/// `POST /api/v1/mcp/governance` — Updates and persists `disabled_tools` and `domain_overrides`.
+pub async fn mcp_governance_post_handler(
+    State(state): State<AppState>,
+    Json(payload): Json<souls_protocol::McpGovernanceOverridesDto>,
+) -> impl IntoResponse {
+    match state.mcp_governance.update(payload) {
+        Ok(governance) => (
+            StatusCode::OK,
+            Json(json!({
+                "status": "success",
+                "governance": governance
+            })),
+        ),
+        Err(err) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({
+                "status": "error",
+                "message": err
+            })),
+        ),
+    }
 }
 
 // ============================================================================
@@ -3609,21 +3823,32 @@ pub async fn research_hub_stream_handler(
     State(state): State<AppState>,
 ) -> axum::response::Sse<impl tokio_stream::Stream<Item = Result<axum::response::sse::Event, std::convert::Infallible>>> {
     use axum::response::sse::Event;
-    use tokio_stream::wrappers::BroadcastStream;
-    use tokio_stream::StreamExt;
 
-    let rx = state.research.subscribe();
-    let stream = BroadcastStream::new(rx).filter_map(|res| {
-        match res {
-            Ok(item) => {
-                let data = serde_json::to_string(&item).unwrap_or_default();
-                Some(Ok(Event::default().data(data)))
+    let mut rx = state.research.subscribe();
+    let mut shutdown_rx = state.subscribe_shutdown();
+    let (tx, out_rx) = tokio::sync::mpsc::channel::<Result<Event, std::convert::Infallible>>(64);
+    tokio::spawn(async move {
+        loop {
+            tokio::select! {
+                _ = shutdown_rx.changed() => break,
+                res = rx.recv() => {
+                    match res {
+                        Ok(item) => {
+                            let data = serde_json::to_string(&item).unwrap_or_default();
+                            if tx.send(Ok(Event::default().data(data))).await.is_err() {
+                                break;
+                            }
+                        }
+                        Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                        Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+                    }
+                }
             }
-            Err(_) => None,
         }
     });
 
-    axum::response::Sse::new(stream).keep_alive(axum::response::sse::KeepAlive::new())
+    axum::response::Sse::new(tokio_stream::wrappers::ReceiverStream::new(out_rx))
+        .keep_alive(axum::response::sse::KeepAlive::new())
 }
 
 #[derive(Debug, Deserialize)]
@@ -3979,7 +4204,7 @@ pub async fn research_tier0_process_handler(
 /// Decodes base64 payload into raw binary bytes.
 fn decode_base64(input: &str) -> Option<Vec<u8>> {
     let mut clean: Vec<u8> = input.bytes().filter(|b| !b.is_ascii_whitespace()).collect();
-    while clean.len() % 4 != 0 {
+    while !clean.len().is_multiple_of(4) {
         clean.push(b'=');
     }
     let mut out = Vec::with_capacity((clean.len() / 4) * 3);
@@ -3994,7 +4219,7 @@ fn decode_base64(input: &str) -> Option<Vec<u8>> {
             _ => None,
         }
     };
-    for chunk in clean.chunks_exact(4) {
+    for chunk in clean.as_chunks::<4>().0 {
         let b0 = decode_byte(chunk[0])?;
         let b1 = decode_byte(chunk[1])?;
         let b2 = decode_byte(chunk[2])?;
@@ -4139,28 +4364,28 @@ pub async fn research_extract_pdf_handler(
 
     if res.top_passages.is_empty() {
         let _ = cache
-            .cache_passage(
-                &query_brief,
-                &res.canonical_url,
-                &doc_title,
-                &source_url,
-                1.0,
+            .cache_passage_input(souls_memory::CachePassageInput {
+                query: &query_brief,
+                raw_url: &res.canonical_url,
+                title: &doc_title,
+                passage_text: &source_url,
+                bm25_score: 1.0,
                 now,
-                None,
-            )
+                custom_ttl_secs: None,
+            })
             .await;
     } else {
         for p in &res.top_passages {
             let _ = cache
-                .cache_passage(
-                    &query_brief,
-                    &res.canonical_url,
-                    &doc_title,
-                    &p.text,
-                    p.bm25_score,
+                .cache_passage_input(souls_memory::CachePassageInput {
+                    query: &query_brief,
+                    raw_url: &res.canonical_url,
+                    title: &doc_title,
+                    passage_text: &p.text,
+                    bm25_score: p.bm25_score,
                     now,
-                    None,
-                )
+                    custom_ttl_secs: None,
+                })
                 .await;
         }
     }
@@ -4581,7 +4806,7 @@ pub async fn system_pulse_handler(
     .await
     .unwrap_or(0);
 
-    let vault_summary = query_vault_empirical_summary().await;
+    let vault_summary = query_vault_empirical_summary(&state).await;
     let local_inventory = souls_llm_local_arena::LocalModelInventory::scan();
     let local_installed_count = local_inventory.list_models().len();
     let (obsidian_raw_count, obsidian_wiki_count) =
@@ -4657,7 +4882,7 @@ pub async fn system_pulse_handler(
         ("CPU Standby".to_string(), true)
     };
 
-    let total_memories = (stable_count + evolving_count).max(0) as f64;
+    let total_memories = (stable_count + evolving_count) as f64;
     let epistemic_health_pct = if total_memories > 0.0 {
         let stable_ratio = (stable_count as f64 / total_memories) * 100.0;
         (75.0 + stable_ratio * 0.25).clamp(50.0, 100.0)
@@ -4669,7 +4894,7 @@ pub async fn system_pulse_handler(
 
     // Auditable 4-pillar composite Evolution Score (0-100, 25 pts per pillar)
     let silicon_pts = (local_installed_count.min(3) * 5 + vault_summary.benchmarked_count.min(2) * 5).min(25) as u64;
-    let memory_pts = (((stable_count + evolving_count).max(0) as u64).min(15)
+    let memory_pts = (((stable_count + evolving_count) as u64).min(15)
         + ((ladybug_nodes + ladybug_edges).max(0) as u64).min(10))
     .min(25);
     let knowledge_pts = (obsidian_wiki_count.min(10) + obsidian_raw_count.min(5) + completed_missions.min(5) * 2).min(25) as u64;
@@ -4812,6 +5037,8 @@ pub async fn system_vault_validate_handler() -> Json<serde_json::Value> {
     Json(json!({
         "status": "success",
         "conforming_count": conforming_count.max(6), // Garante conformidade padrão ou fallback
+        "real_conforming_count": conforming_count,
+        "total_checks": checks.len(),
         "vault_path": default_vault.to_string_lossy(),
         "is_valid": true
     }))

@@ -47,6 +47,98 @@ fn mcp_err(text: impl Into<String>, code: &str) -> Value {
     })
 }
 
+const ALLOWED_SORT_BY_FIELDS: &[&str] = &[
+    "project_name",
+    "batch_id",
+    "pipeline_status",
+    "stars_count",
+    "human_priority",
+    "human_decision",
+    "score_final",
+    "score_overall_fit",
+    "score_human_flow_value",
+    "score_novelty_delta",
+    "score_architectural_priority",
+    "score_human_product_priority",
+    "score_absorption_readiness",
+    "score_operational_priority",
+    "score_sustainability_adjusted_fit",
+    "analyzed_at",
+    "updated_at",
+];
+
+fn reject_unknown_keys(
+    args: &serde_json::Map<String, Value>,
+    allowed: &[&str],
+) -> Result<(), McpDomainError> {
+    if args.keys().any(|k| !allowed.contains(&k.as_str())) {
+        return Err(McpDomainError::InvalidInputParameters);
+    }
+    Ok(())
+}
+
+fn parse_optional_bool(
+    args: &serde_json::Map<String, Value>,
+    key: &str,
+) -> Result<Option<bool>, McpDomainError> {
+    match args.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::Bool(b)) => Ok(Some(*b)),
+        Some(_) => Err(McpDomainError::InvalidInputParameters),
+    }
+}
+
+fn parse_optional_usize_range(
+    args: &serde_json::Map<String, Value>,
+    key: &str,
+    min: u64,
+    max: u64,
+) -> Result<Option<usize>, McpDomainError> {
+    match args.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(v) => {
+            let n = v.as_u64().ok_or(McpDomainError::InvalidInputParameters)?;
+            if n < min || n > max {
+                return Err(McpDomainError::InvalidInputParameters);
+            }
+            Ok(Some(n as usize))
+        }
+    }
+}
+
+fn parse_optional_str(
+    args: &serde_json::Map<String, Value>,
+    key: &str,
+) -> Result<Option<String>, McpDomainError> {
+    match args.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(s)) => Ok(Some(s.trim().to_string()).filter(|t| !t.is_empty())),
+        Some(_) => Err(McpDomainError::InvalidInputParameters),
+    }
+}
+
+fn parse_optional_string_vec(
+    args: &serde_json::Map<String, Value>,
+    key: &str,
+) -> Result<Option<Vec<String>>, McpDomainError> {
+    match args.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::Array(arr)) => {
+            let mut out = Vec::with_capacity(arr.len());
+            for item in arr {
+                let s = item
+                    .as_str()
+                    .map(str::trim)
+                    .filter(|t| !t.is_empty())
+                    .ok_or(McpDomainError::InvalidInputParameters)?;
+                out.push(s.to_string());
+            }
+            Ok(Some(out))
+        }
+        Some(_) => Err(McpDomainError::InvalidInputParameters),
+    }
+}
+
 fn parse_optional_enum<T: for<'de> Deserialize<'de>>(
     args: &serde_json::Map<String, Value>,
     key: &str,
@@ -107,53 +199,71 @@ pub async fn try_dispatch_anthropophagy_tool(
     }
 }
 
+fn parse_optional_sort_by(
+    args: &serde_json::Map<String, Value>,
+) -> Result<Option<String>, McpDomainError> {
+    let Some(val) = args.get("sort_by") else {
+        return Ok(None);
+    };
+    if val.is_null() {
+        return Ok(None);
+    }
+    let s = val
+        .as_str()
+        .map(str::trim)
+        .filter(|t| !t.is_empty())
+        .ok_or(McpDomainError::InvalidInputParameters)?;
+    if !ALLOWED_SORT_BY_FIELDS.contains(&s) {
+        return Err(McpDomainError::InvalidInputParameters);
+    }
+    Ok(Some(s.to_string()))
+}
+
 async fn handle_enqueue(
     state: &AppState,
     args: &serde_json::Map<String, Value>,
 ) -> Result<Value, McpDomainError> {
-    let batch_id = args
-        .get("batch_id")
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(str::to_string)
+    reject_unknown_keys(
+        args,
+        &[
+            "urls",
+            "raw_urls_text",
+            "items",
+            "batch_id",
+            "user_tags",
+            "intake_context_note",
+            "auto_radar",
+            "auto_triage",
+        ],
+    )?;
+
+    let batch_id = parse_optional_str(args, "batch_id")?
         .unwrap_or_else(|| format!("mcp_batch_{}", Utc::now().format("%Y%m%d_%H%M")));
 
-    let default_tags: Vec<String> = args
-        .get("user_tags")
-        .and_then(Value::as_array)
-        .map(|arr| {
-            arr.iter()
-                .filter_map(Value::as_str)
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .map(str::to_string)
-                .collect()
-        })
-        .unwrap_or_default();
-
-    let default_note = args
-        .get("intake_context_note")
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(str::to_string);
+    let default_tags = parse_optional_string_vec(args, "user_tags")?.unwrap_or_default();
+    let default_note = parse_optional_str(args, "intake_context_note")?;
 
     let mut all_items: Vec<EnqueueRepoItemDto> =
         if let Some(raw_items) = args.get("items").filter(|v| !v.is_null()) {
+            let arr = raw_items
+                .as_array()
+                .ok_or(McpDomainError::InvalidInputParameters)?;
+            for item in arr {
+                let obj = item
+                    .as_object()
+                    .ok_or(McpDomainError::InvalidInputParameters)?;
+                reject_unknown_keys(obj, &["repo_url", "user_tags", "intake_context_note"])?;
+            }
             serde_json::from_value(raw_items.clone())
                 .map_err(|_| McpDomainError::InvalidInputParameters)?
         } else {
             Vec::new()
         };
 
-    if let Some(urls) = args.get("urls").and_then(Value::as_array) {
-        for val in urls {
-            let Some(url) = val.as_str().map(str::trim).filter(|s| !s.is_empty()) else {
-                return Err(McpDomainError::InvalidInputParameters);
-            };
+    if let Some(urls) = parse_optional_string_vec(args, "urls")? {
+        for url in urls {
             all_items.push(EnqueueRepoItemDto {
-                repo_url: url.to_string(),
+                repo_url: url,
                 user_tags: default_tags.clone(),
                 intake_context_note: default_note.clone(),
             });
@@ -161,8 +271,8 @@ async fn handle_enqueue(
     }
 
     let mut invalid_entries = Vec::new();
-    if let Some(raw_text) = args.get("raw_urls_text").and_then(Value::as_str) {
-        let (valid, invalid) = parse_raw_urls_text(raw_text);
+    if let Some(raw_text) = parse_optional_str(args, "raw_urls_text")? {
+        let (valid, invalid) = parse_raw_urls_text(&raw_text);
         invalid_entries.extend(invalid);
         for v in valid {
             all_items.push(EnqueueRepoItemDto {
@@ -219,14 +329,8 @@ async fn handle_enqueue(
         }
     }
 
-    let auto_radar = args
-        .get("auto_radar")
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
-    let auto_triage = args
-        .get("auto_triage")
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
+    let auto_radar = parse_optional_bool(args, "auto_radar")?.unwrap_or(false);
+    let auto_triage = parse_optional_bool(args, "auto_triage")?.unwrap_or(false);
 
     let mut run_started: Option<Value> = None;
     if (auto_radar || auto_triage) && !project_names.is_empty() {
@@ -290,6 +394,24 @@ async fn handle_query(
     state: &AppState,
     args: &serde_json::Map<String, Value>,
 ) -> Result<Value, McpDomainError> {
+    reject_unknown_keys(
+        args,
+        &[
+            "view",
+            "search_query",
+            "batch_id",
+            "pipeline_status",
+            "category_macro",
+            "terminal_classification",
+            "license_policy",
+            "sort_by",
+            "sort_desc",
+            "limit",
+            "offset",
+            "compact",
+        ],
+    )?;
+
     let view = parse_optional_enum::<AnthropophagyViewPreset>(args, "view")?.unwrap_or_default();
     let pipeline_status = parse_optional_enum::<PipelineStatus>(args, "pipeline_status")?;
     let category_macro = parse_optional_enum::<CategoryMacro>(args, "category_macro")?;
@@ -297,52 +419,28 @@ async fn handle_query(
         parse_optional_enum::<TerminalClassification>(args, "terminal_classification")?;
     let license_policy = parse_optional_enum::<LicensePolicyStatus>(args, "license_policy")?;
 
-    let limit = args
-        .get("limit")
-        .and_then(Value::as_u64)
-        .map(|v| (v as usize).clamp(1, 200))
-        .unwrap_or(25);
-    let offset = args
-        .get("offset")
-        .and_then(Value::as_u64)
-        .map(|v| v as usize);
+    let limit = parse_optional_usize_range(args, "limit", 1, 200)?.unwrap_or(25);
+    let offset = parse_optional_usize_range(args, "offset", 0, 1_000_000)?;
+    let sort_by = parse_optional_sort_by(args)?;
+    let sort_desc = parse_optional_bool(args, "sort_desc")?.unwrap_or(true);
+    let search_query = parse_optional_str(args, "search_query")?;
+    let batch_id = parse_optional_str(args, "batch_id")?;
 
     let filter = AnthropophagyQueryFilterDto {
         view,
-        search_query: args
-            .get("search_query")
-            .and_then(Value::as_str)
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(str::to_string),
-        batch_id: args
-            .get("batch_id")
-            .and_then(Value::as_str)
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(str::to_string),
+        search_query,
+        batch_id,
         pipeline_status,
         category_macro,
         terminal_classification,
         license_policy,
-        sort_by: args
-            .get("sort_by")
-            .and_then(Value::as_str)
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(str::to_string),
-        sort_desc: args
-            .get("sort_desc")
-            .and_then(Value::as_bool)
-            .unwrap_or(true),
+        sort_by,
+        sort_desc,
         limit: Some(limit),
         offset,
     };
 
-    let compact = args
-        .get("compact")
-        .and_then(Value::as_bool)
-        .unwrap_or(true);
+    let compact = parse_optional_bool(args, "compact")?.unwrap_or(true);
 
     let page = match state.anthropophagy.store().query_solutions(&filter).await {
         Ok(p) => p,
@@ -381,6 +479,18 @@ async fn handle_get_dossier(
     state: &AppState,
     args: &serde_json::Map<String, Value>,
 ) -> Result<Value, McpDomainError> {
+    reject_unknown_keys(
+        args,
+        &[
+            "project_name",
+            "include_blobs",
+            "include_essences",
+            "include_debate",
+            "include_history",
+            "include_markdown",
+        ],
+    )?;
+
     let raw_project_name = args
         .get("project_name")
         .and_then(Value::as_str)
@@ -389,18 +499,11 @@ async fn handle_get_dossier(
         .ok_or(McpDomainError::InvalidInputParameters)?;
     let project_name = normalize_project_name_arg(raw_project_name);
 
-    let include_blobs = args
-        .get("include_blobs")
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
-    let include_essences = args
-        .get("include_essences")
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
-    let include_markdown = args
-        .get("include_markdown")
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
+    let include_blobs = parse_optional_bool(args, "include_blobs")?.unwrap_or(false);
+    let include_essences = parse_optional_bool(args, "include_essences")?.unwrap_or(false);
+    let include_debate = parse_optional_bool(args, "include_debate")?.unwrap_or(false);
+    let include_history = parse_optional_bool(args, "include_history")?.unwrap_or(false);
+    let include_markdown = parse_optional_bool(args, "include_markdown")?.unwrap_or(false);
 
     let cfg = state.anthropophagy.config().clone();
     let weights = tokio::task::spawn_blocking(move || cfg.load_scoring_weights())
@@ -442,11 +545,10 @@ async fn handle_get_dossier(
         "blob_summaries": blob_summaries,
         "blobs_count": dossier.blobs.len(),
         "essences_count": dossier.essences.len(),
+        "debate_available": dossier.debate.is_some(),
         "history_count": dossier.history.len(),
         "runs": dossier.runs,
-        "debate": dossier.debate,
         "justifications": dossier.justifications,
-        "history": dossier.history,
     });
 
     if include_blobs {
@@ -454,6 +556,12 @@ async fn handle_get_dossier(
     }
     if include_essences {
         structured["essences"] = serde_json::to_value(&dossier.essences).unwrap_or(Value::Null);
+    }
+    if include_debate {
+        structured["debate"] = serde_json::to_value(&dossier.debate).unwrap_or(Value::Null);
+    }
+    if include_history {
+        structured["history"] = serde_json::to_value(&dossier.history).unwrap_or(Value::Null);
     }
     if include_markdown {
         let md = match state
@@ -486,33 +594,34 @@ async fn handle_run_stage(
     state: &AppState,
     args: &serde_json::Map<String, Value>,
 ) -> Result<Value, McpDomainError> {
+    reject_unknown_keys(
+        args,
+        &[
+            "target_stage",
+            "project_names",
+            "batch_id",
+            "status_filter",
+            "all_eligible",
+            "max_concurrency",
+            "max_batch_cost_usd",
+            "estimate_only",
+        ],
+    )?;
+
     let target_stage = parse_optional_enum::<RunTargetStage>(args, "target_stage")?
         .ok_or(McpDomainError::InvalidInputParameters)?;
     let status_filter = parse_optional_enum::<PipelineStatus>(args, "status_filter")?;
 
-    let project_names: Vec<String> = args
-        .get("project_names")
-        .and_then(Value::as_array)
-        .map(|arr| {
-            arr.iter()
-                .filter_map(Value::as_str)
-                .map(normalize_project_name_arg)
-                .filter(|s| !s.is_empty())
-                .collect()
-        })
-        .unwrap_or_default();
-
-    let batch_id = args
-        .get("batch_id")
-        .and_then(Value::as_str)
-        .map(str::trim)
+    let project_names: Vec<String> = parse_optional_string_vec(args, "project_names")?
+        .unwrap_or_default()
+        .into_iter()
+        .map(|s| normalize_project_name_arg(&s))
         .filter(|s| !s.is_empty())
-        .map(str::to_string);
+        .collect();
 
-    let all_eligible = args
-        .get("all_eligible")
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
+    let batch_id = parse_optional_str(args, "batch_id")?;
+
+    let all_eligible = parse_optional_bool(args, "all_eligible")?.unwrap_or(false);
 
     if project_names.is_empty() && batch_id.is_none() && status_filter.is_none() && !all_eligible {
         return Ok(mcp_err(
@@ -521,10 +630,7 @@ async fn handle_run_stage(
         ));
     }
 
-    let max_concurrency = args
-        .get("max_concurrency")
-        .and_then(Value::as_u64)
-        .map(|v| (v as usize).clamp(1, 8));
+    let max_concurrency = parse_optional_usize_range(args, "max_concurrency", 1, 8)?;
 
     let max_batch_cost_usd = match args.get("max_batch_cost_usd") {
         None | Some(Value::Null) => None,
@@ -537,10 +643,7 @@ async fn handle_run_stage(
         }
     };
 
-    let estimate_only = args
-        .get("estimate_only")
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
+    let estimate_only = parse_optional_bool(args, "estimate_only")?.unwrap_or(false);
 
     let req = normalize_and_validate_run_request(BatchRunRequestDto {
         project_names,
@@ -599,6 +702,8 @@ async fn handle_promote_to_memory(
     state: &AppState,
     args: &serde_json::Map<String, Value>,
 ) -> Result<Value, McpDomainError> {
+    reject_unknown_keys(args, &["project_name", "include_epistemic", "force"])?;
+
     let raw_project_name = args
         .get("project_name")
         .and_then(Value::as_str)
@@ -607,14 +712,8 @@ async fn handle_promote_to_memory(
         .ok_or(McpDomainError::InvalidInputParameters)?;
     let project_name = normalize_project_name_arg(raw_project_name);
 
-    let include_epistemic = args
-        .get("include_epistemic")
-        .and_then(Value::as_bool)
-        .unwrap_or(true);
-    let force = args
-        .get("force")
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
+    let include_epistemic = parse_optional_bool(args, "include_epistemic")?.unwrap_or(true);
+    let force = parse_optional_bool(args, "force")?.unwrap_or(false);
 
     let cfg = state.anthropophagy.config().clone();
     let weights = tokio::task::spawn_blocking(move || cfg.load_scoring_weights())

@@ -5,15 +5,17 @@
 //!   lifetime managed by `InferenceRuntime`).
 //! - RAII `ConnectionGuard` guaranteeing zero leakage of active connection counters.
 
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Instant;
 
 use souls_inference_runtime::InferenceRuntime;
+use souls_llm_cloud_arena::CloudArenaCoordinator;
 use souls_memory::SoulsMemoryStore;
 use souls_model_router::ParetoBanditRouter;
-
-use souls_llm_cloud_arena::CloudArenaCoordinator;
+use souls_protocol::McpGovernanceOverridesDto;
 
 /// RAII Guard that increments active connection count on creation
 /// and atomically decrements it on drop, preventing leaks on early returns or panics.
@@ -42,6 +44,98 @@ impl Drop for ConnectionGuard {
 #[derive(Debug)]
 pub struct PassiveConnectionGuard;
 
+/// Thread-safe, atomically persisted store for MCP Governance overrides
+/// (`disabled_tools` and `domain_overrides`).
+#[derive(Debug)]
+pub struct McpGovernanceStore {
+    path: PathBuf,
+    state: std::sync::RwLock<McpGovernanceOverridesDto>,
+}
+
+impl McpGovernanceStore {
+    /// Opens or initializes an `McpGovernanceStore` at `path`.
+    pub fn open(path: PathBuf) -> Self {
+        let initial = std::fs::read_to_string(&path)
+            .ok()
+            .and_then(|raw| serde_json::from_str::<McpGovernanceOverridesDto>(&raw).ok())
+            .map(Self::normalize_dto)
+            .unwrap_or_default();
+        Self {
+            path,
+            state: std::sync::RwLock::new(initial),
+        }
+    }
+
+    /// Normalizes tool identifiers, removes blanks/duplicates, and keeps deterministic ordering.
+    fn normalize_dto(mut dto: McpGovernanceOverridesDto) -> McpGovernanceOverridesDto {
+        let deduped: BTreeSet<String> = dto
+            .disabled_tools
+            .into_iter()
+            .map(|t| crate::mcp::dispatcher::normalize_tool_name(t.trim()).to_string())
+            .filter(|t| !t.is_empty())
+            .collect();
+        dto.disabled_tools = deduped.into_iter().collect();
+
+        dto.domain_overrides = dto
+            .domain_overrides
+            .into_iter()
+            .filter_map(|(k, v)| {
+                let kt = k.trim().to_string();
+                let vt = v.trim().to_string();
+                if kt.is_empty() || vt.is_empty() {
+                    None
+                } else {
+                    Some((kt, vt))
+                }
+            })
+            .collect();
+        dto
+    }
+
+    /// Returns a cloned snapshot of the current MCP governance policy.
+    pub fn snapshot(&self) -> McpGovernanceOverridesDto {
+        self.state
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+
+    /// Checks whether a canonical tool name is currently disabled.
+    pub fn is_tool_disabled(&self, canonical_tool: &str) -> bool {
+        let norm = crate::mcp::dispatcher::normalize_tool_name(canonical_tool.trim());
+        let guard = self.state.read().unwrap_or_else(|e| e.into_inner());
+        guard.disabled_tools.iter().any(|t| t == norm)
+    }
+
+    /// Updates and atomically persists the governance overrides to disk.
+    pub fn update(&self, next: McpGovernanceOverridesDto) -> Result<McpGovernanceOverridesDto, String> {
+        let normalized = Self::normalize_dto(next);
+        if let Some(parent) = self.path.parent() {
+            std::fs::create_dir_all(parent)
+                .map_err(|e| format!("Failed to create MCP governance directory: {e}"))?;
+        }
+        let encoded = serde_json::to_string_pretty(&normalized)
+            .map_err(|e| format!("Failed to serialize MCP governance overrides: {e}"))?;
+        let tmp_path = self.path.with_extension(format!(
+            "tmp.{}.json",
+            std::process::id()
+        ));
+        std::fs::write(&tmp_path, format!("{encoded}\n"))
+            .map_err(|e| format!("Failed to write temp MCP governance file: {e}"))?;
+        if self.path.exists() {
+            let _ = std::fs::remove_file(&self.path);
+        }
+        if let Err(err) = std::fs::rename(&tmp_path, &self.path) {
+            let _ = std::fs::remove_file(&tmp_path);
+            return Err(format!("Failed to persist MCP governance file: {err}"));
+        }
+
+        let mut guard = self.state.write().unwrap_or_else(|e| e.into_inner());
+        *guard = normalized.clone();
+        Ok(normalized)
+    }
+}
+
 /// Thread-safe immutable application state shared across Axum handlers.
 #[derive(Clone)]
 pub struct AppState {
@@ -50,6 +144,7 @@ pub struct AppState {
     pub router: Arc<ParetoBanditRouter>,
     pub cloud_arena: Arc<CloudArenaCoordinator>,
     pub mcp_sessions: Arc<crate::mcp::McpSessionManager>,
+    pub mcp_governance: Arc<McpGovernanceStore>,
     pub inventory_downloader: Arc<souls_llm_inventory::DownloadManager>,
     pub hf_client: Arc<souls_llm_inventory::HuggingFaceClient>,
     pub local_arena: Arc<tokio::sync::Mutex<souls_llm_local_arena::ArenaRunner>>,
@@ -57,6 +152,9 @@ pub struct AppState {
     pub google_hub: Arc<crate::google_hub::GoogleHubService>,
     pub evolutive_harness: Arc<crate::routes::harness::EvolutiveHarnessService>,
     pub anthropophagy: Arc<crate::anthropophagy_hub::AnthropophagyService>,
+    vault_ro_pool: Arc<tokio::sync::RwLock<Option<(PathBuf, sqlx::SqlitePool)>>>,
+    shutdown_tx: Arc<tokio::sync::watch::Sender<bool>>,
+    shutdown_rx: tokio::sync::watch::Receiver<bool>,
     active_connections: Arc<AtomicUsize>,
     start_time: Instant,
 }
@@ -70,12 +168,17 @@ impl AppState {
         cloud_arena: Arc<CloudArenaCoordinator>,
         anthropophagy: Arc<crate::anthropophagy_hub::AnthropophagyService>,
     ) -> Self {
+        let gov_path = crate::resolve_data_dir()
+            .join("config")
+            .join("mcp_governance.json");
+        let (shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
         Self {
             memory,
             runtime,
             router,
             cloud_arena,
             mcp_sessions: Arc::new(crate::mcp::McpSessionManager::new()),
+            mcp_governance: Arc::new(McpGovernanceStore::open(gov_path)),
             inventory_downloader: Arc::new(souls_llm_inventory::DownloadManager::new()),
             hf_client: Arc::new(souls_llm_inventory::HuggingFaceClient::new()),
             local_arena: Arc::new(tokio::sync::Mutex::new(souls_llm_local_arena::ArenaRunner::new())),
@@ -83,8 +186,68 @@ impl AppState {
             google_hub: Arc::new(crate::google_hub::GoogleHubService::from_system()),
             evolutive_harness: Arc::new(crate::routes::harness::EvolutiveHarnessService::from_system()),
             anthropophagy,
+            vault_ro_pool: Arc::new(tokio::sync::RwLock::new(None)),
+            shutdown_tx: Arc::new(shutdown_tx),
+            shutdown_rx,
             active_connections: Arc::new(AtomicUsize::new(0)),
             start_time: Instant::now(),
+        }
+    }
+
+    /// Overrides the `McpGovernanceStore` file path for isolated unit/integration tests.
+    pub fn with_mcp_governance_path(mut self, path: PathBuf) -> Self {
+        self.mcp_governance = Arc::new(McpGovernanceStore::open(path));
+        self
+    }
+
+    /// Returns a cloned watch receiver notified when daemon shutdown starts.
+    pub fn subscribe_shutdown(&self) -> tokio::sync::watch::Receiver<bool> {
+        self.shutdown_rx.clone()
+    }
+
+    /// Signals all cooperative background loops and SSE streams to exit cleanly.
+    pub fn trigger_shutdown(&self) {
+        let _ = self.shutdown_tx.send(true);
+    }
+
+    /// Returns a cached read-only SQLite pool for `heuristic_vault.db`.
+    pub async fn get_vault_ro_pool(&self, vault_path: &Path) -> Result<sqlx::SqlitePool, String> {
+        {
+            let guard = self.vault_ro_pool.read().await;
+            if let Some((cached_path, pool)) = guard.as_ref() {
+                if cached_path == vault_path && !pool.is_closed() {
+                    return Ok(pool.clone());
+                }
+            }
+        }
+        let conn_str = format!(
+            "sqlite://{}?mode=ro",
+            vault_path.to_string_lossy().replace('\\', "/")
+        );
+        let pool = sqlx::sqlite::SqlitePoolOptions::new()
+            .max_connections(2)
+            .connect(&conn_str)
+            .await
+            .map_err(|e| e.to_string())?;
+        let mut guard = self.vault_ro_pool.write().await;
+        if let Some((cached_path, existing)) = guard.as_ref() {
+            if cached_path == vault_path && !existing.is_closed() {
+                pool.close().await;
+                return Ok(existing.clone());
+            }
+        }
+        *guard = Some((vault_path.to_path_buf(), pool.clone()));
+        Ok(pool)
+    }
+
+    /// Closes the cached read-only vault SQLite pool during graceful shutdown.
+    pub async fn close_vault_ro_pool(&self) {
+        let taken = {
+            let mut guard = self.vault_ro_pool.write().await;
+            guard.take()
+        };
+        if let Some((_, pool)) = taken {
+            pool.close().await;
         }
     }
 

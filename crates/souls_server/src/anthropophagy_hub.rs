@@ -459,6 +459,7 @@ impl UnifiedAnthropophagyLlmGateway {
         )))
     }
 
+    #[allow(clippy::too_many_arguments)]
     async fn call_openai_compatible(
         &self,
         provider: &CloudProvider,
@@ -1163,17 +1164,18 @@ fn estimate_cloud_cost_usd(
     cached_input_tokens: u64,
     output_tokens: u64,
 ) -> f64 {
-    let lower = model_id.to_ascii_lowercase();
-    if lower.ends_with(":free") || lower == "openrouter/free" {
+    let req_lower = model_id.trim().to_ascii_lowercase();
+    if req_lower.ends_with(":free") || req_lower == "openrouter/free" {
         return 0.0;
     }
+    let req_bare = req_lower.rsplit('/').next().unwrap_or(&req_lower);
 
     let specs = get_canonical_frontier_providers();
     for prov in specs {
         for m in prov.models {
-            if m.model_id.eq_ignore_ascii_case(model_id)
-                || model_id.ends_with(&format!("/{}", m.model_id))
-            {
+            let m_lower = m.model_id.trim().to_ascii_lowercase();
+            let m_bare = m_lower.rsplit('/').next().unwrap_or(&m_lower);
+            if m_lower == req_lower || m_bare == req_bare {
                 let uncached_in = input_tokens.saturating_sub(cached_input_tokens) as f64;
                 let cached_in = cached_input_tokens as f64;
                 let out = output_tokens as f64;
@@ -1219,6 +1221,7 @@ struct ActiveRunEntry {
 }
 
 const SIDECARS_CACHE_TTL: Duration = Duration::from_secs(600);
+type SidecarsHealthCache = Arc<RwLock<Option<(Instant, Vec<SidecarHealthDto>)>>>;
 
 /// Top-level Anthropophagy service mounted on `AppState`.
 pub struct AnthropophagyService {
@@ -1228,7 +1231,7 @@ pub struct AnthropophagyService {
     events_tx: broadcast::Sender<AnthropophagySseEvent>,
     llm: Arc<dyn AnthropophagyLlmPort>,
     active_runs: Arc<RwLock<HashMap<String, ActiveRunEntry>>>,
-    sidecars_cache: Arc<RwLock<Option<(Instant, Vec<SidecarHealthDto>)>>>,
+    sidecars_cache: SidecarsHealthCache,
     last_github_rate_limit: Arc<RwLock<GitHubRateLimitDto>>,
     workspaces_root: PathBuf,
     workspace_root: PathBuf,
@@ -1452,11 +1455,17 @@ impl AnthropophagyService {
         let cancel_flag = Arc::new(AtomicBool::new(false));
 
         let runs_map = Arc::clone(&self.active_runs);
+        let rl_target = Arc::clone(&self.last_github_rate_limit);
         let run_id_bg = run_id.clone();
         let cancel_bg = Arc::clone(&cancel_flag);
         let mut guard = self.active_runs.write().await;
         let handle = tokio::spawn(async move {
             let res = orch.execute_run(run_id_bg.clone(), req, cancel_bg).await;
+            let observed_rl = orch.radar.rate_limit();
+            if observed_rl.limit.unwrap_or(0) > 0 {
+                let mut rl_guard = rl_target.write().await;
+                *rl_guard = observed_rl;
+            }
             if let Err(err) = res {
                 warn!("Anthropophagy background run '{}' failed: {err}", run_id_bg);
             }
@@ -1616,7 +1625,17 @@ impl AnthropophagyService {
             match fetch_res {
                 Ok(snap) => {
                     checked += 1;
-                    if !snap.not_modified {
+                    if snap.not_modified {
+                        // Bump `updated_at` even on HTTP 304 so oldest-first drift rotation never starves repos beyond `max_repos`.
+                        let now_ts = chrono::Utc::now().timestamp();
+                        let _ = sqlx::query(
+                            "UPDATE anthropophagy_repos SET updated_at = ? WHERE project_name = ?",
+                        )
+                        .bind(now_ts)
+                        .bind(&item.project_name)
+                        .execute(self.store.pool())
+                        .await;
+                    } else {
                         match self
                             .store
                             .update_repo_radar_meta(
@@ -1849,5 +1868,25 @@ pub fn default_budget_for_preset(preset: StagePreset) -> f64 {
         StagePreset::Economic => 0.25,
         StagePreset::Balanced => 2.00,
         StagePreset::MaxPrecision => 10.00,
+    }
+}
+
+#[cfg(test)]
+mod alfandega_turno_e_tests {
+    use super::estimate_cloud_cost_usd;
+
+    #[test]
+    fn test_direct_frontier_models_use_real_pricing_above_fallback() {
+        let fallback = (1_000_000.0 * 0.30 + 1_000_000.0 * 1.0) / 1_000_000.0;
+        let claude = estimate_cloud_cost_usd("claude-3-7-sonnet", 1_000_000, 0, 1_000_000);
+        let gpt = estimate_cloud_cost_usd("gpt-4o", 1_000_000, 0, 1_000_000);
+        assert!(
+            claude > fallback * 3.0,
+            "expected claude-3-7-sonnet pricing > 3x fallback, got {claude}"
+        );
+        assert!(
+            gpt > fallback * 3.0,
+            "expected gpt-4o pricing > 3x fallback, got {gpt}"
+        );
     }
 }

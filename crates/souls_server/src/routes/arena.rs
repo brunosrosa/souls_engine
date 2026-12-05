@@ -6,7 +6,7 @@
 use axum::extract::{Json, State};
 use serde::Deserialize;
 use serde_json::{json, Value};
-use sqlx::{sqlite::SqlitePoolOptions, Row};
+use sqlx::Row;
 use std::collections::HashMap;
 
 use souls_llm_local_arena::{
@@ -257,12 +257,9 @@ pub async fn arena_models_handler(State(state): State<AppState>) -> Json<Value> 
     let vault_path = resolve_vault_db_path();
     let mut registry_map: HashMap<String, (f64, f64, f64, i64, f64)> = HashMap::new();
 
-    if let Ok(pool) = SqlitePoolOptions::new()
-        .max_connections(2)
-        .connect(&format!("sqlite://{}?mode=ro", vault_path.to_string_lossy().replace('\\', "/")))
-        .await
-    {
-        if let Ok(rows) = sqlx::query(
+    if vault_path.exists() {
+        if let Ok(pool) = state.get_vault_ro_pool(&vault_path).await {
+            if let Ok(rows) = sqlx::query(
             "SELECT COALESCE(model_id, model_name) as model_id,
                     COALESCE(tps, 0.0) as tps,
                     COALESCE(ttft_ms, 0.0) as ttft_ms,
@@ -283,6 +280,7 @@ pub async fn arena_models_handler(State(state): State<AppState>) -> Json<Value> 
                 let e3: f64 = r.get("e3_score");
                 registry_map.insert(m_id.to_lowercase(), (tps, ttft, vram, epoch, e3));
             }
+        }
         }
     }
 
@@ -323,7 +321,7 @@ pub async fn arena_models_handler(State(state): State<AppState>) -> Json<Value> 
                 capabilities.push("reasoning".to_string());
             }
 
-            let spec_info = resolve_speculative_companion(&m, &discovered);
+            let spec_info = resolve_speculative_companion(m, &discovered);
 
             json!({
                 "model_id": m.model_id,
@@ -363,11 +361,7 @@ pub async fn arena_benchmarks_handler(State(state): State<AppState>) -> Json<Val
     let _guard = state.acquire_connection();
     let vault_path = resolve_vault_db_path();
 
-    let pool = match SqlitePoolOptions::new()
-        .max_connections(2)
-        .connect(&format!("sqlite://{}?mode=ro", vault_path.to_string_lossy().replace('\\', "/")))
-        .await
-    {
+    let pool = match state.get_vault_ro_pool(&vault_path).await {
         Ok(p) => p,
         Err(e) => {
             return Json(json!({

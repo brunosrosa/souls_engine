@@ -326,15 +326,36 @@ pub async fn dispatch_cli_handler(
 
     let kind = match payload.cli.to_ascii_lowercase().as_str() {
         "agy" | "antigravity" => AgenticCliKind::Antigravity,
-        "claude" | "claudecode" => AgenticCliKind::ClaudeCode,
+        "claude" | "claudecode" | "claude-code" => AgenticCliKind::ClaudeCode,
         "codex" => AgenticCliKind::Codex,
-        other => AgenticCliKind::Custom(other.to_string()),
+        other => {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(serde_json::json!({
+                    "status": "error",
+                    "message": format!("Unsupported CLI '{other}'; allowed: agy, claude, codex")
+                })),
+            );
+        }
     };
 
-    let working_dir = payload
-        .working_dir
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("Z:\\souls_engine"));
+    let working_dir = match payload.working_dir {
+        Some(ref dir_str) if !dir_str.trim().is_empty() => {
+            match souls_core::fs::resolve_workspace_path(dir_str.trim()) {
+                Ok(safe) => safe,
+                Err(e) => {
+                    return (
+                        StatusCode::BAD_REQUEST,
+                        Json(serde_json::json!({
+                            "status": "error",
+                            "message": format!("Invalid working_dir (must stay inside workspace): {e}")
+                        })),
+                    );
+                }
+            }
+        }
+        _ => PathBuf::from("Z:\\souls_engine"),
+    };
 
     let mut cmd = AgenticCliCommand::new(kind, payload.prompt, working_dir)
         .with_timeout_secs(payload.timeout_secs.unwrap_or(300))

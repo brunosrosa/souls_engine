@@ -24,9 +24,6 @@ use souls_protocol::{
     PromptOverridesDto, RunTargetStage, ScoringWeightsDto, StageExecutionMode,
     StageModelMatrixDto, StagePreset, StrategicFocusConfigDto,
 };
-use tokio_stream::wrappers::errors::BroadcastStreamRecvError;
-use tokio_stream::wrappers::BroadcastStream;
-use tokio_stream::StreamExt;
 
 use crate::anthropophagy_hub::{
     check_promotion_eligibility, normalize_and_validate_run_request, normalize_project_name_arg,
@@ -124,6 +121,11 @@ pub struct ExportQueryParams {
     pub project_name: Option<String>,
     pub view: Option<String>,
     pub batch_id: Option<String>,
+    pub search_query: Option<String>,
+    pub q: Option<String>,
+    pub license_policy: Option<String>,
+    pub sort_by: Option<String>,
+    pub sort_desc: Option<bool>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -213,6 +215,7 @@ pub async fn dossier_query_handler(
     {
         Ok(dossier) => (StatusCode::OK, Json(json!(dossier))),
         Err(AnthropophagyError::NotFound(m)) => json_error(StatusCode::NOT_FOUND, m),
+        Err(AnthropophagyError::Validation(m)) => json_error(StatusCode::CONFLICT, m),
         Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
     }
 }
@@ -239,6 +242,7 @@ pub async fn solution_path_handler(
     {
         Ok(dossier) => (StatusCode::OK, Json(json!(dossier))),
         Err(AnthropophagyError::NotFound(m)) => json_error(StatusCode::NOT_FOUND, m),
+        Err(AnthropophagyError::Validation(m)) => json_error(StatusCode::CONFLICT, m),
         Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
     }
 }
@@ -269,20 +273,37 @@ pub async fn runs_handler(
 pub async fn stream_handler(
     State(state): State<AppState>,
 ) -> Sse<impl tokio_stream::Stream<Item = Result<Event, Infallible>>> {
-    let _guard = state.acquire_passive_connection();
-    let rx = state.anthropophagy.subscribe();
-    let stream = BroadcastStream::new(rx).filter_map(|res| match res {
-        Ok(ev) => {
-            let data = serde_json::to_string(&ev).unwrap_or_default();
-            Some(Ok(Event::default().data(data)))
-        }
-        Err(BroadcastStreamRecvError::Lagged(skipped)) => {
-            let resync = AnthropophagySseEvent::StreamResyncRequired { skipped };
-            let data = serde_json::to_string(&resync).unwrap_or_default();
-            Some(Ok(Event::default().data(data)))
+    let guard = state.acquire_passive_connection();
+    let mut rx = state.anthropophagy.subscribe();
+    let mut shutdown_rx = state.subscribe_shutdown();
+    let (tx, out_rx) = tokio::sync::mpsc::channel::<Result<Event, Infallible>>(64);
+    tokio::spawn(async move {
+        let _guard = guard;
+        loop {
+            tokio::select! {
+                _ = shutdown_rx.changed() => break,
+                res = rx.recv() => {
+                    match res {
+                        Ok(ev) => {
+                            let data = serde_json::to_string(&ev).unwrap_or_default();
+                            if tx.send(Ok(Event::default().data(data))).await.is_err() {
+                                break;
+                            }
+                        }
+                        Err(tokio::sync::broadcast::error::RecvError::Lagged(skipped)) => {
+                            let resync = AnthropophagySseEvent::StreamResyncRequired { skipped };
+                            let data = serde_json::to_string(&resync).unwrap_or_default();
+                            if tx.send(Ok(Event::default().data(data))).await.is_err() {
+                                break;
+                            }
+                        }
+                        Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+                    }
+                }
+            }
         }
     });
-    Sse::new(stream).keep_alive(KeepAlive::new())
+    Sse::new(tokio_stream::wrappers::ReceiverStream::new(out_rx)).keep_alive(KeepAlive::new())
 }
 
 /// GET /api/v1/anthropophagy/config/models
@@ -446,10 +467,18 @@ pub async fn export_handler(
         Ok(v) => v.unwrap_or(AnthropophagyViewPreset::All),
         Err(msg) => return json_error(StatusCode::BAD_REQUEST, msg).into_response(),
     };
+    let license_policy = match parse_optional_param("license_policy", params.license_policy) {
+        Ok(v) => v,
+        Err(msg) => return json_error(StatusCode::BAD_REQUEST, msg).into_response(),
+    };
 
     let filter = AnthropophagyQueryFilterDto {
         view,
+        search_query: params.search_query.or(params.q),
         batch_id: params.batch_id,
+        license_policy,
+        sort_by: params.sort_by,
+        sort_desc: params.sort_desc.unwrap_or(true),
         limit: Some(500),
         ..Default::default()
     };
@@ -861,6 +890,7 @@ pub async fn set_decision_handler(
             )
         }
         Err(AnthropophagyError::NotFound(m)) => json_error(StatusCode::NOT_FOUND, m),
+        Err(AnthropophagyError::Validation(m)) => json_error(StatusCode::CONFLICT, m),
         Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
     }
 }

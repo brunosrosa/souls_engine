@@ -302,7 +302,9 @@ async fn handle_google_gmail(
         .unwrap_or("triage")
         .to_ascii_lowercase();
     let account_id_arg = args.get("account_id").and_then(Value::as_str);
-    let base_override = args.get("api_base_override").and_then(Value::as_str);
+    let base_override = crate::google_hub::sanitize_api_base_override(
+        args.get("api_base_override").and_then(Value::as_str),
+    );
     let (acct_id, policy, token_opt) = resolve_account_ctx(state, account_id_arg).await;
     let is_tainted = state.google_hub.taint_tracker.is_tainted(session_id);
 
@@ -526,7 +528,9 @@ async fn handle_google_calendar(
         .unwrap_or("list")
         .to_ascii_lowercase();
     let account_id_arg = args.get("account_id").and_then(Value::as_str);
-    let base_override = args.get("api_base_override").and_then(Value::as_str);
+    let base_override = crate::google_hub::sanitize_api_base_override(
+        args.get("api_base_override").and_then(Value::as_str),
+    );
     let (acct_id, policy, token_opt) = resolve_account_ctx(state, account_id_arg).await;
     let is_tainted = state.google_hub.taint_tracker.is_tainted(session_id);
 
@@ -712,7 +716,9 @@ async fn handle_google_drive(
         .unwrap_or("search")
         .to_ascii_lowercase();
     let account_id_arg = args.get("account_id").and_then(Value::as_str);
-    let base_override = args.get("api_base_override").and_then(Value::as_str);
+    let base_override = crate::google_hub::sanitize_api_base_override(
+        args.get("api_base_override").and_then(Value::as_str),
+    );
     let (acct_id, policy, token_opt) = resolve_account_ctx(state, account_id_arg).await;
     let is_tainted = state.google_hub.taint_tracker.is_tainted(session_id);
 
@@ -943,7 +949,9 @@ async fn handle_google_docs_scratchpad(
                 .unwrap_or("")
                 .to_string();
             let account_id_arg = args.get("account_id").and_then(Value::as_str);
-            let base_override = args.get("api_base_override").and_then(Value::as_str);
+            let base_override = crate::google_hub::sanitize_api_base_override(
+        args.get("api_base_override").and_then(Value::as_str),
+    );
             let acct_opt = state.google_hub.resolve_account(account_id_arg).await;
             let acct_id = acct_opt
                 .as_ref()
@@ -1031,7 +1039,9 @@ async fn handle_google_sheets(
         .get("range")
         .and_then(Value::as_str)
         .ok_or(McpDomainError::InvalidInputParameters)?;
-    let base_override = args.get("api_base_override").and_then(Value::as_str);
+    let base_override = crate::google_hub::sanitize_api_base_override(
+        args.get("api_base_override").and_then(Value::as_str),
+    );
     let (acct_id, policy, token_opt) =
         resolve_account_ctx(state, args.get("account_id").and_then(Value::as_str)).await;
     let is_tainted = state.google_hub.taint_tracker.is_tainted(session_id);
@@ -1153,7 +1163,9 @@ async fn handle_google_slides(
     }
 
     if action == "create" {
-        let base_override = args.get("api_base_override").and_then(Value::as_str);
+        let base_override = crate::google_hub::sanitize_api_base_override(
+        args.get("api_base_override").and_then(Value::as_str),
+    );
         let (acct_id, policy, token_opt) =
             resolve_account_ctx(state, args.get("account_id").and_then(Value::as_str)).await;
         let is_tainted = state.google_hub.taint_tracker.is_tainted(session_id);
@@ -1214,7 +1226,9 @@ async fn handle_google_tasks(
         .and_then(Value::as_str)
         .unwrap_or("list")
         .to_ascii_lowercase();
-    let base_override = args.get("api_base_override").and_then(Value::as_str);
+    let base_override = crate::google_hub::sanitize_api_base_override(
+        args.get("api_base_override").and_then(Value::as_str),
+    );
     let account_id_arg = args.get("account_id").and_then(Value::as_str);
     let (acct_id, policy, token_opt) = resolve_account_ctx(state, account_id_arg).await;
     let is_tainted = state.google_hub.taint_tracker.is_tainted(session_id);
@@ -1374,7 +1388,9 @@ async fn handle_google_contacts(
         .and_then(Value::as_str)
         .unwrap_or("search")
         .to_ascii_lowercase();
-    let base_override = args.get("api_base_override").and_then(Value::as_str);
+    let base_override = crate::google_hub::sanitize_api_base_override(
+        args.get("api_base_override").and_then(Value::as_str),
+    );
     let (_, _, token_opt) =
         resolve_account_ctx(state, args.get("account_id").and_then(Value::as_str)).await;
 
@@ -1443,7 +1459,9 @@ async fn handle_google_commute(args: &serde_json::Map<String, Value>) -> Result<
         .or_else(|| std::env::var("GOOGLE_MAPS_API_KEY").ok().filter(|s| !s.trim().is_empty()))
         .ok_or(McpDomainError::InvalidInputParameters)?;
 
-    let client = match args.get("api_base_override").and_then(Value::as_str) {
+    let client = match crate::google_hub::sanitize_api_base_override(
+        args.get("api_base_override").and_then(Value::as_str),
+    ) {
         Some(b) => RoutesV2Client::with_base_url(b),
         None => RoutesV2Client::new(),
     };
@@ -1491,7 +1509,9 @@ async fn handle_google_youtube(
         .get("preferred_lang")
         .and_then(Value::as_str)
         .unwrap_or("en");
-    let client = match args.get("api_base_override").and_then(Value::as_str) {
+    let client = match crate::google_hub::sanitize_api_base_override(
+        args.get("api_base_override").and_then(Value::as_str),
+    ) {
         Some(b) => YouTubeClient::with_base_url(b),
         None => YouTubeClient::new(),
     };
@@ -2000,7 +2020,7 @@ async fn resolve_nlm_creds(state: &AppState) -> Option<GoogleSessionCredentials>
 }
 
 fn ws_client(base_override: Option<&str>) -> GoogleWorkspaceClient {
-    match base_override.map(str::trim).filter(|s| !s.is_empty()) {
+    match crate::google_hub::sanitize_api_base_override(base_override) {
         Some(b) => GoogleWorkspaceClient::with_base_urls(b, b, b, b, b, b),
         None => GoogleWorkspaceClient::new(),
     }
@@ -2361,7 +2381,9 @@ async fn handle_google_apps_script(
         .unwrap_or("templates")
         .to_ascii_lowercase();
     let account_id_arg = args.get("account_id").and_then(Value::as_str);
-    let base_override = args.get("api_base_override").and_then(Value::as_str);
+    let base_override = crate::google_hub::sanitize_api_base_override(
+        args.get("api_base_override").and_then(Value::as_str),
+    );
 
     match action.as_str() {
         "templates" => {
@@ -2663,7 +2685,9 @@ async fn handle_google_forms(
         .unwrap_or("get")
         .to_ascii_lowercase();
     let account_id_arg = args.get("account_id").and_then(Value::as_str);
-    let base_override = args.get("api_base_override").and_then(Value::as_str);
+    let base_override = crate::google_hub::sanitize_api_base_override(
+        args.get("api_base_override").and_then(Value::as_str),
+    );
 
     match action.as_str() {
         "create" => {
@@ -2781,7 +2805,9 @@ async fn handle_google_chat(
         .unwrap_or("check_eligibility")
         .to_ascii_lowercase();
     let account_id_arg = args.get("account_id").and_then(Value::as_str);
-    let base_override = args.get("api_base_override").and_then(Value::as_str);
+    let base_override = crate::google_hub::sanitize_api_base_override(
+        args.get("api_base_override").and_then(Value::as_str),
+    );
 
     match action.as_str() {
         "check_eligibility" => {
@@ -3061,10 +3087,10 @@ async fn handle_google_deep_analyze(
             .get("account_id")
             .and_then(Value::as_str)
             .map(ToString::to_string),
-        api_base_override: args
-            .get("api_base_override")
-            .and_then(Value::as_str)
-            .map(ToString::to_string),
+        api_base_override: crate::google_hub::sanitize_api_base_override(
+            args.get("api_base_override").and_then(Value::as_str),
+        )
+        .map(ToString::to_string),
     };
 
     if source_kind != MinionGoogleSourceKind::RawText {
@@ -3104,21 +3130,21 @@ async fn handle_google_deep_analyze(
 }
 
 fn apps_script_client(base_override: Option<&str>) -> GoogleAppsScriptClient {
-    match base_override.map(str::trim).filter(|s| !s.is_empty()) {
+    match crate::google_hub::sanitize_api_base_override(base_override) {
         Some(base) => GoogleAppsScriptClient::with_base_url(base),
         None => GoogleAppsScriptClient::new(),
     }
 }
 
 fn forms_client(base_override: Option<&str>) -> GoogleFormsClient {
-    match base_override.map(str::trim).filter(|s| !s.is_empty()) {
+    match crate::google_hub::sanitize_api_base_override(base_override) {
         Some(base) => GoogleFormsClient::with_base_url(base),
         None => GoogleFormsClient::new(),
     }
 }
 
 fn chat_client(base_override: Option<&str>) -> GoogleChatClient {
-    match base_override.map(str::trim).filter(|s| !s.is_empty()) {
+    match crate::google_hub::sanitize_api_base_override(base_override) {
         Some(base) => GoogleChatClient::with_base_url(base),
         None => GoogleChatClient::new(),
     }
