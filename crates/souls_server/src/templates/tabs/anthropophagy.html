@@ -18,11 +18,11 @@
               <svg class="ui-icon icon-xs" aria-hidden="true"><use href="#icon-database"></use></svg>
               <span>0 no catálogo</span>
             </span>
-            <span class="badge badge-value" id="anthro-kpi-hitl">
+            <span class="badge anthro-badge-warn" id="anthro-kpi-hitl">
               <svg class="ui-icon icon-xs" aria-hidden="true"><use href="#icon-clock"></use></svg>
               <span>0 aguardando decisão</span>
             </span>
-            <span class="badge badge-lowcost" id="anthro-kpi-approved">
+            <span class="badge anthro-badge-ok" id="anthro-kpi-approved">
               <svg class="ui-icon icon-xs" aria-hidden="true"><use href="#icon-check-circle"></use></svg>
               <span>0 aprovados</span>
             </span>
@@ -388,7 +388,7 @@
           <div class="anthro-presets-row u-mb-3">
             <button type="button" class="btn btn-sm btn-secondary" data-model-preset="economic" onclick="applyAnthroModelPreset('economic')">Econômico (Prioriza local + modelos leves)</button>
             <button type="button" class="btn btn-sm btn-secondary" data-model-preset="balanced" onclick="applyAnthroModelPreset('balanced')">Balanceado (Recomendado)</button>
-            <button type="button" class="btn btn-sm btn-secondary" data-model-preset="max_precision" onclick="applyAnthroModelPreset('max_precision')">Precisão Máxima (Modelos Frontier)</button>
+            <button type="button" class="btn btn-sm btn-secondary" data-model-preset="max_precision" onclick="applyAnthroModelPreset('max_precision')">Precisão Máxima (Modelos de Ponta)</button>
           </div>
           <div class="anthro-form-row u-mb-3">
             <div>
@@ -631,7 +631,7 @@
       </div>
 
       <!-- MODO TRIAGEM RELÂMPAGO (ATALHOS DE TECLADO) -->
-      <div class="anthro-overlay is-hidden" id="anthro-focus-overlay" role="dialog" aria-label="Triagem Relâmpago" tabindex="-1" onclick="if (event.target === this) closeAnthroFocusTriage()">
+      <div class="anthro-overlay is-hidden" id="anthro-focus-overlay" role="dialog" aria-modal="true" aria-label="Triagem Relâmpago" tabindex="-1" onclick="if (event.target === this) closeAnthroFocusTriage()">
         <div class="anthro-focus-card">
           <div class="anthro-focus-header">
             <div>
@@ -666,7 +666,7 @@
       </div>
 
       <!-- COMPARADOR LADO A LADO (2 A 4 REPOSITÓRIOS) -->
-      <div class="anthro-overlay is-hidden" id="anthro-compare-overlay" role="dialog" aria-label="Comparador lado a lado" tabindex="-1" onclick="if (event.target === this) closeAnthroCompare()">
+      <div class="anthro-overlay is-hidden" id="anthro-compare-overlay" role="dialog" aria-modal="true" aria-label="Comparador lado a lado" tabindex="-1" onclick="if (event.target === this) closeAnthroCompare()">
         <div class="anthro-compare-panel">
           <div class="anthro-focus-header">
             <div>

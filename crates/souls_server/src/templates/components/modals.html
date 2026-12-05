@@ -1,6 +1,6 @@
 
   <!-- MODAL: NOVO PERFIL DE TRABALHO -->
-  <div class="modal-backdrop" id="modal-new-profile">
+  <div class="modal-backdrop" id="modal-new-profile" role="dialog" aria-modal="true">
     <div class="modal-dialog">
       <div class="modal-header">
         <div class="modal-title">
@@ -53,7 +53,7 @@
   </div>
 
   <!-- MODAL RÁPIDO DE APLICAÇÃO DE MODELO -->
-  <div class="modal-backdrop" id="modal-quick-apply">
+  <div class="modal-backdrop" id="modal-quick-apply" role="dialog" aria-modal="true">
     <div class="modal-box u-s-ffa089">
       <div class="modal-header">
         <div class="u-fw-700 u-text-white u-d-flex u-items-center u-gap-2 u-s-7a04c0">
@@ -172,7 +172,7 @@
   </div>
 
   <!-- MODAL: HISTÓRICO DE SUBAGENTE & HANDOFF PAYLOAD -->
-  <div class="modal-backdrop" id="modal-subagent-history">
+  <div class="modal-backdrop" id="modal-subagent-history" role="dialog" aria-modal="true">
     <div class="modal-dialog u-s-3ab3a9">
       <div class="modal-header">
         <div>
@@ -230,7 +230,7 @@
   </div>
 
   <!-- MODAL: CONFIGURAÇÃO DE MODELOS E ROTEAMENTO POR DOMÍNIO -->
-  <div class="modal-backdrop" id="modal-configure-domain">
+  <div class="modal-backdrop" id="modal-configure-domain" role="dialog" aria-modal="true">
     <div class="modal-dialog u-s-bde631">
       <div class="modal-header">
         <div>
@@ -304,7 +304,7 @@
   </div>
 
   <!-- MODAL: SCHEMA JSON DA FERRAMENTA MCP -->
-  <div class="modal-backdrop" id="modal-tool-schema">
+  <div class="modal-backdrop" id="modal-tool-schema" role="dialog" aria-modal="true">
     <div class="modal-dialog u-s-196a6e">
       <div class="modal-header">
         <div>
@@ -332,13 +332,13 @@
   </div>
 
   <!-- MODAL: CATÁLOGO COMPLETO DE FERRAMENTAS MCP NATIVAS (RFC-007) -->
-  <div class="modal-backdrop" id="modal-mcp-tools">
+  <div class="modal-backdrop" id="modal-mcp-tools" role="dialog" aria-modal="true">
     <div class="modal-dialog u-s-f84d00">
       <div class="modal-header">
         <div>
           <div class="modal-title u-d-flex u-items-center u-gap-2">
             <svg class="ui-icon icon-md u-text-green" aria-hidden="true"><use href="#icon-wrench"></use></svg>
-            <span>Catálogo Bare-Metal de Ferramentas MCP (55 Tools)</span>
+            <span>Catálogo Bare-Metal de Ferramentas MCP (<span id="modal-mcp-tools-total">104</span> Tools)</span>
           </div>
           <div class="u-text-muted u-mt-1 u-s-a2b44b">
             Ferramentas nativas compiladas em Rust expostas em <code>http://127.0.0.1:9123/mcp</code>
@@ -356,7 +356,7 @@
         </div>
       </div>
       <div class="modal-footer u-d-flex u-justify-between u-items-center u-s-d18e77">
-        <span class="u-text-muted u-s-dbc8d1" id="mcp-tools-count-label">55 ferramentas nativas disponíveis</span>
+        <span class="u-text-muted u-s-dbc8d1" id="mcp-tools-count-label">Carregando ferramentas nativas...</span>
         <button class="btn btn-cyan u-s-d3bc8d" onclick="closeMcpToolsModal()">
           Fechar
         </button>
@@ -365,7 +365,7 @@
   </div>
 
   <!-- MODAL: SIMULADOR DE DESPACHO PARETO (SWITCHBOARD L3) -->
-  <div class="modal-backdrop" id="modal-simulate-dispatch">
+  <div class="modal-backdrop" id="modal-simulate-dispatch" role="dialog" aria-modal="true">
     <div class="modal-dialog u-s-196a6e">
       <div class="modal-header">
         <div>
@@ -414,7 +414,7 @@
   </div>
 
   <!-- MODAL: LEITOR DE GOVERNANÇA & AGENTS.MD (HERMES / SOULS) -->
-  <div class="modal-backdrop" id="modal-agents-md">
+  <div class="modal-backdrop" id="modal-agents-md" role="dialog" aria-modal="true">
     <div class="modal-dialog u-s-5116c4">
       <div class="modal-header">
         <div>
@@ -468,7 +468,7 @@
   </div>
 
   <!-- MODAL UNIVERSAL: CONFIRMAÇÃO (PRECISION DARK) -->
-  <div class="modal-backdrop" id="modal-confirm-dialog">
+  <div class="modal-backdrop" id="modal-confirm-dialog" role="dialog" aria-modal="true">
     <div class="modal-dialog u-s-d34b0d">
       <div class="modal-header">
         <div class="modal-title u-d-flex u-items-center u-gap-10p">
@@ -488,7 +488,7 @@
   </div>
 
   <!-- MODAL UNIVERSAL: ENTRADA / PROMPT (PRECISION DARK) -->
-  <div class="modal-backdrop" id="modal-prompt-dialog">
+  <div class="modal-backdrop" id="modal-prompt-dialog" role="dialog" aria-modal="true">
     <div class="modal-dialog u-s-ffa089">
       <div class="modal-header">
         <div class="modal-title u-d-flex u-items-center u-gap-10p">
@@ -511,7 +511,7 @@
   </div>
 
   <!-- MODAL COMMAND PALETTE (CTRL+K / CMD+K) -->
-  <div class="modal-backdrop" id="cmd-palette-modal" onclick="if(event.target === this) closeCommandPalette()">
+  <div class="modal-backdrop" id="cmd-palette-modal" role="dialog" aria-modal="true" onclick="if(event.target === this) closeCommandPalette()">
     <div class="modal-dialog cmd-palette-dialog">
       <div class="cmd-palette-search-row">
         <span class="cmd-palette-search-icon" id="cmd-palette-search-icon"><svg class="ui-icon icon-sm" aria-hidden="true"><use href="#icon-search"></use></svg></span>

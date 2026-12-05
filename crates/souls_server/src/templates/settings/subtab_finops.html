@@ -129,7 +129,7 @@
                   </div>
                   <div class="range-wrap">
                     <input type="range" id="cfg-vram-limit" min="1024" max="8192" step="64" value="4096" data-default="4096" data-snap-delta="96" oninput="document.getElementById('val-vram-limit').innerText = this.value; markSettingsUnsaved();">
-                    <div class="slider-default-tick tick-amber at-default" data-slider="cfg-vram-limit" style="left: calc(8px + (100% - 16px) * 0.5);" title="Padrão canônico detectado via NVML (Clique ou aproxime para restaurar)"></div>
+                    <div class="slider-default-tick tick-amber at-default u-tick-p5000" data-slider="cfg-vram-limit" title="Padrão canônico detectado via NVML (Clique ou aproxime para restaurar)"></div>
                   </div>
                   <div class="setting-desc u-balance">Barreira anti-spillover: se a alocação exceder este teto, a tarefa é roteada diretamente para CPU Host AVX2.</div>
                 </div>
@@ -252,7 +252,7 @@
                   </div>
                   <div class="range-wrap">
                     <input type="range" id="cfg-temp-preventive" min="65.0" max="75.0" step="0.5" value="72.0" data-default="72.0" data-snap-delta="0.3" oninput="document.getElementById('val-temp-preventive').innerText = Number(this.value).toFixed(1); markSettingsUnsaved();">
-                    <div class="slider-default-tick tick-amber at-default" data-slider="cfg-temp-preventive" style="left: calc(8px + (100% - 16px) * 0.70);" title="Padrão canônico: 72.0 °C (Alerta preventivo - Clique ou aproxime para restaurar)"></div>
+                    <div class="slider-default-tick tick-amber at-default u-tick-p7000" data-slider="cfg-temp-preventive" title="Padrão canônico: 72.0 °C (Alerta preventivo - Clique ou aproxime para restaurar)"></div>
                   </div>
                   <div class="setting-desc u-balance">Inicia desaceleração térmica preventiva com penalização branda no ParetoBandit.</div>
                 </div>
@@ -277,7 +277,7 @@
                   </div>
                   <div class="range-wrap">
                     <input type="range" id="cfg-temp-throttle" min="74.0" max="82.0" step="0.5" value="78.0" data-default="78.0" data-snap-delta="0.3" oninput="document.getElementById('val-temp-throttle').innerText = Number(this.value).toFixed(1); markSettingsUnsaved();">
-                    <div class="slider-default-tick tick-red at-default" data-slider="cfg-temp-throttle" style="left: calc(8px + (100% - 16px) * 0.50);" title="Padrão canônico: 78.0 °C (Bloqueio crítico - Clique ou aproxime para restaurar)"></div>
+                    <div class="slider-default-tick tick-red at-default u-tick-p5000" data-slider="cfg-temp-throttle" title="Padrão canônico: 78.0 °C (Bloqueio crítico - Clique ou aproxime para restaurar)"></div>
                   </div>
                   <div class="setting-desc u-balance">Bloqueia novos despachos na GPU física para proteção imediata do silício.</div>
                 </div>
@@ -326,8 +326,8 @@
                   <span id="hw-live-vram-text" class="mono u-text-cyan u-fw-700 u-s-d3bc8d">-- / -- GB</span>
                 </div>
                 <div class="u-relative u-w-full u-overflow-hidden u-mb-2 u-s-7f30ac">
-                  <div class="u-s-fd27f2" id="hw-live-vram-fill" style="width: 46%;"></div>
-                  <div class="u-s-8a7d31" id="hw-live-vram-marker" style="left: 86.2%; width: 2px;" title="Teto Útil WDDM"></div>
+                  <div class="u-s-fd27f2 u-w-46p" id="hw-live-vram-fill"></div>
+                  <div class="u-s-8a7d31 u-vram-marker-limit" id="hw-live-vram-marker" title="Teto Útil WDDM"></div>
                 </div>
                 <div class="u-d-flex u-justify-between u-text-muted u-mono u-s-f6231f">
                   <span>Usado: <strong class="u-text-white" id="hw-live-vram-used">-- MB</strong></span>
@@ -363,7 +363,7 @@
                       <span id="vram-val-dwm" class="mono u-text-white u-fw-600">~775 MB</span>
                     </div>
                     <div class="u-w-full u-overflow-hidden u-s-651344">
-                      <div class="u-s-d83a4c" id="vram-bar-dwm" style="width: 57%;"></div>
+                      <div class="u-s-d83a4c u-w-57p" id="vram-bar-dwm"></div>
                     </div>
                   </div>
 
@@ -376,7 +376,7 @@
                       <span id="vram-val-ide" class="mono u-text-white u-fw-600">~422 MB</span>
                     </div>
                     <div class="u-w-full u-overflow-hidden u-s-651344">
-                      <div class="u-s-052334" id="vram-bar-ide" style="width: 31%;"></div>
+                      <div class="u-s-052334 u-w-31p" id="vram-bar-ide"></div>
                     </div>
                   </div>
 
@@ -389,7 +389,7 @@
                       <span id="vram-val-souls" class="mono u-text-green u-fw-600">0 MB (Standby CPU)</span>
                     </div>
                     <div class="u-w-full u-overflow-hidden u-s-651344">
-                      <div class="u-s-9055dc" id="vram-bar-souls" style="width: 0%;"></div>
+                      <div class="u-s-9055dc u-w-0p" id="vram-bar-souls"></div>
                     </div>
                   </div>
 
@@ -402,7 +402,7 @@
                       <span id="vram-val-drivers" class="mono u-text-muted u-fw-600">~163 MB</span>
                     </div>
                     <div class="u-w-full u-overflow-hidden u-s-651344">
-                      <div class="u-s-2c5b80" id="vram-bar-drivers" style="width: 12%;"></div>
+                      <div class="u-s-2c5b80 u-w-12p" id="vram-bar-drivers"></div>
                     </div>
                   </div>
                 </div>
@@ -415,7 +415,7 @@
                   <span class="u-mono u-text-green u-s-ffcdd4" id="hw-live-status-pill">● Zona Nominal</span>
                 </div>
                 <div class="u-relative u-w-full u-overflow-hidden u-mb-2 u-s-7f30ac">
-                  <div class="u-s-8dd33f" id="hw-live-temp-fill" style="width: 65%;"></div>
+                  <div class="u-s-8dd33f u-w-65p" id="hw-live-temp-fill"></div>
                 </div>
                 <div class="u-d-flex u-justify-between u-text-muted u-mono u-s-f6231f">
                   <span>Temp: <strong class="u-text-white" id="hw-live-temp">65.0 °C</strong></span>
@@ -484,7 +484,7 @@
                 </div>
                 <div class="range-wrap">
                   <input type="range" id="sim-hw-vram-input" min="0" max="8192" step="50" value="2450" data-default="2450" data-snap-delta="75" oninput="document.getElementById('sim-hw-vram-label').innerHTML = this.value + ' MB' + (Number(this.value) === 2450 ? ' <span class=\'default-indicator u-d-inline u-text-cyan u-fw-600 u-s-3b4cd3\'> (Padrão)</span>' : '');">
-                  <div class="slider-default-tick at-default" data-slider="sim-hw-vram-input" style="left: calc(8px + (100% - 16px) * 0.30);" title="Padrão simulado: 2.450 MB (Qwen3.5-Coder-3B - Clique ou aproxime para restaurar)"></div>
+                  <div class="slider-default-tick at-default u-tick-p3000" data-slider="sim-hw-vram-input" title="Padrão simulado: 2.450 MB (Qwen3.5-Coder-3B - Clique ou aproxime para restaurar)"></div>
                 </div>
               </div>
 

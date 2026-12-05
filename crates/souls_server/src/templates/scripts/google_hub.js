@@ -216,10 +216,10 @@
       if (statusBadge) {
         if (b.oauth_connected) {
           statusBadge.className = 'badge badge-value';
-          statusBadge.innerHTML = `${icon('check-circle', 'icon-xs')} <span>OAuth Conectado (${escapeHtml(b.account_email || 'Ativo')})</span>`;
+          statusBadge.innerHTML = `${icon('check-circle', 'icon-xs')} <span>Conta Google Conectada (${escapeHtml(b.account_email || 'Ativo')})</span>`;
         } else {
           statusBadge.className = 'badge badge-lowcost';
-          statusBadge.innerHTML = `${icon('alert-triangle', 'icon-xs')} <span>Modo Offline / Sem OAuth</span>`;
+          statusBadge.innerHTML = `${icon('alert-triangle', 'icon-xs')} <span>Conta Google desconectada</span>`;
         }
       }
 
@@ -345,7 +345,7 @@
         <div class="gh-item-meta">${escapeHtml(m.from || accountEmail)} &bull; Score ${(m.priority_score || 0).toFixed(2)}</div>
         <div class="gh-item-sub">${escapeHtml(m.snippet || '')}</div>
         <div class="gh-btn-row u-mt-2">
-          <button type="button" class="btn btn-xs btn-secondary" data-idx="${idx}" onclick="prefillGmailReply('${escapeHtml(m.from || '')}', '${escapeHtml(m.subject || '')}')">
+          <button type="button" class="btn btn-xs btn-secondary" data-idx="${idx}" data-gh-action="prefill-gmail-reply" data-from="${escapeHtml(m.from || '')}" data-subject="${escapeHtml(m.subject || '')}">
             ${icon('edit', 'icon-xs')} <span>Preparar Rascunho</span>
           </button>
         </div>
@@ -440,7 +440,7 @@
       const res = await fetch(`/api/v1/google/tasks${qs}`);
       const data = await res.json();
       if (!res.ok) {
-        if (listEl) listEl.innerHTML = `<div class="gh-empty-state">${escapeHtml(data.message || 'Google Tasks aguardando OAuth2.')}</div>`;
+        if (listEl) listEl.innerHTML = `<div class="gh-empty-state">${escapeHtml(data.message || 'Conecte sua Conta Google para visualizar suas tarefas.')}</div>`;
         return;
       }
       renderTasksList(data.tasks || []);
@@ -464,7 +464,7 @@
           ${t.notes ? `<div class="gh-item-sub">${escapeHtml(t.notes)}</div>` : ''}
           ${t.due_rfc3339 ? `<div class="gh-item-meta u-mono">Prazo: ${escapeHtml(t.due_rfc3339)}</div>` : ''}
         </div>
-        <button type="button" class="btn btn-xs btn-secondary" onclick="completeGoogleTask('${escapeHtml(t.id)}', '${escapeHtml(t.title)}')">
+        <button type="button" class="btn btn-xs btn-secondary" data-gh-action="complete-google-task" data-task-id="${escapeHtml(t.id)}" data-task-title="${escapeHtml(t.title)}">
           ${icon('check-circle', 'icon-xs')} <span>Concluir</span>
         </button>
       </div>
@@ -1131,7 +1131,7 @@
       listEl.innerHTML = notebooks.map((nb) => {
         const isSelected = nb.notebook_id === state.selectedNotebookId;
         return `
-          <div class="nb-gallery-card ${isSelected ? 'is-selected' : ''}" onclick="selectNotebook('${escapeHtml(nb.notebook_id)}', '${escapeHtml(nb.title)}')">
+          <div class="nb-gallery-card ${isSelected ? 'is-selected' : ''}" data-gh-action="select-notebook" data-nb-id="${escapeHtml(nb.notebook_id)}" data-nb-title="${escapeHtml(nb.title)}">
             <div class="u-d-flex u-justify-between u-items-start u-gap-2">
               <div class="gh-item-title">${escapeHtml(nb.title)}</div>
               ${nb.has_stale_sources ? '<span class="badge badge-lowcost">Drive Desatualizada</span>' : ''}
@@ -1139,7 +1139,7 @@
             <div class="gh-item-meta u-mono">${escapeHtml(nb.notebook_id)} &bull; ${escapeHtml(nb.source_count)} fonte(s)</div>
             <div class="gh-btn-row u-mt-2">
               <span class="badge badge-dominated">${escapeHtml(nb.source_backend === 'nlm' ? 'NotebookLM' : nb.source_backend)}</span>
-              <button type="button" class="btn btn-xs btn-secondary" onclick="event.stopPropagation(); syncNotebookDrive('${escapeHtml(nb.notebook_id)}')">
+              <button type="button" class="btn btn-xs btn-secondary" data-gh-action="sync-notebook-drive" data-nb-id="${escapeHtml(nb.notebook_id)}">
                 ${icon('refresh', 'icon-xs')} <span>Sincronizar Drive</span>
               </button>
             </div>
@@ -1207,7 +1207,7 @@
                 <div class="gh-item-title">${escapeHtml(a.filename || a.artifact_id)}</div>
                 <div class="gh-item-meta u-mono">${escapeHtml(a.artifact_id)} &bull; ${Math.round((a.size_bytes || 0) / 1024)} KB</div>
               </div>
-              <button type="button" class="btn btn-xs btn-primary" onclick="loadNotebookAudioStream('${escapeHtml(notebookId)}', '${escapeHtml(a.artifact_id)}', '${escapeHtml(titleHint || notebookId)}')">
+              <button type="button" class="btn btn-xs btn-primary" data-gh-action="load-nb-audio" data-nb-id="${escapeHtml(notebookId)}" data-artifact-id="${escapeHtml(a.artifact_id)}" data-nb-title="${escapeHtml(titleHint || notebookId)}">
                 ${icon('play', 'icon-xs')} <span>Carregar no Player</span>
               </button>
             </div>
@@ -2160,18 +2160,19 @@
       const res = await fetch('/api/v1/google/gems');
       const data = await res.json();
       const gems = Array.isArray(data.gems) ? data.gems : [];
+      state.gems = gems;
       if (!listEl) return;
       if (!gems.length) {
         listEl.innerHTML = '<div class="gh-empty-state">Nenhum Gem salvo.</div>';
         return;
       }
-      listEl.innerHTML = gems.map((g) => `
+      listEl.innerHTML = gems.map((g, idx) => `
         <div class="gh-item-row u-d-flex u-justify-between u-items-center u-gap-2">
           <div>
             <div class="gh-item-title">${escapeHtml(g.name)} <span class="u-mono gh-text-xs">(${escapeHtml(g.id)})</span></div>
             <div class="gh-item-meta">${escapeHtml(g.backend)} &bull; ${escapeHtml(g.model)}</div>
           </div>
-          <button type="button" class="btn btn-xs btn-secondary" onclick="selectGoogleGem('${escapeHtml(g.id)}', '${escapeHtml(g.name)}', '${escapeHtml(g.backend)}', '${escapeHtml(g.system_instruction)}')">
+          <button type="button" class="btn btn-xs btn-secondary" data-gh-action="select-gem" data-gem-idx="${idx}">
             Selecionar
           </button>
         </div>
@@ -2519,6 +2520,13 @@
     } catch (_) {}
   }
   window.initGooglePulseEventStream = initGooglePulseEventStream;
+
+  window.addEventListener('beforeunload', () => {
+    if (state.pulseEventSource) {
+      try { state.pulseEventSource.close(); } catch (_) {}
+      state.pulseEventSource = null;
+    }
+  });
 
   // =========================================================================
   // 6. AUTOMACOES 24/7 (APPS SCRIPT) & ATUALIZACAO DE ESCOPOS OAUTH
@@ -3091,7 +3099,7 @@
             <div class="gh-item-title">${escapeHtml(s.display_name || s.name)}</div>
             <div class="gh-item-meta u-mono">${escapeHtml(s.name)}</div>
           </div>
-          <button type="button" class="btn btn-xs btn-secondary" onclick="selectGoogleChatSpace('${escapeHtml(s.name)}')">
+          <button type="button" class="btn btn-xs btn-secondary" data-gh-action="select-chat-space" data-space-name="${escapeHtml(s.name)}">
             Selecionar
           </button>
         </div>
@@ -3252,4 +3260,32 @@
     }
   }
   window.deleteDriveNotebookSyncLink = deleteDriveNotebookSyncLink;
+
+  document.addEventListener('click', (ev) => {
+    const target = ev.target && ev.target.closest ? ev.target.closest('[data-gh-action]') : null;
+    if (!target) return;
+    const action = target.getAttribute('data-gh-action');
+    if (action === 'prefill-gmail-reply') {
+      prefillGmailReply(target.getAttribute('data-from') || '', target.getAttribute('data-subject') || '');
+    } else if (action === 'complete-google-task') {
+      completeGoogleTask(target.getAttribute('data-task-id') || '', target.getAttribute('data-task-title') || '');
+    } else if (action === 'sync-notebook-drive') {
+      ev.stopPropagation();
+      syncNotebookDrive(target.getAttribute('data-nb-id') || '');
+    } else if (action === 'select-notebook') {
+      selectNotebook(target.getAttribute('data-nb-id') || '', target.getAttribute('data-nb-title') || '');
+    } else if (action === 'load-nb-audio') {
+      loadNotebookAudioStream(
+        target.getAttribute('data-nb-id') || '',
+        target.getAttribute('data-artifact-id') || '',
+        target.getAttribute('data-nb-title') || ''
+      );
+    } else if (action === 'select-gem') {
+      const idx = Number(target.getAttribute('data-gem-idx'));
+      const g = Array.isArray(state.gems) ? state.gems[idx] : null;
+      if (g) selectGoogleGem(g.id, g.name, g.backend, g.system_instruction);
+    } else if (action === 'select-chat-space') {
+      selectGoogleChatSpace(target.getAttribute('data-space-name') || '');
+    }
+  });
 })();

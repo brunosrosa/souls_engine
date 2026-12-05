@@ -22,6 +22,37 @@ const toast = (msg, type = 'info') => {
 const getAppConfirm = () => window.appConfirm || window.confirm;
 const getAppPrompt = () => window.appPrompt || window.prompt;
 
+function safeHttpUrl(url) {
+  const s = String(url || '').trim();
+  if (/^https?:\/\//i.test(s) || s.startsWith('/')) {
+    return escapeHtml(s);
+  }
+  return '#';
+}
+
+function renderHighlightedEpistemicReport(markdown) {
+  const esc = typeof window.escapeHtml === 'function'
+    ? window.escapeHtml
+    : (s) => String(s ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+  const safe = esc(markdown || '');
+  return safe
+    .replace(/^### (.+)$/gm, '<h4 class="u-text-cyan u-fw-700 u-mt-3 u-mb-1">$1</h4>')
+    .replace(/^## (.+)$/gm, '<h3 class="u-text-white u-fw-700 u-mt-4 u-mb-2">$1</h3>')
+    .replace(/^# (.+)$/gm, '<h2 class="u-text-white u-fw-700 u-mt-4 u-mb-2">$1</h2>')
+    .replace(/\*\*([^*]+)\*\*/g, '<strong class="u-text-white">$1</strong>')
+    .replace(/`([^`]+)`/g, '<code class="u-mono u-text-cyan">$1</code>')
+    .replace(/\[CONFIRMED\]/g, '<span class="badge badge-value">CONFIRMED</span>')
+    .replace(/\[CONFLICT\]/g, '<span class="badge badge-dominated">CONFLICT</span>')
+    .replace(/\[UNVERIFIED\]/g, '<span class="badge">UNVERIFIED</span>')
+    .replace(/\[(S?\d+)\]/g, '<span class="u-text-cyan u-mono">[$1]</span>');
+}
+window.renderHighlightedEpistemicReport = renderHighlightedEpistemicReport;
+
 function filterLibraryMissions() {
   const inputEl = document.getElementById('input-search-library') || document.getElementById('input-filter-library');
   const query = (inputEl?.value || '').toLowerCase().trim();
@@ -389,12 +420,13 @@ function renderLibraryMissions() {
   }
 
   listEl.innerHTML = currentResearchMissions.map(m => {
-    const searchBlob = `${m.run_id || ''} ${m.status || ''} ${m.question || ''}`.replace(/"/g, '&quot;');
+    const searchBlob = escapeHtml(`${m.run_id || ''} ${m.status || ''} ${m.question || ''}`);
+    const safeRunId = escapeHtml(m.run_id || '');
     return `
-    <div class="library-mission-row u-pointer u-s-7c4854" data-search-text="${searchBlob}" onclick="inspectMissionDetail('${m.run_id}')" onmouseover="this.style.borderColor='#38bdf8'" onmouseout="this.style.borderColor='#18181B'">
+    <div class="library-mission-row u-pointer u-s-7c4854" data-search-text="${searchBlob}" data-rh-action="inspect-mission" data-run-id="${safeRunId}" onmouseover="this.style.borderColor='#38bdf8'" onmouseout="this.style.borderColor='#18181B'">
       <div class="u-d-flex u-justify-between u-items-center u-mb-1">
-        <span class="badge u-s-9c7a43">${m.status}</span>
-        <span class="u-text-dark u-s-3b4cd3">${(m.created_at || '').substring(0, 10)}</span>
+        <span class="badge u-s-9c7a43">${escapeHtml(m.status || '')}</span>
+        <span class="u-text-dark u-s-3b4cd3">${escapeHtml((m.created_at || '').substring(0, 10))}</span>
       </div>
       <div class="u-fw-600 u-nowrap u-overflow-hidden u-s-7452c9">
         ${escapeHtml(m.question)}
@@ -429,24 +461,25 @@ function renderMissionViewer(data) {
   const m = data.mission;
   const events = data.events || [];
   const evolvingReport = data.evolving_report || '*(Relatório central ainda não iniciado pelo orquestrador)*';
+  const safeRunId = escapeHtml(m.run_id || '');
 
   viewer.innerHTML = `
     <div class="u-d-flex u-justify-between u-items-start u-mb-4">
       <div>
         <div class="u-d-flex u-gap-2 u-items-center u-mb-1">
-          <span class="badge u-text-cyan u-s-1e6344">${m.status.toUpperCase()}</span>
-          <span class="u-mono u-text-dark u-s-a2b44b">${m.run_id}</span>
+          <span class="badge u-text-cyan u-s-1e6344">${escapeHtml((m.status || '').toUpperCase())}</span>
+          <span class="u-mono u-text-dark u-s-a2b44b">${safeRunId}</span>
         </div>
         <h2 class="u-fw-700 u-text-white u-m-0 u-s-ff0d51">${escapeHtml(m.brief.question)}</h2>
       </div>
       <div class="u-d-flex u-gap-6p u-flex-wrap">
-        <button class="btn btn-xs btn-outline" onclick="inspectEpistemicReport('${m.run_id}')">${uiIcon('tag', 'icon-xs')} Leitor Epistêmico</button>
-        <button class="btn btn-xs btn-outline" onclick="openRefreshDeltaModal('${m.run_id}')">${uiIcon('refresh', 'icon-xs')} Atualizar (Delta)</button>
-        <button class="btn btn-xs btn-outline" onclick="openBranchSectionModal('${m.run_id}')">${uiIcon('git-branch', 'icon-xs')} Ramificar</button>
-        <button class="btn btn-xs btn-outline" onclick="openDiffModal('${m.run_id}')">${uiIcon('search', 'icon-xs')} Diff</button>
-        <button class="btn btn-xs btn-primary" onclick="promoteReportModal('${m.run_id}')">${uiIcon('book', 'icon-xs')} Promover</button>
+        <button class="btn btn-xs btn-outline" data-rh-action="inspect-epistemic" data-run-id="${safeRunId}">${uiIcon('tag', 'icon-xs')} Leitor Epistêmico</button>
+        <button class="btn btn-xs btn-outline" data-rh-action="refresh-delta" data-run-id="${safeRunId}">${uiIcon('refresh', 'icon-xs')} Atualizar (Delta)</button>
+        <button class="btn btn-xs btn-outline" data-rh-action="branch-section" data-run-id="${safeRunId}">${uiIcon('git-branch', 'icon-xs')} Ramificar</button>
+        <button class="btn btn-xs btn-outline" data-rh-action="open-diff" data-run-id="${safeRunId}">${uiIcon('search', 'icon-xs')} Diff</button>
+        <button class="btn btn-xs btn-primary" data-rh-action="promote-report" data-run-id="${safeRunId}">${uiIcon('book', 'icon-xs')} Promover</button>
         <button class="btn btn-xs btn-outline" onclick="copyReportMarkdown()">${uiIcon('download', 'icon-xs')} Copiar .md</button>
-        <button class="btn btn-xs btn-danger" onclick="archiveResearchMission('${m.run_id}')">Arquivar</button>
+        <button class="btn btn-xs btn-danger" data-rh-action="archive-mission" data-run-id="${safeRunId}">Arquivar</button>
       </div>
     </div>
 
@@ -455,7 +488,7 @@ function renderMissionViewer(data) {
       <span class="u-text-muted u-fw-600 u-d-block u-mb-2 u-s-a2b44b">TIMELINE DE EVENTOS (${events.length}):</span>
       <div class="u-scroll-y u-d-flex u-flex-col u-gap-1 u-mono u-s-bc7c7e">
         ${events.length === 0 ? '<span class="u-text-dark">Nenhum evento registrado ainda.</span>' : events.map(e => `
-          <div><span class="u-text-dark">[${(e.timestamp || '').substring(11, 19)}]</span> <strong class="u-text-cyan">${e.phase}</strong> (Ronda #${e.round}): <span class="u-text-slate">${escapeHtml(e.summary)}</span></div>
+          <div><span class="u-text-dark">[${escapeHtml((e.timestamp || '').substring(11, 19))}]</span> <strong class="u-text-cyan">${escapeHtml(e.phase || '')}</strong> (Ronda #${escapeHtml(e.round)}): <span class="u-text-slate">${escapeHtml(e.summary)}</span></div>
         `).join('')}
       </div>
     </div>
@@ -569,7 +602,7 @@ async function loadResearchDoctorReport() {
         const pricingStr = String(c.pricing_tag || '').trim();
         const metaParts = [catStr, pricingStr && pricingStr.toLowerCase() !== catStr.toLowerCase() ? pricingStr : ''].filter(Boolean);
         const metaLine = metaParts.length > 0 ? `<span class="u-text-dark" style="font-size:0.7rem;">&middot; ${metaParts.map(escapeHtml).join(' &middot; ')}</span>` : '';
-        const dashBtn = c.dashboard_url ? `<a href="${c.dashboard_url}" target="_blank" rel="noopener noreferrer" class="btn u-d-inline-flex u-items-center u-s-01205c" title="Abrir painel para gerar a chave">Obter Chave</a>` : '';
+        const dashBtn = c.dashboard_url ? `<a href="${safeHttpUrl(c.dashboard_url)}" target="_blank" rel="noopener noreferrer" class="btn u-d-inline-flex u-items-center u-s-01205c" title="Abrir painel para gerar a chave">Obter Chave</a>` : '';
         const configBtn = hasEnv ? `<button class="btn u-d-inline-flex u-items-center u-s-321376" onclick="toggleDoctorKeyInput(${idx})">${uiIcon('key', 'icon-xs')} ${c.status === 'ok' ? 'Alterar' : 'Configurar'}</button>` : '';
 
         return `
@@ -596,8 +629,8 @@ async function loadResearchDoctorReport() {
             </div>
             ${hasEnv ? `
               <div class="u-mt-10p u-gap-6p u-items-center u-s-4eb8b1 is-hidden" id="doctor-key-row-${idx}">
-                <input type="password" id="doctor-key-val-${idx}" class="setting-input u-flex-1 u-s-87da7d" placeholder="Cole aqui sua chave (${c.env_var})...">
-                <button class="btn btn-green u-s-7f445b" onclick="saveDoctorKey('${c.env_var}', ${idx})">Salvar Chave</button>
+                <input type="password" id="doctor-key-val-${idx}" class="setting-input u-flex-1 u-s-87da7d" placeholder="Cole aqui sua chave (${escapeHtml(c.env_var)})...">
+                <button class="btn btn-green u-s-7f445b" data-rh-action="save-doctor-key" data-env-var="${escapeHtml(c.env_var)}" data-idx="${idx}">Salvar Chave</button>
                 <button class="btn u-s-4d5576" onclick="toggleDoctorKeyInput(${idx})">Cancelar</button>
               </div>
             ` : ''}
@@ -650,6 +683,13 @@ async function saveDoctorKey(keyName, idx) {
     toast('Erro de conexão ao salvar credencial.', 'error');
   }
 }
+
+window.addEventListener('beforeunload', () => {
+  if (researchSseSource) {
+    try { researchSseSource.close(); } catch (_) {}
+    researchSseSource = null;
+  }
+});
 
 // ============================================================================
 // SSE STREAM INITIALIZATION
@@ -764,6 +804,7 @@ function renderEpistemicViewer(rep, run_id) {
 
   const tc = rep.tag_counts;
   const citations = rep.citations || [];
+  const safeRunId = escapeHtml(run_id || '');
 
   viewer.innerHTML = `
     <div class="u-d-flex u-justify-between u-items-start u-mb-14p">
@@ -772,14 +813,14 @@ function renderEpistemicViewer(rep, run_id) {
           <span class="badge" style="background:${rep.is_verified ? 'rgba(16,185,129,0.2)' : 'rgba(234,179,8,0.2)'}; color:${rep.is_verified ? '#10b981' : '#facc15'};">
             ${rep.is_verified ? `${uiIcon('check-circle', 'icon-xs')} VERIFICADO READ-ONLY` : `${uiIcon('zap', 'icon-xs')} RASCUNHO EM PROGRESSO`}
           </span>
-          <span class="u-mono u-text-dark u-s-a2b44b">${run_id}</span>
+          <span class="u-mono u-text-dark u-s-a2b44b">${safeRunId}</span>
         </div>
         <h2 class="u-fw-700 u-text-white u-m-0 u-s-ff0d51">Leitor Epistêmico de Evidências</h2>
       </div>
       <div class="u-d-flex u-gap-6p">
-        <button class="btn btn-xs btn-primary" onclick="openClaimFeedbackModal('${run_id}')">${uiIcon('sparkles', 'icon-xs')} Avaliar Fatos</button>
+        <button class="btn btn-xs btn-primary" data-rh-action="claim-feedback" data-run-id="${safeRunId}">${uiIcon('sparkles', 'icon-xs')} Avaliar Fatos</button>
         <button class="btn btn-xs btn-outline" onclick="copyReportMarkdown()">${uiIcon('download', 'icon-xs')} Copiar .md</button>
-        <button class="btn btn-xs btn-outline" onclick="inspectMissionDetail('${run_id}')">Timeline</button>
+        <button class="btn btn-xs btn-outline" data-rh-action="inspect-mission" data-run-id="${safeRunId}">Timeline</button>
       </div>
     </div>
 
@@ -810,9 +851,9 @@ function renderEpistemicViewer(rep, run_id) {
         <span class="u-text-muted u-fw-600 u-d-block u-mb-6p u-s-a2b44b">FONTES IDENTIFICADAS (${citations.length}):</span>
         <div class="u-d-flex u-flex-wrap u-gap-6p u-scroll-y u-s-05d62e">
           ${citations.map(c => `
-            <a class="u-text-cyan u-d-inline-flex u-items-center u-gap-1 u-s-2680c3" href="${c.url}" target="_blank" rel="noopener">
-              <span>[${c.citation_num}]</span> ${escapeHtml(c.domain)}
-              <span class="u-text-dark u-s-3b4cd3">(${c.tier})</span>
+            <a class="u-text-cyan u-d-inline-flex u-items-center u-gap-1 u-s-2680c3" href="${safeHttpUrl(c.url)}" target="_blank" rel="noopener noreferrer">
+              <span>[${escapeHtml(c.citation_num)}]</span> ${escapeHtml(c.domain)}
+              <span class="u-text-dark u-s-3b4cd3">(${escapeHtml(c.tier)})</span>
             </a>
           `).join('')}
         </div>
@@ -890,7 +931,7 @@ function renderProvisioningBox(result) {
         <div class="u-s-181be6">
           <div class="u-d-flex u-justify-between u-mb-1">
             <strong class="u-text-cyan">${escapeHtml(c.target_file)}</strong>
-            <span class="badge u-s-3b4cd3">${c.change_type}</span>
+            <span class="badge u-s-3b4cd3">${escapeHtml(c.change_type)}</span>
           </div>
           <div class="u-text-muted u-s-cb8a8e">${escapeHtml(c.explanation)}</div>
         </div>
@@ -976,13 +1017,14 @@ async function openDiffModal(run_id) {
     const data = await res.json();
     if (data.status === 'success') {
       const d = data.diff;
+      const safeRunId = escapeHtml(run_id || '');
       viewer.innerHTML = `
         <div class="u-d-flex u-justify-between u-items-center u-mb-14p">
           <div>
             <h2 class="u-fw-700 u-text-white u-m-0 u-s-ff0d51">${uiIcon('search', 'icon-sm')} Comparador Myers Diff de Versões</h2>
-            <span class="u-text-muted u-s-a2b44b">Missão: ${run_id} (Adições: +${d.additions}, Remoções: -${d.deletions})</span>
+            <span class="u-text-muted u-s-a2b44b">Missão: ${safeRunId} (Adições: +${escapeHtml(d.additions)}, Remoções: -${escapeHtml(d.deletions)})</span>
           </div>
-          <button class="btn btn-xs btn-outline" onclick="inspectMissionDetail('${run_id}')">Voltar ao Relatório</button>
+          <button class="btn btn-xs btn-outline" data-rh-action="inspect-mission" data-run-id="${safeRunId}">Voltar ao Relatório</button>
         </div>
         <div class="u-mono u-scroll-y u-s-b44794">
           ${d.diff_lines.length === 0 ? '<span class="u-text-dark">Nenhuma alteração entre as versões baseline e atual.</span>' : d.diff_lines.map(line => {
@@ -1098,9 +1140,9 @@ async function loadDomainTrustLedger() {
             <td class="u-s-cb92ec" style="color:${d.hallucinated_count > 0 ? '#ef4444' : '#71717A'};">${d.hallucinated_count}</td>
             <td class="u-text-right u-s-cb92ec">
               <div class="u-d-inline-flex u-gap-1">
-                ${d.tier !== 'boost' ? `<button class="btn btn-xs btn-outline u-text-green" onclick="changeDomainTier('${d.domain}', 'boost')">Boost</button>` : ''}
-                ${d.tier !== 'allow' ? `<button class="btn btn-xs btn-outline u-text-slate" onclick="changeDomainTier('${d.domain}', 'allow')">Allow</button>` : ''}
-                ${d.tier !== 'block' ? `<button class="btn btn-xs btn-outline u-text-red" onclick="changeDomainTier('${d.domain}', 'block')">Block</button>` : ''}
+                ${d.tier !== 'boost' ? `<button class="btn btn-xs btn-outline u-text-green" data-rh-action="domain-tier" data-domain="${escapeHtml(d.domain)}" data-tier="boost">Boost</button>` : ''}
+                ${d.tier !== 'allow' ? `<button class="btn btn-xs btn-outline u-text-slate" data-rh-action="domain-tier" data-domain="${escapeHtml(d.domain)}" data-tier="allow">Allow</button>` : ''}
+                ${d.tier !== 'block' ? `<button class="btn btn-xs btn-outline u-text-red" data-rh-action="domain-tier" data-domain="${escapeHtml(d.domain)}" data-tier="block">Block</button>` : ''}
               </div>
             </td>
           </tr>
@@ -1287,3 +1329,23 @@ async function saveResearchSettings() {
     console.error('Falha ao salvar configurações:', err);
   }
 }
+
+document.addEventListener('click', (ev) => {
+  const target = ev.target && ev.target.closest ? ev.target.closest('[data-rh-action]') : null;
+  if (!target) return;
+  const action = target.getAttribute('data-rh-action');
+  const runId = target.getAttribute('data-run-id') || '';
+  if (action === 'inspect-mission') inspectMissionDetail(runId);
+  else if (action === 'inspect-epistemic') inspectEpistemicReport(runId);
+  else if (action === 'refresh-delta') openRefreshDeltaModal(runId);
+  else if (action === 'branch-section') openBranchSectionModal(runId);
+  else if (action === 'open-diff') openDiffModal(runId);
+  else if (action === 'promote-report') promoteReportModal(runId);
+  else if (action === 'archive-mission') archiveResearchMission(runId);
+  else if (action === 'claim-feedback') openClaimFeedbackModal(runId);
+  else if (action === 'save-doctor-key') {
+    saveDoctorKey(target.getAttribute('data-env-var') || '', Number(target.getAttribute('data-idx')));
+  } else if (action === 'domain-tier') {
+    changeDomainTier(target.getAttribute('data-domain') || '', target.getAttribute('data-tier') || '');
+  }
+});

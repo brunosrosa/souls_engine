@@ -3,7 +3,7 @@
         <div class="u-d-flex u-justify-between u-items-start u-mb-4 u-flex-wrap u-gap-3">
           <div>
             <div class="u-d-flex u-items-start u-gap-2">
-              <svg class="ui-icon icon-md u-text-cyan u-shrink-0" style="margin-top: 2px;" aria-hidden="true"><use href="#icon-database"></use></svg>
+              <svg class="ui-icon icon-md u-text-cyan u-shrink-0 u-mt-2px" aria-hidden="true"><use href="#icon-database"></use></svg>
               <h2 class="u-fw-700 u-text-white u-m-0 u-s-7a04c0">
                 <span class="card-title-inline">
                   Hipocampo L2/L3 &amp; Grafo Ontológico LadybugDB
@@ -161,7 +161,7 @@
                   </div>
                   <div class="range-wrap">
                     <input type="range" id="cfg-memory-half-life" min="7" max="180" step="1" value="30" data-default="30" data-snap-delta="4" oninput="document.getElementById('val-memory-half-life').innerText = this.value + ' dias'; markSettingsUnsaved();">
-                    <div class="slider-default-tick at-default" data-slider="cfg-memory-half-life" style="left: calc(8px + (100% - 16px) * 0.1329);" title="Padrão canônico: 30 dias (Clique ou aproxime para restaurar)"></div>
+                    <div class="slider-default-tick at-default u-tick-p1329" data-slider="cfg-memory-half-life" title="Padrão canônico: 30 dias (Clique ou aproxime para restaurar)"></div>
                   </div>
                   <div class="setting-desc u-balance">Taxa de amortecimento temporal aplicada exclusivamente a hipóteses da partição EVOLVING.</div>
                 </div>
@@ -187,7 +187,7 @@
                   </div>
                   <div class="range-wrap">
                     <input type="range" id="cfg-memory-rrf-k" min="10" max="120" step="5" value="60" data-default="60" data-snap-delta="3" oninput="document.getElementById('val-memory-rrf-k').innerText = 'k = ' + this.value; document.getElementById('metric-memory-rrf').innerText = 'RRF (k = ' + this.value + ')'; markSettingsUnsaved();">
-                    <div class="slider-default-tick at-default" data-slider="cfg-memory-rrf-k" style="left: calc(8px + (100% - 16px) * 0.4545);" title="Padrão canônico: 60 (Clique ou aproxime para restaurar)"></div>
+                    <div class="slider-default-tick at-default u-tick-p4545" data-slider="cfg-memory-rrf-k" title="Padrão canônico: 60 (Clique ou aproxime para restaurar)"></div>
                   </div>
                   <div class="setting-desc u-balance">Fator de amortecimento da fórmula de fusão recíproca RRF: 1 / (k + rank) entre busca vetorial e textual.</div>
                 </div>

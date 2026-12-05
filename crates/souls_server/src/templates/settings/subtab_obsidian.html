@@ -3,7 +3,7 @@
         <div class="u-d-flex u-justify-between u-items-start u-mb-4 u-flex-wrap u-gap-3">
           <div>
             <h2 class="u-fw-700 u-text-white u-d-flex u-items-start u-gap-2 u-s-66d687">
-              <svg class="ui-icon icon-md u-text-purple-light u-shrink-0" style="margin-top: 2px;" aria-hidden="true"><use href="#icon-book"></use></svg>
+              <svg class="ui-icon icon-md u-text-purple-light u-shrink-0 u-mt-2px" aria-hidden="true"><use href="#icon-book"></use></svg>
               <span class="card-title-inline">
                 Cofre de Conhecimentos &amp; Curadoria Pessoal
                 <span class="info-icon u-s-aaed6f">i
@@ -250,7 +250,7 @@
                   </div>
                   <div class="range-wrap">
                     <input type="range" id="cfg-obsidian-batch-size" min="1" max="10" step="1" value="3" data-default="3" data-snap-delta="0.3" oninput="document.getElementById('val-obsidian-batch-size').innerText = this.value + ' notas'; syncObsidianKpis(); markSettingsUnsaved();">
-                    <div class="slider-default-tick at-default" data-slider="cfg-obsidian-batch-size" style="left: calc(8px + (100% - 16px) * 0.2222);" title="Padrão canônico: 3 notas (Clique ou aproxime para restaurar)"></div>
+                    <div class="slider-default-tick at-default u-tick-p2222" data-slider="cfg-obsidian-batch-size" title="Padrão canônico: 3 notas (Clique ou aproxime para restaurar)"></div>
                   </div>
                   <div class="setting-desc u-balance">
                     Micro-lotes pequenos evitam estouro de janela de contexto e garantem máxima fidelidade atômica.
@@ -279,7 +279,7 @@
                   </div>
                   <div class="range-wrap">
                     <input type="range" id="cfg-obsidian-interval-min" min="15" max="120" step="15" value="30" data-default="30" data-snap-delta="4" oninput="document.getElementById('val-obsidian-interval').innerText = this.value + ' min'; syncObsidianKpis(); markSettingsUnsaved();">
-                    <div class="slider-default-tick at-default" data-slider="cfg-obsidian-interval-min" style="left: calc(8px + (100% - 16px) * 0.1428);" title="Padrão canônico: 30 minutos (Clique ou aproxime para restaurar)"></div>
+                    <div class="slider-default-tick at-default u-tick-p1428" data-slider="cfg-obsidian-interval-min" title="Padrão canônico: 30 minutos (Clique ou aproxime para restaurar)"></div>
                   </div>
                   <div class="setting-desc u-balance">
                     Intervalo espaçado protege contra throttling térmico da GPU e dissipa consumo ao longo do dia.
@@ -463,7 +463,7 @@
 
               <!-- CAMPO DE ENTRADA DO MOTOR -->
               <div class="u-mb-10p">
-                <textarea id="sim-vault-input" class="setting-input u-w-full u-mono u-resize-y u-s-378f67" placeholder="Insira texto clínico, dados financeiros ou notas para inspecionar no motor bare-metal...">Paciente: Bruno Rosa | CPF: 123.456.789-00 | CRM: 48921-SP | Lab Fleury | Hemoglobina Glicada: 5.4% | Glicemia Jejum: 88 mg/dL</textarea>
+                <textarea id="sim-vault-input" class="setting-input u-w-full u-mono u-resize-y u-s-378f67" placeholder="Insira texto clínico, dados financeiros ou notas para inspecionar no motor bare-metal...">Paciente: Paciente Exemplo | CPF: 123.456.789-00 | CRM: 48921-SP | Lab Exemplo Diagnósticos | Hemoglobina Glicada: 5.4% | Glicemia Jejum: 88 mg/dL</textarea>
               </div>
 
               <button class="btn btn-green u-w-full u-justify-center u-fw-700 u-mb-3 u-s-61f59b" id="btn-run-vault-sanitize" onclick="executeRealVaultSanitization()">

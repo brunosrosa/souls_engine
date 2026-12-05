@@ -3,7 +3,7 @@
   <div class="u-d-flex u-justify-between u-items-start u-mb-4 u-flex-wrap u-gap-3">
     <div>
       <h2 class="u-fw-700 u-text-white u-d-flex u-items-start u-gap-2 u-s-66d687">
-        <svg class="ui-icon icon-md u-text-green u-shrink-0" style="margin-top: 2px;" aria-hidden="true">
+        <svg class="ui-icon icon-md u-text-green u-shrink-0 u-mt-2px" aria-hidden="true">
           <use href="#icon-shield"></use>
         </svg>
         <span class="card-title-inline">
@@ -314,8 +314,7 @@
               <input type="range" id="cfg-sandbox-timeout" min="1000" max="15000" step="500" value="5000"
                 data-default="5000" data-snap-delta="300"
                 oninput="document.getElementById('val-sandbox-timeout').innerText = Number(this.value).toLocaleString('pt-BR') + ' ms'; document.getElementById('metric-sandbox-timeout').innerText = Number(this.value).toLocaleString('pt-BR') + ' ms'; markSettingsUnsaved();">
-              <div class="slider-default-tick at-default" data-slider="cfg-sandbox-timeout"
-                style="left: calc(8px + (100% - 16px) * 0.2857);"
+              <div class="slider-default-tick at-default u-tick-p2857" data-slider="cfg-sandbox-timeout"
                 title="Padrão canônico: 5.000 ms (Clique ou aproxime para restaurar)"></div>
             </div>
             <div class="setting-desc u-balance">
@@ -428,8 +427,7 @@
               <input type="range" id="cfg-ast-max-lines" min="5000" max="50000" step="2500" value="15000"
                 data-default="15000" data-snap-delta="1500"
                 oninput="document.getElementById('val-ast-max-lines').innerText = Number(this.value).toLocaleString('pt-BR') + ' linhas'; document.getElementById('metric-ast-limit-desc').innerText = 'Tree-sitter (' + Number(this.value).toLocaleString('pt-BR') + ' Linhas)'; markSettingsUnsaved();">
-              <div class="slider-default-tick at-default" data-slider="cfg-ast-max-lines"
-                style="left: calc(8px + (100% - 16px) * 0.2222);"
+              <div class="slider-default-tick at-default u-tick-p2222" data-slider="cfg-ast-max-lines"
                 title="Padrão canônico: 15.000 linhas (Clique ou aproxime para restaurar)"></div>
             </div>
             <div class="setting-desc u-balance">

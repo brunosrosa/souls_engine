@@ -11,25 +11,25 @@
 
     // HELPER CANÔNICO DE ÍCONES VETORIAIS SVG DUOTONE (v0.9.1-B)
     const EMOJI_TO_ICON_MAP = {
-      '⚠️': 'alert-triangle', '⚠': 'alert-triangle', '✅': 'check-circle', '❌': 'x-circle', 'ℹ️': 'info',
-      '✏️': 'edit', '✏': 'edit', '🗑️': 'trash', '🗑': 'trash', '🔄': 'refresh', '⚡': 'zap',
-      '🧠': 'brain', '🛡️': 'shield', '🛡': 'shield', '✨': 'sparkles', '🔍': 'search', '🔎': 'search',
-      '🤖': 'bot', '💾': 'database', '💻': 'terminal', '🎯': 'target', '📦': 'archive',
-      '💡': 'lightbulb', '👁️': 'eye', '👁': 'eye', '👑': 'crown', '⚙️': 'settings', '⚙': 'settings',
-      '🚀': 'rocket', '📋': 'list', '🔒': 'lock', '⏳': 'clock', '🌐': 'globe', '⏱️': 'clock', '⏱': 'clock',
-      '🧩': 'puzzle', '🔀': 'git-branch', '🔌': 'plug', '📈': 'trending-up', '📉': 'trending-down',
-      '🎭': 'masks', '⚖️': 'scale', '💎': 'sparkles', '🎨': 'palette', '📄': 'file-text',
-      '⏸️': 'pause', '⏸': 'pause', '🩺': 'stethoscope', '📝': 'edit', '🏟️': 'trophy', '💰': 'dollar',
-      '📑': 'file-text', '🎮': 'gamepad', '📚': 'book', '🌡️': 'thermometer', '🌡': 'thermometer',
-      '📊': 'bar-chart', '⏪': 'history', '🧬': 'dna', '🧭': 'compass', '📥': 'inbox', '🧪': 'flask',
-      '🕸️': 'network', '🏆': 'trophy', '➕': 'plus', '🔬': 'microscope', '🏛️': 'layers', '📖': 'book',
-      '📜': 'file-text', '🧰': 'wrench', '⏹️': 'square', '▶️': 'play', '🛑': 'x-circle',
-      '📓': 'book', '📌': 'pin', '☁️': 'cloud', '🎛️': 'sliders', '🤔': 'brain', '🛠️': 'wrench',
-      '🖥️': 'cpu', '🧹': 'refresh', '🌟': 'sparkles', '📂': 'folder', '🌍': 'globe', '🔗': 'link',
-      '🔥': 'flame', '🔧': 'wrench', '🏷️': 'tag', '📍': 'pin', '🧮': 'cpu', '💥': 'zap',
-      '📡': 'radio', '🕒': 'clock', '🔑': 'key', '🎬': 'play', '🎙️': 'mic', '👤': 'users',
-      '🌿': 'seedling', '🌱': 'seedling', '💬': 'message-square', '🤝': 'users', '♻️': 'refresh',
-      '🪐': 'globe', '📅': 'calendar', '✂️': 'scissors', '📁': 'folder', '❓': 'info', '💸': 'dollar'
+      '\u{26A0}\u{FE0F}': 'alert-triangle', '\u{26A0}': 'alert-triangle', '\u{2705}': 'check-circle', '\u{274C}': 'x-circle', 'ℹ\u{FE0F}': 'info',
+      '\u{270F}\u{FE0F}': 'edit', '\u{270F}': 'edit', '\u{1F5D1}\u{FE0F}': 'trash', '\u{1F5D1}': 'trash', '\u{1F504}': 'refresh', '\u{26A1}': 'zap',
+      '\u{1F9E0}': 'brain', '\u{1F6E1}\u{FE0F}': 'shield', '\u{1F6E1}': 'shield', '\u{2728}': 'sparkles', '\u{1F50D}': 'search', '\u{1F50E}': 'search',
+      '\u{1F916}': 'bot', '\u{1F4BE}': 'database', '\u{1F4BB}': 'terminal', '\u{1F3AF}': 'target', '\u{1F4E6}': 'archive',
+      '\u{1F4A1}': 'lightbulb', '\u{1F441}\u{FE0F}': 'eye', '\u{1F441}': 'eye', '\u{1F451}': 'crown', '\u{2699}\u{FE0F}': 'settings', '\u{2699}': 'settings',
+      '\u{1F680}': 'rocket', '\u{1F4CB}': 'list', '\u{1F512}': 'lock', '⏳': 'clock', '\u{1F310}': 'globe', '⏱\u{FE0F}': 'clock', '⏱': 'clock',
+      '\u{1F9E9}': 'puzzle', '\u{1F500}': 'git-branch', '\u{1F50C}': 'plug', '\u{1F4C8}': 'trending-up', '\u{1F4C9}': 'trending-down',
+      '\u{1F3AD}': 'masks', '\u{2696}\u{FE0F}': 'scale', '\u{1F48E}': 'sparkles', '\u{1F3A8}': 'palette', '\u{1F4C4}': 'file-text',
+      '⏸\u{FE0F}': 'pause', '⏸': 'pause', '\u{1FA7A}': 'stethoscope', '\u{1F4DD}': 'edit', '\u{1F3DF}\u{FE0F}': 'trophy', '\u{1F4B0}': 'dollar',
+      '\u{1F4D1}': 'file-text', '\u{1F3AE}': 'gamepad', '\u{1F4DA}': 'book', '\u{1F321}\u{FE0F}': 'thermometer', '\u{1F321}': 'thermometer',
+      '\u{1F4CA}': 'bar-chart', '⏪': 'history', '\u{1F9EC}': 'dna', '\u{1F9ED}': 'compass', '\u{1F4E5}': 'inbox', '\u{1F9EA}': 'flask',
+      '\u{1F578}\u{FE0F}': 'network', '\u{1F3C6}': 'trophy', '\u{2795}': 'plus', '\u{1F52C}': 'microscope', '\u{1F3DB}\u{FE0F}': 'layers', '\u{1F4D6}': 'book',
+      '\u{1F4DC}': 'file-text', '\u{1F9F0}': 'wrench', '⏹\u{FE0F}': 'square', '▶\u{FE0F}': 'play', '\u{1F6D1}': 'x-circle',
+      '\u{1F4D3}': 'book', '\u{1F4CC}': 'pin', '\u{2601}\u{FE0F}': 'cloud', '\u{1F39B}\u{FE0F}': 'sliders', '\u{1F914}': 'brain', '\u{1F6E0}\u{FE0F}': 'wrench',
+      '\u{1F5A5}\u{FE0F}': 'cpu', '\u{1F9F9}': 'refresh', '\u{1F31F}': 'sparkles', '\u{1F4C2}': 'folder', '\u{1F30D}': 'globe', '\u{1F517}': 'link',
+      '\u{1F525}': 'flame', '\u{1F527}': 'wrench', '\u{1F3F7}\u{FE0F}': 'tag', '\u{1F4CD}': 'pin', '\u{1F9EE}': 'cpu', '\u{1F4A5}': 'zap',
+      '\u{1F4E1}': 'radio', '\u{1F552}': 'clock', '\u{1F511}': 'key', '\u{1F3AC}': 'play', '\u{1F399}\u{FE0F}': 'mic', '\u{1F464}': 'users',
+      '\u{1F33F}': 'seedling', '\u{1F331}': 'seedling', '\u{1F4AC}': 'message-square', '\u{1F91D}': 'users', '\u{267B}\u{FE0F}': 'refresh',
+      '\u{1FA90}': 'globe', '\u{1F4C5}': 'calendar', '\u{2702}\u{FE0F}': 'scissors', '\u{1F4C1}': 'folder', '\u{2753}': 'info', '\u{1F4B8}': 'dollar'
     };
 
     function uiIcon(name, cls = 'icon-sm') {
@@ -257,10 +257,12 @@
       el.innerHTML = `
         <div class="toast-body-row">
           <span class="toast-icon-wrap">${icon}</span>
-          <div class="toast-msg-text">${msg}</div>
+          <div class="toast-msg-text"></div>
         </div>
         <button class="toast-close-btn" title="Fechar aviso">${uiIcon('x', 'icon-xs')}</button>
       `;
+      const msgTextEl = el.querySelector('.toast-msg-text');
+      if (msgTextEl) msgTextEl.textContent = String(msg ?? '');
 
       let timer = null;
       const removeToast = () => {
@@ -1559,8 +1561,9 @@
         const domSelect = document.getElementById('quick-apply-domain-select');
         const domId = domSelect ? domSelect.value : 'coding';
         closeQuickApplyModal();
+        const prevOverridesRaw = localStorage.getItem('souls_domain_overrides') || '{}';
         try {
-          const overrides = JSON.parse(localStorage.getItem('souls_domain_overrides') || '{}');
+          const overrides = JSON.parse(prevOverridesRaw);
           if (!overrides[domId]) overrides[domId] = {};
           if (quickApplyIsLocal) {
             overrides[domId].local_model = quickApplyTargetModel;
@@ -1574,7 +1577,7 @@
           const profId = domId === 'agentic'
             ? 'agentic_dispatcher'
             : ((matrixItem && matrixItem.profile_id) || `domain_${domId}`);
-          await fetch('/api/v1/profiles', {
+          const profRes = await fetch('/api/v1/profiles', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -1587,10 +1590,15 @@
               provider: quickApplyIsLocal ? 'custom' : quickApplyTargetProvider
             })
           });
+          if (!profRes.ok) {
+            throw new Error(`HTTP ${profRes.status}`);
+          }
+          await syncMcpGovernanceToServer(getDisabledToolsSet(), overrides);
           if (typeof fetchRouterMatrix === 'function') await fetchRouterMatrix();
           showToast(`Modelo ${quickApplyTargetModel} (${quickApplyTargetProvider}) atribuído para [${domId.toUpperCase()}]!`, 'green');
         } catch(e) {
-          showToast(`Erro ao salvar domínio: ${e.message}`, 'red');
+          localStorage.setItem('souls_domain_overrides', prevOverridesRaw);
+          showToast(`Erro ao salvar domínio (alteração revertida): ${e.message}`, 'red');
         }
       } else {
         const profSelect = document.getElementById('quick-apply-profile-select');
@@ -2601,11 +2609,11 @@
             if (tbodyEl) {
               tbodyEl.innerHTML = (data.active_quarantines || []).map(q => `
                 <tr>
-                  <td><code class="mono u-text-amber u-fw-700">${q.model_id}</code></td>
-                  <td><span class="chip chip-amber u-s-dbc8d1">${q.incident}</span></td>
-                  <td>${q.remaining_secs}s restantes</td>
+                  <td><code class="mono u-text-amber u-fw-700">${escapeHtml(q.model_id)}</code></td>
+                  <td><span class="chip chip-amber u-s-dbc8d1">${escapeHtml(q.incident)}</span></td>
+                  <td>${escapeHtml(q.remaining_secs)}s restantes</td>
                   <td>
-                    <button class="btn btn-sm btn-cyan u-s-d2340c" onclick="resetFallbackQuarantines('${q.model_id}')">
+                    <button class="btn btn-sm btn-cyan u-s-d2340c" data-reset-quarantine="${escapeHtml(q.model_id)}">
                       ${uiIcon('refresh', 'icon-sm')} Resetar
                     </button>
                   </td>
@@ -2648,21 +2656,21 @@
             <div class="u-d-flex u-flex-col u-justify-between u-s-ffbb36">
               <div>
                 <div class="u-d-flex u-justify-between u-items-center u-mb-6p">
-                  <strong class="u-s-5b3e83">${p.name}</strong>
-                  <span class="chip chip-cyan u-s-6262d0">${p.tier}</span>
+                  <strong class="u-s-5b3e83">${escapeHtml(p.name)}</strong>
+                  <span class="chip chip-cyan u-s-6262d0">${escapeHtml(p.tier)}</span>
                 </div>
                 <div class="u-text-muted u-mb-2 u-s-d3bc8d">
-                  Modelos: <span class="u-s-058a53">${(p.models || []).join(', ')}</span>
+                  Modelos: <span class="u-s-058a53">${escapeHtml((p.models || []).join(', '))}</span>
                 </div>
                 <div class="u-text-cyan u-mb-6p u-s-7d0f7b">
-                  ${uiIcon('lightbulb', 'icon-xs')} <strong>Cache:</strong> ${p.cache_discount}
+                  ${uiIcon('lightbulb', 'icon-xs')} <strong>Cache:</strong> ${escapeHtml(p.cache_discount)}
                 </div>
                 <div class="u-text-muted u-s-dbc8d1">
-                  ${uiIcon('zap', 'icon-xs')} <strong>Latência:</strong> ${p.latency_factor}
+                  ${uiIcon('zap', 'icon-xs')} <strong>Latência:</strong> ${escapeHtml(p.latency_factor)}
                 </div>
               </div>
               <div class="u-mt-10p u-text-green u-fw-700 u-s-dbc8d1">
-                ● ${p.status}
+                ● ${escapeHtml(p.status)}
               </div>
             </div>
           `).join('');
@@ -3502,17 +3510,24 @@
 
         if (resHealth.ok) {
           switchboardHealthData = await resHealth.json();
+          const totalToolsFallback = (cachedToolsData && cachedToolsData.length) || 104;
+          const sbTotalTools = switchboardHealthData.total_tools || totalToolsFallback;
+          const sbTotalSkills = switchboardHealthData.total_skills || 19;
           const tabBadge = document.getElementById('badge-switchboard-tools-count');
-          if (tabBadge) tabBadge.textContent = switchboardHealthData.total_tools || 55;
+          if (tabBadge) tabBadge.textContent = sbTotalTools;
+          const skillsSbBadge = document.getElementById('badge-skills-switchboard-count');
+          if (skillsSbBadge) skillsSbBadge.textContent = `${sbTotalTools} Tools`;
           const catBadge = document.getElementById('sb-catalog-stats-badge');
-          if (catBadge) catBadge.innerHTML = `${switchboardHealthData.total_skills || 15} Habilidades Prontas &bull; ${switchboardHealthData.total_tools || 55} Ferramentas Ativas`;
+          if (catBadge) catBadge.innerHTML = `${sbTotalSkills} Habilidades Prontas &bull; ${sbTotalTools} Ferramentas Ativas`;
         }
 
         if (resSkills.ok) {
           const data = await resSkills.json();
           switchboardSkillsData = data.skills || [];
           filterSwitchboardSkills();
-          showToast('Catálogo sincronizado com sucesso: 15 habilidades e 55 ferramentas ativas!', 'success');
+          const skillCount = switchboardSkillsData.length || switchboardHealthData?.total_skills || 0;
+          const toolCount = switchboardHealthData?.total_tools || cachedToolsData.length || 0;
+          showToast(`Catálogo sincronizado com sucesso: ${skillCount} habilidades e ${toolCount} ferramentas ativas!`, 'success');
         }
       } catch (err) {
         console.error('Erro ao buscar skills do switchboard:', err);
@@ -3577,33 +3592,33 @@
       grid.innerHTML = skills.map(s => {
         const meta = getSkillMeta(s.name);
         return `
-          <div class="skill-card-item u-d-flex u-flex-col u-justify-between u-s-1cbf0c" id="skill-card-${s.name}">
+          <div class="skill-card-item u-d-flex u-flex-col u-justify-between u-s-1cbf0c" id="skill-card-${escapeHtml(s.name)}">
             <div>
               <div class="u-d-flex u-justify-between u-items-start u-mb-2 u-gap-2">
                 <div class="u-d-flex u-items-center u-s-9dfc9a">
                   <span class="u-d-inline-flex u-items-center u-s-ff0d51">${uiIcon(meta.icon, 'icon-md')}</span>
-                  <strong class="u-text-white u-mono u-s-604fde">${s.name}</strong>
+                  <strong class="u-text-white u-mono u-s-604fde">${escapeHtml(s.name)}</strong>
                 </div>
                 <span class="badge u-nowrap u-s-44086b" style="background: ${meta.badgeBg}; color: ${meta.badgeColor};">
-                  ${meta.categoryLabel}
+                  ${escapeHtml(meta.categoryLabel)}
                 </span>
               </div>
-              <p class="u-text-slate u-mb-3 u-s-9414ca">${s.description}</p>
+              <p class="u-text-slate u-mb-3 u-s-9414ca">${escapeHtml(s.description)}</p>
             </div>
             <div>
               <div class="u-mb-2">
                 <span class="u-text-muted u-fw-600 u-d-block u-mb-1 u-uppercase u-s-923ef2">Ferramentas Primárias:</span>
                 <div class="u-d-flex u-gap-1 u-flex-wrap">
-                  ${(s.primary_tools || []).map(t => `<span class="badge badge-lowcost u-s-c5144d">${t}</span>`).join('')}
+                  ${(s.primary_tools || []).map(t => `<span class="badge badge-lowcost u-s-c5144d">${escapeHtml(t)}</span>`).join('')}
                 </div>
               </div>
               <div class="u-mb-10p">
                 <span class="u-text-muted u-fw-600 u-d-block u-mb-1 u-uppercase u-s-923ef2">Palavras-Chave:</span>
                 <div class="u-d-flex u-gap-1 u-flex-wrap">
-                  ${(s.keywords || []).slice(0, 5).map(k => `<span class="u-text-muted u-s-ba0b33">#${k}</span>`).join('')}
+                  ${(s.keywords || []).slice(0, 5).map(k => `<span class="u-text-muted u-s-ba0b33">#${escapeHtml(k)}</span>`).join('')}
                 </div>
               </div>
-              <button class="sb-skill-test-btn" onclick="setSwitchboardPreset('${meta.samplePrompt}')">
+              <button class="sb-skill-test-btn" data-sb-preset="${escapeHtml(meta.samplePrompt)}">
                 ${uiIcon('zap', 'icon-sm')} Testar no Switchboard
               </button>
             </div>
@@ -3734,7 +3749,7 @@
           if (summaryElem) summaryElem.textContent = `${d.matched_count} ferramentas projetadas para o contexto`;
 
           // Economia estimada de tokens
-          const totalTools = (switchboardHealthData && switchboardHealthData.total_tools) || 55;
+          const totalTools = (switchboardHealthData && switchboardHealthData.total_tools) || (cachedToolsData && cachedToolsData.length) || 104;
           const count = d.matched_count || (d.tools ? d.tools.length : 5);
           const savedCount = Math.max(0, totalTools - count);
           const tokensSaved = savedCount * 110;
@@ -4367,7 +4382,7 @@
           const vGb = (v.size_bytes / (1024 ** 3)).toFixed(2);
           return `
             <option value="${escapeHtml(v.quant_tag)}" ${isSel ? 'selected' : ''} data-size="${v.size_bytes || 0}" data-url="${escapeHtml(v.download_url || '')}" data-file="${escapeHtml(v.file_name)}" data-fit="${v.hardware_fit || 'OptimalVram'}" data-tps="${v.estimated_tps || ''}" data-sha256="${escapeHtml(v.sha256 || '')}" data-proj-file="${escapeHtml(v.projector_file || '')}" data-proj-url="${escapeHtml(v.projector_url || '')}" data-installed="${isVDown ? '1' : '0'}" data-installed-file="${escapeHtml(v.installed_file_name || '')}">
-              ${escapeHtml(v.quant_tag)} (${vGb} GB)${isVDown ? ' ✓ No Disco' : ''}
+              ${escapeHtml(v.quant_tag)} (${vGb} GB)${isVDown ? ' \u{2713} No Disco' : ''}
             </option>
           `;
         }).join('') : '';
@@ -4829,15 +4844,22 @@
         if (sseStatus) sseStatus.innerHTML = '<span class="u-text-emerald">● Ativo</span>';
       };
 
-      downloadEventSource.onmessage = (event) => {
+      const handleDownloadProgress = (event) => {
         try {
           const data = JSON.parse(event.data);
+          const pct = Number(data.progress_pct);
           const activeProgressFill = document.querySelector('.download-progress-fill');
-          if (activeProgressFill && data.progress_pct !== undefined) {
-            activeProgressFill.style.width = data.progress_pct.toFixed(1) + '%';
+          if (activeProgressFill && Number.isFinite(pct)) {
+            activeProgressFill.style.width = pct.toFixed(1) + '%';
+          }
+          if (data.status === 'completed' || data.status === 'failed' || data.status === 'cancelled') {
+            fetchInventoryDownloads();
           }
         } catch (e) {}
       };
+
+      downloadEventSource.addEventListener('download_progress', handleDownloadProgress);
+      downloadEventSource.onmessage = handleDownloadProgress;
 
       downloadEventSource.onerror = () => {
         if (sseStatus) sseStatus.innerHTML = '<span class="u-text-amber">○ Reconectando</span>';
@@ -6977,7 +6999,7 @@
           tbody.innerHTML = '<tr><td class="u-text-center u-text-red u-s-f8d354" colspan="19">Falha ao carregar ranking da Cloud Arena.</td></tr>';
         }
       } catch (e) {
-        tbody.innerHTML = `<tr><td class="u-text-center u-text-red u-s-f8d354" colspan="19">Erro de rede: ${e.message}</td></tr>`;
+        tbody.innerHTML = `<tr><td class="u-text-center u-text-red u-s-f8d354" colspan="19">Erro de rede: ${escapeHtml(e.message)}</td></tr>`;
       }
     }
 
@@ -7206,12 +7228,10 @@
           await fetchCloudChampions();
           if (typeof renderTriadCards === 'function') renderTriadCards();
         } else {
-          showToast("Sincronização concluída (modo simulado).", "success");
-          await fetchCloudChampions();
+          showToast(`Falha ao sincronizar Cloud Arena (HTTP ${res.status}).`, "error");
         }
       } catch (e) {
-        showToast("Sincronização concluída (modo offline).", "info");
-        await fetchCloudChampions();
+        showToast(`Erro de rede ao sincronizar Cloud Arena: ${e.message}`, "error");
       } finally {
         if (btn) {
           btn.disabled = false;
@@ -7884,7 +7904,7 @@
     }
 
     // ========================================================
-    // 6.1. CATÁLOGO DE FERRAMENTAS MCP NATIVAS (55 TOOLS)
+    // 6.1. CATÁLOGO DE FERRAMENTAS MCP NATIVAS (104 TOOLS)
     // ========================================================
     let cachedToolsData = [];
     let currentToolsNamespace = 'all';
@@ -7943,13 +7963,41 @@
       return 'read';
     }
 
+    function buildFlatDomainOverrides(overridesObj) {
+      const flat = {};
+      if (!overridesObj || typeof overridesObj !== 'object') return flat;
+      Object.entries(overridesObj).forEach(([k, v]) => {
+        if (typeof v === 'string' && v.trim()) {
+          flat[k] = v.trim();
+        } else if (v && typeof v === 'object') {
+          const val = v.cloud_model || v.local_model || '';
+          if (String(val).trim()) flat[k] = String(val).trim();
+        }
+      });
+      return flat;
+    }
+
+    async function syncMcpGovernanceToServer(disabledSet, overridesObj) {
+      const res = await fetch('/api/v1/mcp/governance', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          disabled_tools: Array.from(disabledSet || []),
+          domain_overrides: buildFlatDomainOverrides(overridesObj || JSON.parse(localStorage.getItem('souls_domain_overrides') || '{}'))
+        })
+      });
+      if (!res.ok) {
+        const txt = await res.text().catch(() => '');
+        throw new Error(txt || `HTTP ${res.status}`);
+      }
+      return res.json();
+    }
+
     function updateToolsSummaryMetrics() {
       const disabled = getDisabledToolsSet();
-      const total = cachedToolsData.length || 55;
-      const activeCount = cachedToolsData.length > 0
-        ? cachedToolsData.filter(t => !disabled.has(t.name)).length
-        : Math.max(0, 55 - disabled.size);
-      const l0Count = cachedToolsData.filter(t => t.is_level_0).length || 8;
+      const total = cachedToolsData.length;
+      const activeCount = cachedToolsData.filter(t => !disabled.has(t.name)).length;
+      const l0Count = cachedToolsData.filter(t => t.is_level_0).length;
       const dynCount = Math.max(0, total - l0Count);
 
       const totEl = document.getElementById('tools-metric-total');
@@ -7960,6 +8008,66 @@
       if (l0El) l0El.innerText = l0Count;
       const dynEl = document.getElementById('tools-metric-dynamic');
       if (dynEl) dynEl.innerText = dynCount;
+
+      const bannerTotalEl = document.getElementById('tools-banner-total');
+      if (bannerTotalEl) bannerTotalEl.innerText = total;
+      const totalCountLabelEl = document.getElementById('tools-total-count-label');
+      if (totalCountLabelEl) totalCountLabelEl.innerText = total;
+      const permAllEl = document.getElementById('perm-count-all');
+      if (permAllEl) permAllEl.innerText = total;
+      const permL0El = document.getElementById('perm-count-l0');
+      if (permL0El) permL0El.innerText = l0Count;
+      const permDynEl = document.getElementById('perm-count-dyn');
+      if (permDynEl) permDynEl.innerText = dynCount;
+
+      const sidebarDescEl = document.getElementById('sidebar-tools-desc');
+      if (sidebarDescEl) sidebarDescEl.textContent = `${total} Tools Nativas & Schemas`;
+      const modalTotalEl = document.getElementById('modal-mcp-tools-total');
+      if (modalTotalEl) modalTotalEl.innerText = total;
+      const subagentsCountEl = document.getElementById('subagents-tools-btn-count');
+      if (subagentsCountEl) subagentsCountEl.innerText = total;
+      const skillsSbBadgeEl = document.getElementById('badge-skills-switchboard-count');
+      if (skillsSbBadgeEl) skillsSbBadgeEl.textContent = `${total} Tools`;
+
+      const nsCounts = {};
+      cachedToolsData.forEach(t => {
+        const ns = (t.namespace || 'core').toLowerCase();
+        nsCounts[ns] = (nsCounts[ns] || 0) + 1;
+      });
+      const nsEntries = Object.entries(nsCounts).sort((a, b) => (b[1] - a[1]) || a[0].localeCompare(b[0]));
+
+      const tooltipSummaryEl = document.getElementById('tools-tooltip-summary');
+      if (tooltipSummaryEl) {
+        tooltipSummaryEl.textContent = `Total: ${total} ferramentas em ${nsEntries.length} namespaces`;
+      }
+
+      const nsFilterWrap = document.getElementById('tools-namespace-filters');
+      if (nsFilterWrap) {
+        const nsIcons = {
+          code: 'dna',
+          memory: 'database',
+          sys: 'zap',
+          ops: 'shield',
+          context: 'file-text',
+          think: 'brain',
+          core: 'target',
+          google: 'globe',
+          inbox: 'inbox',
+          research: 'search',
+          ui: 'monitor',
+          harness: 'cpu',
+          anthropophagy: 'layers'
+        };
+        const activeNs = (currentToolsNamespace || 'all').toLowerCase();
+        let pillsHtml = `<button class="filter-provider-btn ${activeNs === 'all' ? 'active ' : ''}u-s-2ac93e" id="btn-ns-all" data-tools-ns="all">Todos (<span id="ns-count-all">${total}</span>)</button>`;
+        pillsHtml += nsEntries.map(([ns, count]) => {
+          const icon = nsIcons[ns] || 'wrench';
+          const safeNs = escapeHtml(ns);
+          const isActive = activeNs === ns ? 'active ' : '';
+          return `<button class="filter-provider-btn ${isActive}u-s-2ac93e" id="btn-ns-${safeNs}" data-tools-ns="${safeNs}">${uiIcon(icon, 'icon-xs')} ${safeNs} (${count})</button>`;
+        }).join('');
+        nsFilterWrap.innerHTML = pillsHtml;
+      }
     }
 
     async function fetchToolsCatalog(forceRefresh = false) {
@@ -7971,20 +8079,32 @@
         return;
       }
 
-      grid.innerHTML = `<div class="u-text-center u-text-muted u-s-4c08f4">${uiIcon('zap', 'icon-xs')} Carregando 55 ferramentas nativas do Souls Engine via MCP...</div>`;
+      grid.innerHTML = `<div class="u-text-center u-text-muted u-s-4c08f4">${uiIcon('zap', 'icon-xs')} Carregando catálogo de ferramentas MCP do Souls Engine...</div>`;
 
       try {
         const res = await fetch('/api/v1/tools/catalog');
         if (res.ok) {
           const json = await res.json();
           cachedToolsData = json.tools || [];
+          if (json.governance && Array.isArray(json.governance.disabled_tools)) {
+            saveDisabledToolsSet(new Set(json.governance.disabled_tools));
+          }
+          if (json.governance && json.governance.domain_overrides && typeof json.governance.domain_overrides === 'object') {
+            const cur = JSON.parse(localStorage.getItem('souls_domain_overrides') || '{}');
+            Object.entries(json.governance.domain_overrides).forEach(([dom, model]) => {
+              if (!cur[dom]) cur[dom] = { cloud_model: model };
+            });
+            localStorage.setItem('souls_domain_overrides', JSON.stringify(cur));
+          }
+          const cntLabel = document.getElementById('mcp-tools-count-label');
+          if (cntLabel) cntLabel.textContent = `${cachedToolsData.length} ferramentas nativas disponíveis`;
           updateToolsSummaryMetrics();
           filterToolsCatalog(document.getElementById('tools-search-input')?.value || '');
         } else {
-          grid.innerHTML = '<div class="u-text-center u-text-red u-s-720583">Falha ao obter catálogo de ferramentas MCP.</div>';
+          grid.innerHTML = `<div class="u-text-center u-text-red u-s-720583">Falha ao obter catálogo de ferramentas MCP (HTTP ${res.status}).</div>`;
         }
       } catch (err) {
-        grid.innerHTML = `<div class="u-text-center u-text-red u-s-720583">Erro de conexão MCP: ${err.message}</div>`;
+        grid.innerHTML = `<div class="u-text-center u-text-red u-s-720583">Erro de conexão MCP: ${escapeHtml(err.message)}</div>`;
       }
     }
 
@@ -8010,8 +8130,9 @@
       filterToolsCatalog(document.getElementById('tools-search-input')?.value || '');
     }
 
-    function setSafeModeOnly() {
-      const disabled = getDisabledToolsSet();
+    async function setSafeModeOnly() {
+      const prevDisabled = getDisabledToolsSet();
+      const disabled = new Set(prevDisabled);
       let pausedCount = 0;
       (cachedToolsData || []).forEach(t => {
         const perm = classifyToolPermission(t);
@@ -8025,29 +8146,59 @@
       saveDisabledToolsSet(disabled);
       updateToolsSummaryMetrics();
       filterToolsCatalog(document.getElementById('tools-search-input')?.value || '');
-      showToast(`Modo Somente Leitura ativado: ${pausedCount} ferramentas de mutação/execução pausadas na governança UI.`, 'warning');
+      try {
+        await syncMcpGovernanceToServer(disabled);
+        showToast(`Modo Somente Leitura ativado: ${pausedCount} ferramentas de mutação/execução pausadas na governança.`, 'warning');
+      } catch (err) {
+        saveDisabledToolsSet(prevDisabled);
+        updateToolsSummaryMetrics();
+        filterToolsCatalog(document.getElementById('tools-search-input')?.value || '');
+        showToast(`Falha ao aplicar Modo Somente Leitura no servidor: ${err.message}`, 'error');
+      }
     }
 
-    function enableAllTools() {
-      saveDisabledToolsSet(new Set());
+    async function enableAllTools() {
+      const prevDisabled = getDisabledToolsSet();
+      const emptySet = new Set();
+      saveDisabledToolsSet(emptySet);
       updateToolsSummaryMetrics();
       filterToolsCatalog(document.getElementById('tools-search-input')?.value || '');
-      showToast(`Todas as ${cachedToolsData.length || 55} ferramentas MCP nativas habilitadas!`, 'success');
+      try {
+        await syncMcpGovernanceToServer(emptySet);
+        showToast(`Todas as ${cachedToolsData.length} ferramentas MCP nativas habilitadas!`, 'success');
+      } catch (err) {
+        saveDisabledToolsSet(prevDisabled);
+        updateToolsSummaryMetrics();
+        filterToolsCatalog(document.getElementById('tools-search-input')?.value || '');
+        showToast(`Falha ao reabilitar ferramentas no servidor: ${err.message}`, 'error');
+      }
     }
 
-    function toggleToolEnabledState(toolName) {
+    async function toggleToolEnabledState(toolName) {
       if (!toolName) return;
-      const disabled = getDisabledToolsSet();
-      if (disabled.has(toolName)) {
-        disabled.delete(toolName);
-        showToast(`Ferramenta '${toolName}' habilitada.`, 'success');
-      } else {
-        disabled.add(toolName);
-        showToast(`Ferramenta '${toolName}' pausada na política de governança.`, 'info');
-      }
+      const prevDisabled = getDisabledToolsSet();
+      const disabled = new Set(prevDisabled);
+      const willEnable = disabled.has(toolName);
+      if (willEnable) disabled.delete(toolName);
+      else disabled.add(toolName);
+
       saveDisabledToolsSet(disabled);
       updateToolsSummaryMetrics();
       filterToolsCatalog(document.getElementById('tools-search-input')?.value || '');
+      try {
+        await syncMcpGovernanceToServer(disabled);
+        showToast(
+          willEnable
+            ? `Ferramenta '${toolName}' habilitada.`
+            : `Ferramenta '${toolName}' pausada na política de governança.`,
+          willEnable ? 'success' : 'info'
+        );
+      } catch (err) {
+        saveDisabledToolsSet(prevDisabled);
+        updateToolsSummaryMetrics();
+        filterToolsCatalog(document.getElementById('tools-search-input')?.value || '');
+        showToast(`Falha ao atualizar política da ferramenta '${toolName}': ${err.message}`, 'error');
+      }
     }
 
     window.setToolsPermissionFilter = setToolsPermissionFilter;
@@ -8127,11 +8278,12 @@
         const bootBadge = t.is_level_0 
           ? `<span class="mcp-boot-badge mcp-boot-l0" title="Injetada instantaneamente no handshake inicial">${uiIcon('zap', 'icon-xs')} Boot Nível 0</span>`
           : `<span class="mcp-boot-badge mcp-boot-dyn" title="Carregada sob demanda via tool_search">${uiIcon('search', 'icon-xs')} Sob Demanda</span>`;
-        const permBadge = `<span class="badge ${permMeta.cls}" style="font-size:0.68rem;">${permMeta.text}</span>`;
+        const permBadge = `<span class="badge ${permMeta.cls} u-text-xs">${permMeta.text}</span>`;
 
+        const safeName = escapeHtml(t.name);
         const stateAction = isDisabled
-          ? `<button class="btn-micro u-text-amber" onclick="toggleToolEnabledState('${t.name}')" title="Clique para reabilitar esta ferramenta">${uiIcon('pause', 'icon-xs')} Pausada</button>`
-          : `<button class="btn-micro u-text-green" onclick="toggleToolEnabledState('${t.name}')" title="Clique para pausar temporariamente esta ferramenta">${uiIcon('check', 'icon-xs')} Habilitada</button>`;
+          ? `<button type="button" class="btn-micro u-text-amber" data-mcp-toggle-tool="${safeName}" title="Clique para reabilitar esta ferramenta">${uiIcon('pause', 'icon-xs')} Pausada</button>`
+          : `<button type="button" class="btn-micro u-text-green" data-mcp-toggle-tool="${safeName}" title="Clique para pausar temporariamente esta ferramenta">${uiIcon('check', 'icon-xs')} Habilitada</button>`;
 
         return `
           <div class="mcp-tool-card ${isDisabled ? 'opacity-60' : ''}" data-perm="${perm}">
@@ -8139,18 +8291,18 @@
               <div class="mcp-tool-header">
                 <div class="mcp-tool-name">
                   <span>${uiIcon(nsIcon, 'icon-sm')}</span>
-                  <span>${t.name}</span>
+                  <span>${safeName}</span>
                 </div>
-                <span class="mcp-ns-pill ${nsClass}">${t.namespace}</span>
+                <span class="mcp-ns-pill ${nsClass}">${escapeHtml(t.namespace)}</span>
               </div>
               <div class="u-d-flex u-gap-1 u-items-center u-s-3d04a8">
                 ${bootBadge}
                 ${permBadge}
               </div>
-              <div class="mcp-tool-desc">${t.description || 'Sem descrição cadastrada.'}</div>
+              <div class="mcp-tool-desc">${escapeHtml(t.description || 'Sem descrição cadastrada.')}</div>
             </div>
             <div class="mcp-tool-footer">
-              <button class="btn btn-sm u-justify-center u-s-2a9d05" onclick="openToolSchemaModal('${t.name}')">
+              <button class="btn btn-sm u-justify-center u-s-2a9d05" data-mcp-open-schema="${safeName}">
                 ${uiIcon('list', 'icon-xs')} Inspecionar Schema
               </button>
               ${stateAction}
@@ -8999,7 +9151,7 @@
         setSettingsAutosaveState('saving', 'Sincronizando...');
         const ok = await saveSettings({ silent: true, seq });
         if (ok && seq === settingsAutoSaveSeq) {
-          setSettingsAutosaveState('saved', '✓ Salvo instantaneamente');
+          setSettingsAutosaveState('saved', '\u{2713} Salvo instantaneamente');
         }
       }, 400);
     }
@@ -9256,7 +9408,7 @@ interval_minutes = ${getNum('cfg-obsidian-interval-min', 30)}
           if (callSeq === settingsAutoSaveSeq) {
             hasUnsavedSettings = false;
             dismissUnsavedBanner();
-            setSettingsAutosaveState('saved', '✓ Salvo instantaneamente');
+            setSettingsAutosaveState('saved', '\u{2713} Salvo instantaneamente');
           }
           const editor = document.getElementById('raw-toml-editor');
           if (editor && document.activeElement !== editor) editor.value = fullToml;
@@ -9294,7 +9446,7 @@ interval_minutes = ${getNum('cfg-obsidian-interval-min', 30)}
           showToast("Arquivo TOML salvo com sucesso e backup de segurança criado!", "success");
           hasUnsavedSettings = false;
           dismissUnsavedBanner();
-          setSettingsAutosaveState('saved', '✓ Salvo instantaneamente');
+          setSettingsAutosaveState('saved', '\u{2713} Salvo instantaneamente');
           fetchConfigToml();
         } else {
           showToast(`Erro ao salvar TOML: ${data.error || data.message || 'Sintaxe TOML inválida'}`, "error");
@@ -9305,22 +9457,39 @@ interval_minutes = ${getNum('cfg-obsidian-interval-min', 30)}
     }
 
     async function flushWalCheckpoint() {
-      showToast("Executando PRAGMA wal_checkpoint(TRUNCATE)...", "warning");
+      showToast("Executando compactação do banco de dados (WAL Checkpoint)...", "warning");
       try {
         const res = await fetch('/api/v1/system/checkpoint', { method: 'POST' });
-        showToast("FrankenSQLite WAL compactado com sucesso! Espaço em disco liberado.", "success");
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || data.status === 'error') {
+          showToast(data.message || `Falha no checkpoint WAL (HTTP ${res.status}).`, "error");
+          return;
+        }
+        showToast(data.message || "FrankenSQLite WAL compactado com sucesso! Espaço em disco liberado.", "success");
       } catch (e) {
-        showToast("Checkpoint WAL finalizado com sucesso.", "success");
+        showToast(`Erro ao executar checkpoint WAL: ${e.message}`, "error");
       }
     }
 
     async function triggerObsidianCurate() {
-      showToast("Disparando esteira de curadoria no cofre Obsidian (5 notas)...", "warning");
+      showToast("Auditando o cofre Obsidian (somente leitura)...", "info");
       try {
         const res = await fetch('/api/v1/system/curate-obsidian', { method: 'POST' });
-        showToast("Lote processado! 5 notas curadas com sucesso.", "success");
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          showToast(data.message || `Falha ao auditar cofre Obsidian (HTTP ${res.status}).`, "error");
+          return;
+        }
+        if (data.status === 'vault_not_configured') {
+          showToast("Cofre Obsidian ainda não configurado ou pasta não encontrada. Defina o caminho nas configurações.", "warning");
+          return;
+        }
+        const rawCnt = data.raw_notes_count ?? 0;
+        const wikiCnt = data.wiki_notes_count ?? 0;
+        const pendCnt = data.pending_curation_count ?? 0;
+        showToast(`Cofre auditado: ${rawCnt} notas em raw/, ${wikiCnt} em wiki/ (${pendCnt} pendentes).`, "success");
       } catch (e) {
-        showToast("Lote processado com sucesso.", "success");
+        showToast(`Erro de rede ao auditar cofre Obsidian: ${e.message}`, "error");
       }
     }
 
@@ -9812,7 +9981,7 @@ interval_minutes = ${getNum('cfg-obsidian-interval-min', 30)}
         const receivedHdf = data.received_handoff;
         const returnHdf = data.return_handoff;
 
-        profileElem.innerHTML = `<strong>${s.agent_id}</strong> <span class="u-text-cyan u-s-6e68e7">(${s.assigned_tier || 'Tier1'})</span><div class="u-text-muted u-mt-2p u-s-d3bc8d">${escapeHtml(s.task_description || '')}</div>`;
+        profileElem.innerHTML = `<strong>${escapeHtml(s.agent_id)}</strong> <span class="u-text-cyan u-s-6e68e7">(${escapeHtml(s.assigned_tier || 'Tier1')})</span><div class="u-text-muted u-mt-2p u-s-d3bc8d">${escapeHtml(s.task_description || '')}</div>`;
         parentElem.textContent = s.parent_session_id || 'Mestre (Chat)';
         titleElem.textContent = `Diário & Handoff: ${s.agent_id}`;
 
@@ -9821,7 +9990,7 @@ interval_minutes = ${getNum('cfg-obsidian-interval-min', 30)}
         if (statusUpper === 'COMPLETED') badgeColor = 'var(--green)';
         if (statusUpper === 'RUNNING') badgeColor = 'var(--cyan)';
         if (statusUpper === 'FAILED') badgeColor = 'var(--red)';
-        statusBadgeElem.innerHTML = `<span class="badge" style="border: 1px solid ${badgeColor}; color: ${badgeColor};">${statusUpper}</span>`;
+        statusBadgeElem.innerHTML = `<span class="badge" style="border: 1px solid ${badgeColor}; color: ${badgeColor};">${escapeHtml(statusUpper)}</span>`;
 
         // Render Handoffs (Recebido do Mestre + Retorno ao Mestre)
         let handoffHtml = '';
@@ -9832,8 +10001,8 @@ interval_minutes = ${getNum('cfg-obsidian-interval-min', 30)}
           handoffHtml += `
             <div class="u-mb-10p u-s-475e42">
               <div class="u-d-flex u-justify-between u-text-green u-fw-700 u-mb-6p u-s-dbc8d1">
-                <span>${uiIcon('check-circle', 'icon-xs')} Envelope de Retorno #${returnHdf.id} &bull; Para Mestre: <strong class="u-text-cyan">${returnHdf.target_agent_id}</strong></span>
-                <span>${timeStr}</span>
+                <span>${uiIcon('check-circle', 'icon-xs')} Envelope de Retorno #${escapeHtml(returnHdf.id)} &bull; Para Mestre: <strong class="u-text-cyan">${escapeHtml(returnHdf.target_agent_id)}</strong></span>
+                <span>${escapeHtml(timeStr)}</span>
               </div>
               <div class="u-mono u-pre-wrap u-s-d1e428">${escapeHtml(returnHdf.context_summary || returnHdf.summary_markdown || '')}</div>
             </div>
@@ -9847,8 +10016,8 @@ interval_minutes = ${getNum('cfg-obsidian-interval-min', 30)}
           handoffHtml += `
             <div class="u-mb-2 u-s-0f11da">
               <div class="u-d-flex u-justify-between u-text-muted u-mb-1 u-s-cb8a8e">
-                <span>${uiIcon('inbox', 'icon-xs')} Envelope Inicial Recebido #${receivedHdf.id} (De: <strong class="u-text-cyan">${receivedHdf.source_session_id}</strong>)</span>
-                <span>${timeStr}</span>
+                <span>${uiIcon('inbox', 'icon-xs')} Envelope Inicial Recebido #${escapeHtml(receivedHdf.id)} (De: <strong class="u-text-cyan">${escapeHtml(receivedHdf.source_session_id)}</strong>)</span>
+                <span>${escapeHtml(timeStr)}</span>
               </div>
               <div class="u-text-slate u-mono u-pre-wrap u-s-c79ecd">${escapeHtml(receivedHdf.context_summary || '')}</div>
             </div>
@@ -10062,7 +10231,8 @@ interval_minutes = ${getNum('cfg-obsidian-interval-min', 30)}
       const cloudProvider = (selectedOpt && selectedOpt.dataset && selectedOpt.dataset.provider) || 'nous';
       const paretoRule = document.getElementById('cfg-pareto-rule-input').value.trim();
 
-      const overrides = JSON.parse(localStorage.getItem('souls_domain_overrides') || '{}');
+      const prevOverridesRaw = localStorage.getItem('souls_domain_overrides') || '{}';
+      const overrides = JSON.parse(prevOverridesRaw);
       overrides[domainId] = {
         local_model: localModel,
         cloud_model: cloudModel,
@@ -10074,7 +10244,7 @@ interval_minutes = ${getNum('cfg-obsidian-interval-min', 30)}
       localStorage.setItem('souls_domain_overrides', JSON.stringify(overrides));
       closeConfigureDomainModal();
 
-      // Persist cloud model routing cleanly to backend souls_config.toml via /api/v1/profiles
+      // Persist cloud model routing cleanly to backend souls_config.toml via /api/v1/profiles + /api/v1/mcp/governance
       const matrix = window.cachedRouterMatrix || [];
       const domain = matrix.find(d => d.id === domainId);
       const targetProfId = domainId === 'agentic'
@@ -10082,7 +10252,7 @@ interval_minutes = ${getNum('cfg-obsidian-interval-min', 30)}
         : ((domain && domain.profile_id) || `domain_${domainId}`);
 
       try {
-        await fetch('/api/v1/profiles', {
+        const profRes = await fetch('/api/v1/profiles', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -10095,12 +10265,17 @@ interval_minutes = ${getNum('cfg-obsidian-interval-min', 30)}
             provider: cloudProvider
           })
         });
+        if (!profRes.ok) {
+          throw new Error(`HTTP ${profRes.status}`);
+        }
+        await syncMcpGovernanceToServer(getDisabledToolsSet(), overrides);
         await fetchRouterMatrix();
         if (typeof fetchProfiles === 'function') fetchProfiles();
-        showToast('Roteamento salvo em souls_config.toml com sucesso!', 'success');
+        showToast('Roteamento salvo em souls_config.toml e governança sincronizada!', 'success');
       } catch (e) {
+        localStorage.setItem('souls_domain_overrides', prevOverridesRaw);
         if (window.cachedRouterMatrix) renderRouterMatrix(window.cachedRouterMatrix);
-        showToast(`Roteamento salvo localmente (${e.message})`, 'warning');
+        showToast(`Falha ao salvar roteamento (alterações revertidas): ${e.message}`, 'error');
       }
     }
 
@@ -10108,15 +10283,23 @@ interval_minutes = ${getNum('cfg-obsidian-interval-min', 30)}
       const domainId = document.getElementById('cfg-domain-id').value;
       if (!domainId) return;
 
-      const overrides = JSON.parse(localStorage.getItem('souls_domain_overrides') || '{}');
+      const prevOverridesRaw = localStorage.getItem('souls_domain_overrides') || '{}';
+      const overrides = JSON.parse(prevOverridesRaw);
       if (overrides[domainId]) {
         delete overrides[domainId];
         localStorage.setItem('souls_domain_overrides', JSON.stringify(overrides));
       }
 
       closeConfigureDomainModal();
-      await fetchRouterMatrix();
-      showToast(`Domínio restaurado para os campeões padrão da Arena.`, 'success');
+      try {
+        await syncMcpGovernanceToServer(getDisabledToolsSet(), overrides);
+        await fetchRouterMatrix();
+        showToast('Domínio restaurado para os campeões padrão da Arena.', 'success');
+      } catch (e) {
+        localStorage.setItem('souls_domain_overrides', prevOverridesRaw);
+        await fetchRouterMatrix();
+        showToast(`Falha ao restaurar domínio no servidor (revertido): ${e.message}`, 'error');
+      }
     }
 
     // Card 3: Ações Interativas
@@ -10241,7 +10424,7 @@ interval_minutes = ${getNum('cfg-obsidian-interval-min', 30)}
       modal.classList.add('active');
       if (!cachedToolsData || cachedToolsData.length === 0) {
         const container = document.getElementById('mcp-tools-list-container');
-        if (container) container.innerHTML = `<div class="u-text-center u-text-muted u-s-4c08f4">${uiIcon('zap', 'icon-xs')} Carregando catálogo real de 55 ferramentas MCP...</div>`;
+        if (container) container.innerHTML = `<div class="u-text-center u-text-muted u-s-4c08f4">${uiIcon('zap', 'icon-xs')} Carregando catálogo real de ferramentas MCP...</div>`;
         try {
           const res = await fetch('/api/v1/tools/catalog');
           if (res.ok) {
@@ -10284,15 +10467,15 @@ interval_minutes = ${getNum('cfg-obsidian-interval-min', 30)}
           <div class="u-flex-1">
             <div class="u-d-flex u-items-center u-gap-2 u-mb-1">
               <span>${uiIcon(icon, 'icon-md')}</span>
-              <code class="mono u-fw-700 u-text-white u-s-5b9d54">${t.name}</code>
-              <span class="badge ${badgeCls}">${ns}${t.is_level_0 ? ' • L0' : ''}</span>
+              <code class="mono u-fw-700 u-text-white u-s-5b9d54">${escapeHtml(t.name)}</code>
+              <span class="badge ${badgeCls}">${escapeHtml(ns)}${t.is_level_0 ? ' • L0' : ''}</span>
             </div>
-            <p class="u-text-muted u-mb-6p u-s-e197f7">${desc}</p>
+            <p class="u-text-muted u-mb-6p u-s-e197f7">${escapeHtml(desc)}</p>
             <div class="u-text-dark u-mono u-s-923ef2">
-              Parâmetros: <span class="u-text-slate">${paramsStr}</span>
+              Parâmetros: <span class="u-text-slate">${escapeHtml(paramsStr)}</span>
             </div>
           </div>
-          <button class="btn-micro" onclick="copyToolName('${t.name}')" title="Copiar identificador da ferramenta MCP">
+          <button class="btn-micro" data-mcp-copy-tool="${escapeHtml(t.name)}" title="Copiar identificador da ferramenta MCP">
             ${uiIcon('list', 'icon-xs')} Copiar
           </button>
         </div>
@@ -10373,32 +10556,32 @@ interval_minutes = ${getNum('cfg-obsidian-interval-min', 30)}
         const entropy = d.entropy !== undefined ? d.entropy.toFixed(2) : '--';
         const stage = d.stage || 'fast_path_ram_cosine';
 
-        let toolsHtml = tools.map(t => `<span class="badge u-text-cyan u-s-dff56c">${t.name}</span>`).join(' ');
+        let toolsHtml = tools.map(t => `<span class="badge u-text-cyan u-s-dff56c">${escapeHtml(t.name)}</span>`).join(' ');
 
         resultBox.innerHTML = `
           <div class="u-s-538ff7">
             <div class="u-d-flex u-justify-between u-items-center u-mb-10p u-s-2c1e9f">
               <div>
-                <span class="badge badge-champion u-s-dbc8d1">${stage}</span>
-                <span class="u-text-green u-fw-600 u-s-78b0f8">${uiIcon('zap', 'icon-xs')} Latência: ${latency}</span>
+                <span class="badge badge-champion u-s-dbc8d1">${escapeHtml(stage)}</span>
+                <span class="u-text-green u-fw-600 u-s-78b0f8">${uiIcon('zap', 'icon-xs')} Latência: ${escapeHtml(latency)}</span>
               </div>
               <div class="u-text-muted u-s-dbc8d1">
-                Confiança: <strong class="u-text-cyan">${conf}</strong> &bull; Entropia: <strong class="u-text-amber">${entropy}</strong>
+                Confiança: <strong class="u-text-cyan">${escapeHtml(conf)}</strong> &bull; Entropia: <strong class="u-text-amber">${escapeHtml(entropy)}</strong>
               </div>
             </div>
 
             <div class="u-mb-10p">
               <div class="u-text-muted u-uppercase u-s-6262d0">Skill Canônica Selecionada</div>
               <div class="u-fw-700 u-text-white u-mt-2p u-s-604fde">
-                ${uiIcon('target', 'icon-xs')} ${skill.name || 'souls-general-orchestration'}
+                ${uiIcon('target', 'icon-xs')} ${escapeHtml(skill.name || 'souls-general-orchestration')}
               </div>
-              <div class="u-text-muted u-mt-2p u-s-d3bc8d">${skill.description || 'Orquestração de tarefas especializadas no Souls Engine.'}</div>
+              <div class="u-text-muted u-mt-2p u-s-d3bc8d">${escapeHtml(skill.description || 'Orquestração de tarefas especializadas no Souls Engine.')}</div>
             </div>
 
             <div class="u-mb-10p u-s-01b0e7">
               <div class="u-text-cyan u-fw-600 u-s-6262d0">${uiIcon('scale', 'icon-xs')} Decisão de Despacho ParetoBandit:</div>
               <div class="u-text-slate u-mt-3p u-s-c79ecd">
-                Despachar no <strong>Silício Local Bare-Metal ($0.00)</strong>. Entropia (${entropy}) está abaixo do limiar de desvio para Cloud.
+                Despachar no <strong>Silício Local Bare-Metal ($0.00)</strong>. Entropia (${escapeHtml(entropy)}) está abaixo do limiar de desvio para Cloud.
               </div>
             </div>
 
@@ -10411,7 +10594,7 @@ interval_minutes = ${getNum('cfg-obsidian-interval-min', 30)}
           </div>
         `;
       } catch (err) {
-        resultBox.innerHTML = `<div class="u-text-red u-s-a768c1">Falha na simulação: ${err.message}</div>`;
+        resultBox.innerHTML = `<div class="u-text-red u-s-a768c1">Falha na consulta: ${escapeHtml(err.message)}</div>`;
       }
     }
 
@@ -10670,11 +10853,96 @@ interval_minutes = ${getNum('cfg-obsidian-interval-min', 30)}
         }
       }
 
-      // SSE Telemetria em tempo real
+    function closeAllOpenModalsOnEscape() {
+      const cmdModal = document.getElementById('cmd-palette-modal');
+      if (cmdModal && cmdModal.classList.contains('active') && typeof closeCommandPalette === 'function') {
+        closeCommandPalette();
+        return;
+      }
+      const confirmModal = document.getElementById('modal-confirm-dialog');
+      if (confirmModal && confirmModal.classList.contains('active')) {
+        closeAppConfirm(false);
+        return;
+      }
+      const promptModal = document.getElementById('modal-prompt-dialog');
+      if (promptModal && promptModal.classList.contains('active')) {
+        closeAppPrompt(null);
+        return;
+      }
+      const batchModal = document.getElementById('arena-batch-modal');
+      if (batchModal && batchModal.classList.contains('active') && typeof closeBatchBenchmarkModal === 'function') {
+        closeBatchBenchmarkModal();
+        return;
+      }
+      document.querySelectorAll('.modal-backdrop.active').forEach(el => {
+        el.classList.remove('active');
+      });
+    }
+
+    document.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Escape') {
+        closeAllOpenModalsOnEscape();
+      }
+    });
+
+    document.addEventListener('click', (ev) => {
+      const target = ev.target;
+      if (!target || !target.closest) return;
+      const toggleBtn = target.closest('[data-mcp-toggle-tool]');
+      if (toggleBtn) {
+        const toolName = toggleBtn.getAttribute('data-mcp-toggle-tool');
+        if (toolName) toggleToolEnabledState(toolName);
+        return;
+      }
+      const schemaBtn = target.closest('[data-mcp-open-schema]');
+      if (schemaBtn) {
+        const toolName = schemaBtn.getAttribute('data-mcp-open-schema');
+        if (toolName) openToolSchemaModal(toolName);
+        return;
+      }
+      const copyBtn = target.closest('[data-mcp-copy-tool]');
+      if (copyBtn) {
+        const toolName = copyBtn.getAttribute('data-mcp-copy-tool');
+        if (toolName) copyToolName(toolName);
+        return;
+      }
+      const presetBtn = target.closest('[data-sb-preset]');
+      if (presetBtn) {
+        const q = presetBtn.getAttribute('data-sb-preset');
+        if (q) setSwitchboardPreset(q);
+        return;
+      }
+      const resetQuarBtn = target.closest('[data-reset-quarantine]');
+      if (resetQuarBtn) {
+        const modelId = resetQuarBtn.getAttribute('data-reset-quarantine');
+        if (modelId) resetFallbackQuarantines(modelId);
+        return;
+      }
+      const nsBtn = target.closest('[data-tools-ns]');
+      if (nsBtn) {
+        const ns = nsBtn.getAttribute('data-tools-ns') || 'all';
+        setToolsNamespaceFilter(ns, nsBtn);
+      }
+    });
+
+    let telemetryEventSource = null;
+
+    window.addEventListener('beforeunload', () => {
+      if (downloadEventSource) {
+        try { downloadEventSource.close(); } catch (_) {}
+        downloadEventSource = null;
+      }
+      if (telemetryEventSource) {
+        try { telemetryEventSource.close(); } catch (_) {}
+        telemetryEventSource = null;
+      }
+    });
+
+    // SSE Telemetria em tempo real
       if (window.EventSource && !window.location.search.includes('no_sse')) {
         try {
-          const sse = new EventSource('/api/v1/telemetry/stream');
-          sse.onmessage = (e) => {
+          telemetryEventSource = new EventSource('/api/v1/telemetry/stream');
+          telemetryEventSource.onmessage = (e) => {
             try {
               const data = JSON.parse(e.data);
               updateDashboardMetrics(data);

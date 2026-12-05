@@ -90,6 +90,9 @@
             <button class="btn btn-sm qa-btn qa-cyan" onclick="switchTab('tab-research')" title="Iniciar pesquisa de mercado ou técnica">
               <svg class="ui-icon icon-sm" aria-hidden="true"><use href="#icon-microscope"></use></svg> Nova Pesquisa Profunda
             </button>
+            <button class="btn btn-sm qa-btn qa-cyan" onclick="switchTab('tab-anthropophagy')" title="Analisar repositórios abertos e decidir o que incorporar">
+              <svg class="ui-icon icon-sm" aria-hidden="true"><use href="#icon-scissors"></use></svg> Antropofagia Digital
+            </button>
             <button class="btn btn-sm qa-btn qa-purple" onclick="switchTab('tab-personas')" title="Ajustar tom e diretrizes do agente">
               <svg class="ui-icon icon-sm" aria-hidden="true"><use href="#icon-masks"></use></svg> Personalizar Persona
             </button>
@@ -128,8 +131,8 @@
               <strong id="vram-text">-- GB / -- GB WDDM</strong>
             </div>
             <div class="gauge-bar-bg">
-              <div class="gauge-bar-fill" id="vram-bar" style="width: 12%;"></div>
-              <div class="gauge-marker" id="vram-wddm-marker" style="left: 86%;" title="Teto Útil WDDM Seguro"></div>
+              <div class="gauge-bar-fill u-w-12p" id="vram-bar"></div>
+              <div class="gauge-marker u-left-86p" id="vram-wddm-marker" title="Teto Útil WDDM Seguro"></div>
             </div>
           </div>
 
@@ -139,8 +142,8 @@
               <strong id="temp-text">--°C (Limite 78.0°C)</strong>
             </div>
             <div class="gauge-bar-bg">
-              <div class="gauge-bar-fill" id="temp-bar" style="width: 50%;"></div>
-              <div class="gauge-marker" id="temp-limit-marker" style="left: 92%;" title="Alerta Térmico 78°C"></div>
+              <div class="gauge-bar-fill u-w-50p" id="temp-bar"></div>
+              <div class="gauge-marker u-left-92p" id="temp-limit-marker" title="Alerta Térmico 78°C"></div>
             </div>
           </div>
 
@@ -204,7 +207,7 @@
               <strong id="local-share-text">--% Local (Silício $0)</strong>
             </div>
             <div class="gauge-bar-bg">
-              <div class="gauge-bar-fill u-s-94eeef" id="local-share-bar" style="width: 85%;"></div>
+              <div class="gauge-bar-fill u-s-94eeef u-w-85p" id="local-share-bar"></div>
             </div>
           </div>
 
@@ -214,7 +217,7 @@
               <strong id="ast-savings-text">--% Tokens Poupados</strong>
             </div>
             <div class="gauge-bar-bg">
-              <div class="gauge-bar-fill u-s-a8f8f5" id="ast-savings-bar" style="width: 80.5%;"></div>
+              <div class="gauge-bar-fill u-s-a8f8f5 u-w-80p5" id="ast-savings-bar"></div>
             </div>
           </div>
         </div>

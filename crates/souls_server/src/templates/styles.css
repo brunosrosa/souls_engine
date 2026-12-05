@@ -154,6 +154,8 @@
       display: flex;
       align-items: center;
       gap: 14px;
+      flex-shrink: 0;
+      min-width: 0;
     }
 
     .brand-mascot {
@@ -217,7 +219,10 @@
     .telemetry-pills {
       display: flex;
       align-items: center;
-      gap: 10px;
+      justify-content: flex-end;
+      flex-wrap: wrap;
+      min-width: 0;
+      gap: 8px;
     }
 
     .telemetry-pill {
@@ -230,6 +235,8 @@
       display: flex;
       align-items: center;
       gap: 8px;
+      white-space: nowrap;
+      flex-shrink: 0;
       transition: all 0.2s ease;
     }
 
@@ -240,6 +247,44 @@
 
     .telemetry-pill strong {
       color: var(--text-main);
+    }
+
+    #top-brain-name {
+      max-width: 170px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    @media (max-width: 1440px) {
+      header.topbar {
+        padding: 8px 14px;
+        gap: 8px;
+      }
+      .brand-group {
+        gap: 10px;
+      }
+      .brand-title {
+        font-size: 1.02rem;
+      }
+      .brand-sub {
+        font-size: 0.68rem;
+      }
+      .telemetry-pills {
+        gap: 6px;
+      }
+      .telemetry-pill {
+        padding: 4px 10px;
+        font-size: 0.71rem;
+        gap: 5px;
+      }
+      .cmd-trigger-btn {
+        padding: 5px 10px;
+        font-size: 0.72rem;
+      }
+      #top-brain-name {
+        max-width: 135px;
+      }
     }
 
     /* TABS NAVIGATION — FLOATING ANODIZED DOCK WITH PILLAR JEWELS */
@@ -8748,6 +8793,7 @@
     }
     .anthro-drawer-header {
       display: flex;
+      flex-wrap: wrap;
       justify-content: space-between;
       align-items: flex-start;
       gap: 12px;
@@ -8901,10 +8947,58 @@
       font-size: var(--fs-xs);
       font-weight: 600;
     }
+    .anthro-error-callout {
+      padding: 10px 12px;
+      border-radius: var(--radius-md);
+      background: var(--red-glow);
+      border: 1px solid oklch(0.65 0.21 25 / 0.55);
+      color: var(--status-danger);
+      font-size: var(--fs-xs);
+      font-weight: 600;
+    }
+    .anthro-error-note {
+      margin-top: 4px;
+      font-size: var(--fs-xs);
+      color: var(--status-danger);
+      max-width: 240px;
+      white-space: normal;
+      word-break: break-word;
+    }
     @media (max-width: 1024px) {
       .anthro-stepper { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       .anthro-run-controls { grid-template-columns: 1fr; }
       .anthro-weights-grid { grid-template-columns: 1fr; }
       .anthro-form-row { grid-template-columns: 1fr; }
       .anthro-empty-steps { grid-template-columns: 1fr; }
+      .anthro-sidecars-grid { grid-template-columns: 1fr; }
     }
+
+    /* Utility classes replacing legacy inline HTML styles (T12) */
+    .u-mt-2px { margin-top: 2px; }
+    .u-text-xs { font-size: 0.68rem; }
+    .u-w-0p { width: 0%; }
+    .u-w-12p { width: 12%; }
+    .u-w-31p { width: 31%; }
+    .u-w-46p { width: 46%; }
+    .u-w-50p { width: 50%; }
+    .u-w-57p { width: 57%; }
+    .u-w-65p { width: 65%; }
+    .u-w-80p5 { width: 80.5%; }
+    .u-w-85p { width: 85%; }
+    .u-w-92p { width: 92%; }
+    .u-left-86p { left: 86%; }
+    .u-left-92p { left: 92%; }
+    .u-vram-marker-limit { left: 86.2%; width: 2px; }
+    .u-tick-p1329 { left: calc(8px + (100% - 16px) * 0.1329); }
+    .u-tick-p1428 { left: calc(8px + (100% - 16px) * 0.1428); }
+    .u-tick-p2000 { left: calc(8px + (100% - 16px) * 0.20); }
+    .u-tick-p2222 { left: calc(8px + (100% - 16px) * 0.2222); }
+    .u-tick-p2857 { left: calc(8px + (100% - 16px) * 0.2857); }
+    .u-tick-p3000 { left: calc(8px + (100% - 16px) * 0.30); }
+    .u-tick-p4286 { left: calc(8px + (100% - 16px) * 0.4286); }
+    .u-tick-p4444 { left: calc(8px + (100% - 16px) * 0.4444); }
+    .u-tick-p4545 { left: calc(8px + (100% - 16px) * 0.4545); }
+    .u-tick-p5000 { left: calc(8px + (100% - 16px) * 0.50); }
+    .u-tick-p5556 { left: calc(8px + (100% - 16px) * 0.5556); }
+    .u-tick-p7000 { left: calc(8px + (100% - 16px) * 0.70); }
+    .u-tick-p9184 { left: calc(8px + (100% - 16px) * 0.9184); }

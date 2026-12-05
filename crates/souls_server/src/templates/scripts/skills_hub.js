@@ -294,7 +294,7 @@
     function updateSortIndicators() {
       const cols = ['name', 'surfaces', 'sync', 'tokens', 'usage', 'score', 'security'];
       cols.forEach(c => {
-        const ind = document.getElementById('sort-ind-' + c);
+        const ind = document.getElementById('skills-sort-ind-' + c);
         if (!ind) return;
         const th = ind.closest('th');
         if (c === skillsHubState.sortCol) {
@@ -465,7 +465,7 @@
         } else if (s.in_sync) {
           stateHtml = `<span class="u-d-inline-block u-nowrap u-s-36e3ce" title="Mesmo conteúdo em todos os ambientes instalados">${uiIcon('check', 'icon-xs')} Em dia</span>`;
         } else {
-          stateHtml = `<span class="u-pointer u-d-inline-block u-nowrap u-text-amber-light u-s-f4da9b" onclick="inspectSkill('${escapeSkillsHtml(s.slug)}')" title="${s.unique_hashes_count} versões diferentes entre seus ambientes — clique para sincronizar">${uiIcon('zap', 'icon-xs')} Diferente</span>`;
+          stateHtml = `<span class="u-pointer u-d-inline-block u-nowrap u-text-amber-light u-s-f4da9b" data-sh-action="inspect-skill" data-slug="${escapeSkillsHtml(s.slug)}" title="${s.unique_hashes_count} versões diferentes entre seus ambientes — clique para sincronizar">${uiIcon('zap', 'icon-xs')} Diferente</span>`;
         }
 
         const weightHtml = isPaused
@@ -483,7 +483,7 @@
 
         return `<tr class="${isPaused ? 'skills-row-paused' : ''}">
           <td>
-            <div class="u-fw-700 u-pointer u-s-491b89" onclick="inspectSkill('${escapeSkillsHtml(s.slug)}')">
+            <div class="u-fw-700 u-pointer u-s-491b89" data-sh-action="inspect-skill" data-slug="${escapeSkillsHtml(s.slug)}">
               ${pinIcon}${escapeSkillsHtml(s.slug)}${catBadge}
             </div>
             <div class="u-text-muted u-mt-3p u-s-2f1532">
@@ -498,11 +498,11 @@
           <td class="u-text-center">${buildFriendlySecurityBadge(s)}</td>
           <td class="u-text-right u-nowrap">
             <div class="u-d-inline-flex u-gap-1">
-              <button class="btn-action u-s-a8b384" title="Abrir editor, ver diagnósticos e corrigir automaticamente" onclick="inspectSkill('${escapeSkillsHtml(s.slug)}')">${uiIcon('edit', 'icon-xs')}</button>
-              <button class="btn-action u-s-a8b384" title="${pauseBtnTitle}" onclick="toggleSkillDisabled('${escapeSkillsHtml(s.slug)}', ${!isPaused})">${pauseBtnIcon}</button>
-              <button class="btn-action u-s-a8b384" title="Evoluir ou adaptar no Estúdio de Criação" onclick="openInstalledInForge('${escapeSkillsHtml(s.slug)}')">${uiIcon('sparkles', 'icon-xs')}</button>
-              <button class="btn-action u-s-a8b384" style="${isPinned ? 'border-color:#38bdf8; color:#38bdf8;' : ''};" title="${isPinned ? 'Desafixar do topo' : 'Fixar skill favorita'}" onclick="toggleSkillPin('${escapeSkillsHtml(s.slug)}', ${!isPinned})">${uiIcon('pin', 'icon-xs')}</button>
-              <button class="btn-action u-s-a8e3fd" title="Excluir skill (salva cópia de segurança no Histórico antes)" onclick="confirmAndDeleteSkill('${escapeSkillsHtml(s.slug)}')">${uiIcon('trash', 'icon-xs')}</button>
+              <button class="btn-action u-s-a8b384" title="Abrir editor, ver diagnósticos e corrigir automaticamente" data-sh-action="inspect-skill" data-slug="${escapeSkillsHtml(s.slug)}">${uiIcon('edit', 'icon-xs')}</button>
+              <button class="btn-action u-s-a8b384" title="${pauseBtnTitle}" data-sh-action="toggle-disabled" data-slug="${escapeSkillsHtml(s.slug)}" data-next="${!isPaused}">${pauseBtnIcon}</button>
+              <button class="btn-action u-s-a8b384" title="Evoluir ou adaptar no Estúdio de Criação" data-sh-action="open-forge" data-slug="${escapeSkillsHtml(s.slug)}">${uiIcon('sparkles', 'icon-xs')}</button>
+              <button class="btn-action u-s-a8b384" style="${isPinned ? 'border-color:#38bdf8; color:#38bdf8;' : ''};" title="${isPinned ? 'Desafixar do topo' : 'Fixar skill favorita'}" data-sh-action="toggle-pin" data-slug="${escapeSkillsHtml(s.slug)}" data-next="${!isPinned}">${uiIcon('pin', 'icon-xs')}</button>
+              <button class="btn-action u-s-a8e3fd" title="Excluir skill (salva cópia de segurança no Histórico antes)" data-sh-action="delete-skill" data-slug="${escapeSkillsHtml(s.slug)}">${uiIcon('trash', 'icon-xs')}</button>
             </div>
           </td>
         </tr>`;
@@ -1153,7 +1153,7 @@
           </div>
           <div class="u-d-flex u-justify-between u-items-center u-gap-2 u-mt-1 u-s-601b65">
             <span class="u-text-muted u-overflow-hidden u-nowrap u-s-f7d4e0" title="${escapeSkillsHtml(repoText)}">${escapeSkillsHtml(repoText)}</span>
-            <button class="btn-action primary u-shrink-0 u-s-106324" onclick="fetchCatalogItemToQuarantine('${escapeSkillsHtml(item.identifier)}', '${escapeSkillsHtml(item.repo || '')}', '${escapeSkillsHtml(item.path || '')}')">${uiIcon('shield', 'icon-xs')} Analisar</button>
+            <button class="btn-action primary u-shrink-0 u-s-106324" data-sh-action="fetch-quarantine" data-id="${escapeSkillsHtml(item.identifier)}" data-repo="${escapeSkillsHtml(item.repo || '')}" data-path="${escapeSkillsHtml(item.path || '')}">${uiIcon('shield', 'icon-xs')} Analisar</button>
           </div>
         </div>`;
       }).join('');
@@ -1176,7 +1176,7 @@
 
           const actionHtml = alreadyInstalled
             ? `<span class="u-d-inline-block u-fw-600 u-s-17fb4b">${uiIcon('check', 'icon-xs')} Já instalada</span>`
-            : `<button class="btn-action primary u-s-42d134" onclick="fetchCatalogItemToQuarantine('${escapeSkillsHtml(item.identifier)}', '${escapeSkillsHtml(item.repo || '')}', '${escapeSkillsHtml(item.path || '')}')">${uiIcon('shield', 'icon-xs')} Analisar</button>`;
+            : `<button class="btn-action primary u-s-42d134" data-sh-action="fetch-quarantine" data-id="${escapeSkillsHtml(item.identifier)}" data-repo="${escapeSkillsHtml(item.repo || '')}" data-path="${escapeSkillsHtml(item.path || '')}">${uiIcon('shield', 'icon-xs')} Analisar</button>`;
 
           return `<tr>
             <td class="u-overflow-hidden u-s-9f3798">
@@ -1309,8 +1309,8 @@
           const vIconName = i.scan_report?.verdict === 'dangerous' ? 'alert-triangle' : (i.scan_report?.verdict === 'caution' ? 'alert-triangle' : 'check');
           return `
             <div class="subtab-btn ${active} u-d-inline-flex u-items-center u-gap-6p u-s-5b4829">
-              <span class="u-pointer" onclick="selectQuarantineItem('${escapeSkillsHtml(i.slug)}')">${uiIcon(vIconName, 'icon-xs')} ${escapeSkillsHtml(i.slug)}</span>
-              <span class="u-pointer u-fw-700 u-s-64f600" onclick="event.stopPropagation(); discardQuarantineSkill('${escapeSkillsHtml(i.slug)}')" title="Descartar da quarentena">${uiIcon('x', 'icon-xs')}</span>
+              <span class="u-pointer" data-sh-action="select-quarantine" data-slug="${escapeSkillsHtml(i.slug)}">${uiIcon(vIconName, 'icon-xs')} ${escapeSkillsHtml(i.slug)}</span>
+              <span class="u-pointer u-fw-700 u-s-64f600" data-sh-action="discard-quarantine" data-slug="${escapeSkillsHtml(i.slug)}" title="Descartar da quarentena">${uiIcon('x', 'icon-xs')}</span>
             </div>
           `;
         }).join('');
@@ -1810,7 +1810,7 @@
             bg: 'rgba(245,158,11,0.08)',
             title: `${s.slug} — versões diferentes nos seus ambientes`,
             desc: `Encontramos ${s.unique_hashes_count} versões diferentes desta skill entre seus ambientes. Compare lado a lado para escolher a melhor.`,
-            actionHtml: `<button class="btn-action primary u-s-42d134" onclick="inspectHealthDriftFor('${escapeSkillsHtml(s.slug)}')">${uiIcon('search', 'icon-xs')} Comparar Versões</button>`
+            actionHtml: `<button class="btn-action primary u-s-42d134" data-sh-action="inspect-drift" data-slug="${escapeSkillsHtml(s.slug)}">${uiIcon('search', 'icon-xs')} Comparar Versões</button>`
           });
         }
 
@@ -1825,8 +1825,8 @@
             title: `${s.slug} — ${isMac ? 'feita originalmente para Mac/Linux' : 'aviso preventivo'}`,
             desc: s.security_human_summary || 'Clique para ver o motivo detalhado.',
             actionHtml: isMac
-              ? `<button class="btn-action u-s-42d134" onclick="openInstalledInForge('${escapeSkillsHtml(s.slug)}')">${uiIcon('sparkles', 'icon-xs')} Adaptar p/ Windows</button>`
-              : `<button class="btn-action u-s-42d134" onclick="inspectSkillAndSwitch('${escapeSkillsHtml(s.slug)}')">${uiIcon('edit', 'icon-xs')} Ver Motivo</button>`
+              ? `<button class="btn-action u-s-42d134" data-sh-action="open-forge" data-slug="${escapeSkillsHtml(s.slug)}">${uiIcon('sparkles', 'icon-xs')} Adaptar p/ Windows</button>`
+              : `<button class="btn-action u-s-42d134" data-sh-action="inspect-switch" data-slug="${escapeSkillsHtml(s.slug)}">${uiIcon('edit', 'icon-xs')} Ver Motivo</button>`
           });
         }
 
@@ -1839,7 +1839,7 @@
             bg: 'rgba(192,132,252,0.07)',
             title: `${s.slug} — resumo com ${s.description_len} caracteres`,
             desc: `Encurtar o resumo para até 60 caracteres economiza memória fixa da IA sem alterar nenhuma instrução da skill.`,
-            actionHtml: `<button class="btn-action primary u-s-42d134" onclick="quickAutofixAndOpen('${escapeSkillsHtml(s.slug)}')">${uiIcon('sparkles', 'icon-xs')} Ajustar Resumo</button>`
+            actionHtml: `<button class="btn-action primary u-s-42d134" data-sh-action="quick-autofix" data-slug="${escapeSkillsHtml(s.slug)}">${uiIcon('sparkles', 'icon-xs')} Ajustar Resumo</button>`
           });
         }
       });
@@ -1854,7 +1854,7 @@
           bg: 'rgba(17, 17, 19,0.5)',
           title: `${s.slug} — ainda sem uso registrado`,
           desc: `Se você não estiver usando esta skill no momento, pode pausá-la para economizar ${s.level1_tokens} tokens fixos e reativá-la quando quiser.`,
-          actionHtml: `<button class="btn-action u-s-42d134" onclick="toggleSkillDisabled('${escapeSkillsHtml(s.slug)}', true)">${uiIcon('pause', 'icon-xs')} Pausar</button>`
+          actionHtml: `<button class="btn-action u-s-42d134" data-sh-action="toggle-disabled" data-slug="${escapeSkillsHtml(s.slug)}" data-next="true">${uiIcon('pause', 'icon-xs')} Pausar</button>`
         });
       });
 
@@ -1903,7 +1903,7 @@
           const dt = h.timestamp_epoch ? new Date(h.timestamp_epoch * 1000).toLocaleString('pt-BR') : h.snapshot_id;
           return `<div class="u-d-flex u-justify-between u-items-center u-mb-1 u-s-95ee69">
             <span><strong>${escapeSkillsHtml(dt)}</strong> <span class="u-text-muted">(${escapeSkillsHtml(h.reason)})</span></span>
-            <button class="btn-action u-s-cd187d" onclick="rollbackSkillToSnapshot('${escapeSkillsHtml(slug)}', '${escapeSkillsHtml(h.snapshot_id)}')">${uiIcon('history', 'icon-xs')} Restaurar</button>
+            <button class="btn-action u-s-cd187d" data-sh-action="rollback-snapshot" data-slug="${escapeSkillsHtml(slug)}" data-snapshot="${escapeSkillsHtml(h.snapshot_id)}">${uiIcon('history', 'icon-xs')} Restaurar</button>
           </div>`;
         }).join('');
       } catch (err) {
@@ -2008,3 +2008,29 @@
 
       box.innerHTML = header + linesHtml;
     }
+
+    document.addEventListener('click', (ev) => {
+      const target = ev.target && ev.target.closest ? ev.target.closest('[data-sh-action]') : null;
+      if (!target) return;
+      const action = target.getAttribute('data-sh-action');
+      const slug = target.getAttribute('data-slug') || '';
+      if (action === 'inspect-skill') inspectSkill(slug);
+      else if (action === 'toggle-disabled') toggleSkillDisabled(slug, target.getAttribute('data-next') === 'true');
+      else if (action === 'open-forge') openInstalledInForge(slug);
+      else if (action === 'toggle-pin') toggleSkillPin(slug, target.getAttribute('data-next') === 'true');
+      else if (action === 'delete-skill') confirmAndDeleteSkill(slug);
+      else if (action === 'fetch-quarantine') {
+        fetchCatalogItemToQuarantine(
+          target.getAttribute('data-id') || '',
+          target.getAttribute('data-repo') || '',
+          target.getAttribute('data-path') || ''
+        );
+      } else if (action === 'select-quarantine') selectQuarantineItem(slug);
+      else if (action === 'discard-quarantine') {
+        ev.stopPropagation();
+        discardQuarantineSkill(slug);
+      } else if (action === 'inspect-drift') inspectHealthDriftFor(slug);
+      else if (action === 'inspect-switch') inspectSkillAndSwitch(slug);
+      else if (action === 'quick-autofix') quickAutofixAndOpen(slug);
+      else if (action === 'rollback-snapshot') rollbackSkillToSnapshot(slug, target.getAttribute('data-snapshot') || '');
+    });

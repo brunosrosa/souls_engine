@@ -3,7 +3,7 @@
         <div class="u-d-flex u-justify-between u-items-start u-mb-14p u-flex-wrap u-gap-3">
           <div>
             <div class="u-d-flex u-items-start u-gap-10p u-s-6c1e6a">
-              <svg class="ui-icon icon-md u-text-cyan u-shrink-0" style="margin-top: 2px;" aria-hidden="true"><use href="#icon-git-branch"></use></svg>
+              <svg class="ui-icon icon-md u-text-cyan u-shrink-0 u-mt-2px" aria-hidden="true"><use href="#icon-git-branch"></use></svg>
               <h2 class="u-fw-700 u-text-white u-m-0 u-s-76085d">
                 <span class="card-title-inline">
                   ParetoBandit &amp; Roteamento Agêntico Inteligente
@@ -203,7 +203,7 @@
                   </div>
                   <div class="range-wrap">
                     <input type="range" id="cfg-local-token-limit" min="2048" max="16384" step="1024" value="8192" data-default="8192" data-snap-delta="512" oninput="document.getElementById('val-local-tokens').innerText = this.value; markSettingsUnsaved();">
-                    <div class="slider-default-tick at-default" data-slider="cfg-local-token-limit" style="left: calc(8px + (100% - 16px) * 0.4286);" title="Padrão canônico: 8.192 tok (Clique ou aproxime para restaurar)"></div>
+                    <div class="slider-default-tick at-default u-tick-p4286" data-slider="cfg-local-token-limit" title="Padrão canônico: 8.192 tok (Clique ou aproxime para restaurar)"></div>
                   </div>
                   <div class="setting-desc u-balance">Previne estouros de VRAM limitando o tamanho de prompts despachados para a dGPU local.</div>
                 </div>
@@ -284,7 +284,7 @@
                   </div>
                   <div class="range-wrap">
                     <input type="range" id="cfg-weight-quality" min="0.0" max="1.0" step="0.05" value="0.50" data-default="0.50" data-snap-delta="0.03" oninput="updateRouterWeightsUI(); markSettingsUnsaved();">
-                    <div class="slider-default-tick tick-purple at-default" data-slider="cfg-weight-quality" style="left: calc(8px + (100% - 16px) * 0.50);" title="Padrão canônico: 0.50 (50% - Clique ou aproxime para restaurar)"></div>
+                    <div class="slider-default-tick tick-purple at-default u-tick-p5000" data-slider="cfg-weight-quality" title="Padrão canônico: 0.50 (50% - Clique ou aproxime para restaurar)"></div>
                   </div>
                   <div class="setting-desc u-balance">Atribui relevância à taxa de acertos e sofisticação arquitetural do modelo candidato.</div>
                 </div>
@@ -310,7 +310,7 @@
                   </div>
                   <div class="range-wrap">
                     <input type="range" id="cfg-weight-cost" min="0.0" max="1.0" step="0.05" value="0.30" data-default="0.30" data-snap-delta="0.03" oninput="updateRouterWeightsUI(); markSettingsUnsaved();">
-                    <div class="slider-default-tick tick-green at-default" data-slider="cfg-weight-cost" style="left: calc(8px + (100% - 16px) * 0.30);" title="Padrão canônico: 0.30 (30% - Clique ou aproxime para restaurar)"></div>
+                    <div class="slider-default-tick tick-green at-default u-tick-p3000" data-slider="cfg-weight-cost" title="Padrão canônico: 0.30 (30% - Clique ou aproxime para restaurar)"></div>
                   </div>
                   <div class="setting-desc u-balance">Prioriza soluções gratuitas no silício local antes de recorrer a tarifas em nuvem.</div>
                 </div>
@@ -336,7 +336,7 @@
                   </div>
                   <div class="range-wrap">
                     <input type="range" id="cfg-weight-latency" min="0.0" max="1.0" step="0.05" value="0.20" data-default="0.20" data-snap-delta="0.03" oninput="updateRouterWeightsUI(); markSettingsUnsaved();">
-                    <div class="slider-default-tick at-default" data-slider="cfg-weight-latency" style="left: calc(8px + (100% - 16px) * 0.20);" title="Padrão canônico: 0.20 (20% - Clique ou aproxime para restaurar)"></div>
+                    <div class="slider-default-tick at-default u-tick-p2000" data-slider="cfg-weight-latency" title="Padrão canônico: 0.20 (20% - Clique ou aproxime para restaurar)"></div>
                   </div>
                   <div class="setting-desc u-balance">Favorece workers de alta velocidade para tarefas críticas de fluxo contínuo.</div>
                 </div>
@@ -362,7 +362,7 @@
                   </div>
                   <div class="range-wrap">
                     <input type="range" id="cfg-router-gamma" min="0.950" max="0.999" step="0.001" value="0.995" data-default="0.995" data-snap-delta="0.002" oninput="document.getElementById('val-gamma').innerText = Number(this.value).toFixed(3); markSettingsUnsaved();">
-                    <div class="slider-default-tick at-default" data-slider="cfg-router-gamma" style="left: calc(8px + (100% - 16px) * 0.9184);" title="Padrão canônico: 0.995 (Decaimento diário - Clique ou aproxime para restaurar)"></div>
+                    <div class="slider-default-tick at-default u-tick-p9184" data-slider="cfg-router-gamma" title="Padrão canônico: 0.995 (Decaimento diário - Clique ou aproxime para restaurar)"></div>
                   </div>
                   <div class="setting-desc u-balance">Desconta observações históricas antigas no cálculo da distribuição Beta do Thompson Sampling.</div>
                 </div>

@@ -107,7 +107,7 @@
       data_model_schema: 'Contrato de Dados',
       prompt_heuristic_seed: 'Heurística Analítica',
       protocol_standard: 'Padrão de Protocolo',
-      concept: 'Conceito Clean-Room',
+      concept: 'Conceito Reimplementado',
       ux_pattern: 'Padrão de Experiência',
       sandbox_mechanism: 'Isolamento & Segurança',
       no_absorption: 'Sem Absorção',
@@ -122,7 +122,104 @@
       personal_life_hub: 'Rotina & Vida Pessoal',
       ui_observability: 'Painel & Observabilidade',
       core_infrastructure: 'Infraestrutura Central',
-      // Níveis e status operacionais
+      // Etapas do pipeline
+      intake_radar: 'Radar Inicial',
+      scout_triage: 'Triagem Rápida',
+      harvester_static: 'Coleta Estática',
+      distillation: 'Destilação',
+      swarm_debate: 'Debate 3 Lentes',
+      synthesis: 'Veredito Final',
+      deep_analysis: 'Análise Profunda',
+      // Horizontes de extração
+      immediate: 'Imediato',
+      short_term: 'Curto Prazo',
+      short_medium_term: 'Curto-Médio Prazo',
+      medium_term: 'Médio Prazo',
+      long_term: 'Longo Prazo',
+      theoretical_reference: 'Referência Teórica',
+      never: 'Nunca',
+      // Tipos de integração
+      native_rust_crate: 'Módulo Rust Nativo',
+      ephemeral_sidecar: 'Ferramenta Auxiliar Isolada',
+      mcp_tool_or_skill: 'Ferramenta ou Habilidade',
+      dashboard_extension: 'Extensão do Painel Web',
+      background_service: 'Serviço em Segundo Plano',
+      clean_room_concept: 'Conceito Reimplementado',
+      // Natureza principal
+      context: 'Contexto',
+      memory: 'Memória',
+      perception: 'Percepção',
+      expression: 'Expressão',
+      execution: 'Execução',
+      observation: 'Observação',
+      documentation: 'Documentação',
+      planning: 'Planejamento',
+      curation: 'Curadoria',
+      identity: 'Identidade',
+      infrastructure: 'Infraestrutura',
+      multimodal_io: 'Entrada/Saída Multimodal',
+      sandbox: 'Isolamento Seguro',
+      serving: 'Servimento de Modelos',
+      retrieval: 'Recuperação de Informação',
+      synchronization: 'Sincronização',
+      // Topologias arquiteturais
+      monolith: 'Monolítico',
+      modular: 'Modular',
+      layered: 'Em Camadas',
+      contract_driven: 'Orientado a Contratos',
+      runtime_centric: 'Centrado em Runtime',
+      event_driven: 'Orientado a Eventos',
+      graph_centric: 'Centrado em Grafo',
+      pipeline_centric: 'Centrado em Pipeline',
+      hybrid: 'Híbrido',
+      // Vetores de destino
+      rust_crate: 'Módulo Rust',
+      dashboard_spa: 'Painel Web',
+      memory_ddl_graph: 'Memória & Grafo',
+      evolutive_harness: 'Auto-Evolução',
+      life_automation: 'Automação Pessoal',
+      reference_only: 'Somente Referência',
+      // Perfis de roteamento
+      economic: 'Econômico',
+      balanced: 'Balanceado',
+      max_precision: 'Precisão Máxima',
+      // Bloco 3 & rótulos de justificativa
+      block_3: 'Justificativas dos 16 Eixos Qualitativos',
+      temporal_stability: 'Estabilidade Temporal',
+      bare_metal_fit: 'Aderência Local',
+      extractability_level: 'Extratibilidade',
+      runtime_sovereignty_fit: 'Soberania de Runtime',
+      local_first_fit: 'Aderência Local-First',
+      operability_level: 'Operabilidade',
+      adoptability_friction: 'Atrito de Adoção',
+      sustainability_level: 'Sustentabilidade',
+      maintenance_evolution_burden: 'Carga de Manutenção',
+      observability_recoverability: 'Observabilidade',
+      degradation_behavior: 'Comportamento de Degradação',
+      imperfection_tolerance: 'Tolerância a Falhas',
+      discipline_dependency: 'Dependência de Disciplina',
+      entropy_lockin_risk: 'Risco de Lock-in',
+      design_misuse_risk: 'Risco de Mau Uso',
+      ethics_regulatory_risk: 'Risco Ético e Regulatório',
+      terminal_classification: 'Classificação Final',
+      cannibalization_action: 'Ação Recomendada',
+      category_macro: 'Categoria Macro',
+      extraction_horizon: 'Horizonte de Extração',
+      integration_type: 'Tipo de Integração',
+      capability_nature_primary: 'Natureza Principal',
+      architectural_topology: 'Topologia Arquitetural',
+      landing_vectors: 'Vetores de Destino',
+      target_crates: 'Módulos Alvo',
+      // Eixos qualitativos & níveis operacionais
+      stable: 'Estável',
+      evolving: 'Em Evolução',
+      excellent: 'Excelente',
+      very_low: 'Muito Baixo',
+      very_high: 'Muito Alto',
+      graceful: 'Degradação Suave',
+      acceptable: 'Aceitável',
+      fragile: 'Frágil',
+      catastrophic: 'Catastrófica',
       high: 'Alto',
       medium: 'Médio',
       low: 'Baixo',
@@ -143,17 +240,17 @@
     };
 
     const ANTHRO_BLOB_LABELS = {
-      blob_01_overview: '01. Visão Geral & README',
-      blob_02_structure_tree: '02. Estrutura de Diretórios',
-      blob_03_dependencies_manifest: '03. Manifestos & Dependências',
-      blob_04_licenses_notices: '04. Licenças & Avisos',
-      blob_05_architecture_entrypoints: '05. Pontos de Entrada & Arquitetura',
-      blob_06_core_logic_samples: '06. Amostras de Lógica Central',
-      blob_07_contracts_schemas: '07. Contratos & Esquemas',
-      blob_08_tests_benchmarks: '08. Testes & Benchmarks',
-      blob_09_docs_examples: '09. Documentação & Exemplos',
-      blob_10_sast_security_scan: '10. Varredura de Segurança',
-      blob_11_telemetry_history: '11. Histórico & Telemetria Git',
+      blob_01_promessa_readme: '01. Promessa & README',
+      blob_02_dependency_manifest: '02. Manifestos & Dependências',
+      blob_03_test_intent: '03. Intenção de Testes',
+      blob_04_repo_outline: '04. Esqueleto do Repositório',
+      blob_05_architecture_map: '05. Mapa de Arquitetura',
+      blob_06_unsafe_hotspots: '06. Pontos de Risco & Segurança',
+      blob_07_ops_blueprint: '07. Operações & Build',
+      blob_08_health_report: '08. Saúde & Manutenção',
+      blob_09_community_meta: '09. Comunidade & Licenças',
+      blob_10_souls_canon_context: '10. Contexto do Ecossistema',
+      blob_11_ux_contracts: '11. Contratos de Experiência (UX)',
     };
 
     const ANTHRO_WEIGHT_FIELDS = [
@@ -200,7 +297,7 @@
       { key: 'executive_verdict', label: 'Veredito Executivo', kind: 'wrap' },
       { key: 'decision_rationale', label: 'Racional da Decisão', kind: 'wrap' },
       { key: 'primary_risk', label: 'Risco Primário', kind: 'wrap' },
-      { key: 'red_line_constraint', label: 'Restrição Red Line', kind: 'wrap' },
+      { key: 'red_line_constraint', label: 'Restrição Crítica', kind: 'wrap' },
       { key: 'where_ai_should_not_enter', label: 'Onde IA Não Entra', kind: 'wrap' },
       { key: 'observations', label: 'Observações', kind: 'wrap' },
       // Ouro & Anatomia
@@ -225,7 +322,7 @@
       { key: 'integration_type', label: 'Tipo Integração', kind: 'enum' },
       { key: 'capability_nature_primary', label: 'Natureza Principal', kind: 'enum' },
       { key: 'architectural_topology', label: 'Topologia', kind: 'enum' },
-      { key: 'landing_vectors', label: 'Vetores Destino', kind: 'list' },
+      { key: 'landing_vectors', label: 'Vetores Destino', kind: 'enum_list' },
       { key: 'target_crates', label: 'Módulos Alvo', kind: 'list' },
       // 16 Eixos Qualitativos
       { key: 'temporal_stability', label: 'Estabilidade Temporal', kind: 'enum' },
@@ -263,8 +360,9 @@
       { key: 'score_absorption_readiness', label: 'Prontidão Absorção', kind: 'score' },
       { key: 'score_operational_priority', label: 'Prioridade Operacional', kind: 'score' },
       { key: 'score_sustainability_adjusted_fit', label: 'Fit Sustentável', kind: 'score' },
-      { key: 'embargo_status', label: 'Alerta Embargo', kind: 'embargo' },
+      { key: 'embargo_status', label: 'Alerta de Risco', kind: 'embargo' },
       { key: 'retry_count', label: 'Tentativas', kind: 'num' },
+      { key: 'last_error', label: 'Último Erro', kind: 'wrap' },
     ];
 
     const ANTHRO_COLUMN_PRESETS = {
@@ -314,7 +412,7 @@
 
     function anthroToast(msg, type = 'info') {
       if (typeof showToast === 'function') {
-        showToast(anthroEsc(msg), type);
+        showToast(msg, type);
       }
     }
 
@@ -344,6 +442,17 @@
     function humanizeBlobType(val) {
       if (!val) return 'Recorte';
       return ANTHRO_BLOB_LABELS[val] || humanizeSlug(val);
+    }
+
+    function humanizeEssenceName(val) {
+      if (!val) return 'Essência';
+      const raw = String(val);
+      if (raw.startsWith('_essence_')) {
+        const asBlob = raw.replace(/^_essence_/, 'blob_');
+        if (ANTHRO_BLOB_LABELS[asBlob]) return ANTHRO_BLOB_LABELS[asBlob];
+        return humanizeSlug(raw.replace(/^_essence_\d*_?/, ''));
+      }
+      return ANTHRO_BLOB_LABELS[raw] || humanizeSlug(raw);
     }
 
     function bindAnthroDelegatedEvents() {
@@ -610,7 +719,13 @@
             : (st === 'stage_error' || st === 'rejected') ? 'anthro-badge-danger'
             : (st === 'triaged_awaiting_hitl' || st === 'ready_for_hitl_decision') ? 'anthro-badge-warn'
             : 'badge-champion';
-          return `<span class="badge ${cls}">${anthroEsc(ANTHRO_STATUS_LABELS[st] || humanizeAnthroEnum(st))}</span>`;
+          const errAttr = st === 'stage_error' && item.last_error
+            ? ` title="${anthroEsc(item.last_error)}"`
+            : '';
+          const errNote = st === 'stage_error' && item.last_error
+            ? `<div class="anthro-error-note">${anthroEsc(item.last_error)}</div>`
+            : '';
+          return `<span class="badge ${cls}"${errAttr}>${anthroEsc(ANTHRO_STATUS_LABELS[st] || humanizeAnthroEnum(st))}</span>${errNote}`;
         }
         case 'license': {
           const lp = item.license_policy_status || 'unknown';
@@ -637,7 +752,7 @@
           const opts = ANTHRO_PRIORITY_OPTIONS.map(o =>
             `<option value="${anthroEsc(o.value)}" ${o.value === cur ? 'selected' : ''}>${anthroEsc(o.label)}</option>`
           ).join('');
-          return `<select class="form-control" data-anthro-action="inline-priority" data-project-name="${anthroEsc(item.project_name)}" data-decision="${anthroEsc(item.human_decision || 'undecided')}" aria-label="Prioridade de ${anthroEsc(item.project_name)}">${opts}</select>`;
+          return `<select class="form-control anthro-select-sm" data-anthro-action="inline-priority" data-project-name="${anthroEsc(item.project_name)}" data-decision="${anthroEsc(item.human_decision || 'undecided')}" aria-label="Prioridade de ${anthroEsc(item.project_name)}">${opts}</select>`;
         }
         case 'score': {
           const n = Number(raw || 0);
@@ -650,6 +765,8 @@
           return `<span class="mono">${Number(raw || 0).toLocaleString('pt-BR')}</span>`;
         case 'bool':
           return raw ? '<span class="badge anthro-badge-warn">Sim</span>' : '<span class="u-text-muted">Não</span>';
+        case 'enum_list':
+          return Array.isArray(raw) && raw.length ? anthroEsc(raw.map(humanizeAnthroEnum).join(', ')) : '<span class="u-text-muted">--</span>';
         case 'list':
           return Array.isArray(raw) && raw.length ? anthroEsc(raw.join(', ')) : '<span class="u-text-muted">--</span>';
         case 'wrap':
@@ -695,7 +812,7 @@
         body.innerHTML = anthroState.items.map(item => `<tr>${cols.map(c => {
           const classes = [];
           if (c.sticky) classes.push('anthro-sticky-col');
-          if (c.kind === 'wrap' || c.kind === 'list') classes.push('anthro-cell-wrap');
+          if (c.kind === 'wrap' || c.kind === 'list' || c.kind === 'enum_list') classes.push('anthro-cell-wrap');
           const clsAttr = classes.length ? ` class="${classes.join(' ')}"` : '';
           return `<td${clsAttr}>${renderAnthroCell(item, c)}</td>`;
         }).join('')}</tr>`).join('');
@@ -798,6 +915,11 @@
         }
       } catch (e) {
         anthroToast(`Erro ao salvar decisão: ${e.message}`, 'error');
+        renderAnthroTable();
+        const cmpEl = document.getElementById('anthro-compare-overlay');
+        if (cmpEl && !cmpEl.classList.contains('is-hidden') && anthroState.compareProjects.length >= 2) {
+          await renderAnthroComparisonFor(anthroState.compareProjects);
+        }
       }
     }
 
@@ -952,7 +1074,7 @@
           if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
             rowsHtml = Object.entries(parsed).map(([k, v]) => {
               const txt = typeof v === 'string' ? v : JSON.stringify(v);
-              return `<div class="gh-text-xs u-mb-1"><strong class="u-text-white">${anthroEsc(humanizeSlug(k))}:</strong> <span class="u-text-slate">${anthroEsc(txt)}</span></div>`;
+              return `<div class="gh-text-xs u-mb-1"><strong class="u-text-white">${anthroEsc(humanizeAnthroEnum(k))}:</strong> <span class="u-text-slate">${anthroEsc(txt)}</span></div>`;
             }).join('');
           } else {
             rowsHtml = `<div class="gh-text-xs u-text-slate">${anthroEsc(j.justifications_json || '--')}</div>`;
@@ -993,13 +1115,17 @@
         const embargoWarn = embargoed
           ? '<div class="anthro-embargo-callout u-mb-3">Atenção: risco elevado detectado. Revise riscos e restrições antes de aprovar.</div>'
           : '';
+        const errorWarn = s.last_error
+          ? `<div class="anthro-error-callout u-mb-3"><strong>Erro na última etapa:</strong> ${anthroEsc(s.last_error)}</div>`
+          : '';
         body.innerHTML = `
+          ${errorWarn}
           ${embargoWarn}
           <div class="stat-row u-mb-4">
             <div class="stat-box"><div class="stat-lbl">Aderência Geral</div><div class="stat-num u-text-cyan">${Number(s.score_overall_fit || 0).toFixed(1)}/10</div></div>
             <div class="stat-box"><div class="stat-lbl">Fluxo Humano</div><div class="stat-num u-text-green">${s.score_human_flow_value || 0}/10</div></div>
             <div class="stat-box"><div class="stat-lbl">Novidade</div><div class="stat-num u-text-white">${s.score_novelty_delta || 0}/10</div></div>
-            <div class="stat-box"><div class="stat-lbl">Alerta Embargo</div><div class="stat-num">${embargoed ? 'Atenção' : 'Liberado'}</div></div>
+            <div class="stat-box"><div class="stat-lbl">Alerta de Risco</div><div class="stat-num">${embargoed ? 'Atenção' : 'Liberado'}</div></div>
           </div>
           <div class="gh-subpanel u-mb-3">
             <div class="u-fw-600 u-text-white u-mb-1">Veredito Executivo</div>
@@ -1085,7 +1211,7 @@
         const ess = d.essences || [];
         body.innerHTML = ess.length ? ess.map(e => `
           <div class="gh-subpanel u-mb-2">
-            <div class="u-d-flex u-justify-between u-mb-1"><strong class="u-text-white">${anthroEsc(e.essence_name)}</strong><span class="gh-text-xs u-text-muted">${e.token_count || 0} tokens</span></div>
+            <div class="u-d-flex u-justify-between u-mb-1"><strong class="u-text-white">${anthroEsc(humanizeEssenceName(e.essence_name))}</strong><span class="gh-text-xs u-text-muted">${e.token_count || 0} tokens</span></div>
             <p class="u-m-0 u-text-slate">${anthroEsc(e.payload_essence || '')}</p>
           </div>`).join('') : '<div class="u-text-muted">Nenhuma essência destilada ainda.</div>';
         return;
@@ -1193,8 +1319,15 @@
       const params = new URLSearchParams();
       params.set('format', 'csv');
       params.set('view', anthroState.view || 'all');
+      const q = document.getElementById('anthro-search-input')?.value?.trim();
       const batch = document.getElementById('anthro-filter-batch')?.value?.trim();
+      const lic = document.getElementById('anthro-filter-license')?.value?.trim();
+      const sortBy = document.getElementById('anthro-sort-by')?.value?.trim();
+      if (q) params.set('search_query', q);
       if (batch) params.set('batch_id', batch);
+      if (lic) params.set('license_policy', lic);
+      if (sortBy) params.set('sort_by', sortBy);
+      params.set('sort_desc', 'true');
       window.open(`/api/v1/anthropophagy/export?${params.toString()}`, '_blank');
     }
 
@@ -1224,10 +1357,17 @@
         });
         const res = await resp.json().catch(() => ({}));
         if (resp.ok) {
-          let msg = `Adicionados: ${res.enqueued_count || 0}, já existiam: ${res.skipped_duplicates || 0}, inválidos: ${(res.invalid_entries || []).length}.`;
+          const invalidCount = (res.invalid_entries || []).length;
+          let msg = `Adicionados: ${res.enqueued_count || 0}, já existiam: ${res.skipped_duplicates || 0}, inválidos: ${invalidCount}.`;
           if (res.run_id) msg += ` Execução inicial iniciada (${res.run_id}).`;
           if (res.run_error) msg += ` Aviso: ${res.run_error}`;
           if (fb) fb.textContent = msg;
+          if ((res.enqueued_count || 0) > 0 && invalidCount === 0) {
+            const urlsEl = document.getElementById('anthro-intake-urls');
+            const noteEl = document.getElementById('anthro-intake-note');
+            if (urlsEl) urlsEl.value = '';
+            if (noteEl) noteEl.value = '';
+          }
           await refreshAnthropophagyOverviewBadge();
           await loadAnthroRuns();
         } else if (fb) {
@@ -1276,7 +1416,13 @@
         });
         const res = await resp.json().catch(() => ({}));
         if (resp.ok) {
-          if (fb) fb.textContent = `Importados: ${res.imported_count || 0}, atualizados: ${res.updated_count || 0}.`;
+          const skipped = res.skipped_count || 0;
+          const errs = Array.isArray(res.errors) ? res.errors.slice(0, 2) : [];
+          let msg = `Importados: ${res.imported_count || 0}, atualizados: ${res.updated_count || 0}`;
+          if (skipped > 0) msg += `, ignorados: ${skipped}`;
+          msg += '.';
+          if (errs.length) msg += ` Erros: ${errs.join('; ')}`;
+          if (fb) fb.textContent = msg;
           await refreshAnthropophagyOverviewBadge();
         } else if (fb) {
           fb.textContent = readAnthroApiError(resp, res, 'Falha ao importar.');
@@ -1356,7 +1502,9 @@
     async function cancelAnthroRun(runId) {
       try {
         const resp = await fetch(`/api/v1/anthropophagy/run/${encodeURIComponent(runId)}/cancel`, { method: 'POST' });
-        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        const res = await resp.json().catch(() => ({}));
+        if (!resp.ok) throw new Error(readAnthroApiError(resp, res, 'Erro ao cancelar execução.'));
+        anthroToast('Execução cancelada com sucesso.', 'info');
         await loadAnthroRuns();
       } catch (e) {
         anthroToast(`Falha ao cancelar execução: ${e.message}`, 'error');
@@ -1368,8 +1516,8 @@
       if (!list) return;
       try {
         const resp = await fetch('/api/v1/anthropophagy/runs?limit=20');
-        if (!resp.ok) return;
-        const data = await resp.json();
+        const data = await resp.json().catch(() => ({}));
+        if (!resp.ok) throw new Error(readAnthroApiError(resp, data, 'Falha ao consultar execuções.'));
         const runs = data.runs || [];
         const activeIds = new Set(data.active_run_ids || []);
         if (!runs.length) {
@@ -1386,7 +1534,9 @@
             ${running ? `<button type="button" class="btn btn-sm btn-secondary" data-anthro-action="cancel-run" data-run-id="${anthroEsc(r.run_id)}">Cancelar</button>` : ''}
           </div>`;
         }).join('');
-      } catch (_) {}
+      } catch (e) {
+        list.innerHTML = `<div class="gh-text-xs u-text-red">Falha ao carregar histórico de execuções: ${anthroEsc(e.message)}</div>`;
+      }
     }
 
     function formatAnthroSseEvent(parsed) {
@@ -1430,6 +1580,12 @@
     }
 
     function connectAnthroSse(force = false) {
+      if (!window._anthroUnloadBound) {
+        window._anthroUnloadBound = true;
+        window.addEventListener('beforeunload', () => {
+          if (typeof disconnectAnthroSse === 'function') disconnectAnthroSse();
+        });
+      }
       if (!window.EventSource) return;
       if (!force && window.location.search.includes('no_sse')) return;
       if (force) {
@@ -1509,12 +1665,17 @@
     // MODELOS & ROTEAMENTO
     // -------------------------------------------------------------------------
     async function loadAnthroModelsConfig() {
+      const st = document.getElementById('anthro-models-status');
       try {
         const resp = await fetch('/api/v1/anthropophagy/config/models');
-        if (!resp.ok) return;
-        anthroState.modelsMatrix = await resp.json();
+        const data = await resp.json().catch(() => ({}));
+        if (!resp.ok) throw new Error(readAnthroApiError(resp, data, 'Falha ao carregar matriz de modelos.'));
+        anthroState.modelsMatrix = data;
         renderAnthroModelsMatrix();
-      } catch (_) {}
+      } catch (e) {
+        if (st) st.textContent = `Erro: ${e.message}`;
+        anthroToast(`Erro ao carregar modelos: ${e.message}`, 'error');
+      }
     }
 
     function renderAnthroModelsMatrix() {
@@ -1536,17 +1697,17 @@
           <td class="u-fw-600 u-text-white">${anthroEsc(ANTHRO_SLOT_LABELS[b.slot] || b.slot)}</td>
           <td>
             <select class="form-control anthro-slot-mode">
-              <option value="auto_pareto" ${b.mode === 'auto_pareto' ? 'selected' : ''}>Automático (Pareto)</option>
+              <option value="auto_pareto" ${b.mode === 'auto_pareto' ? 'selected' : ''}>Automático (Melhor Custo-Benefício)</option>
               <option value="explicit_cloud" ${b.mode === 'explicit_cloud' ? 'selected' : ''}>Cloud Específico</option>
               <option value="explicit_local" ${b.mode === 'explicit_local' ? 'selected' : ''}>Local ($0)</option>
-              <option value="agentic_cli" ${b.mode === 'agentic_cli' ? 'selected' : ''}>CLI Agêntica</option>
+              <option value="agentic_cli" ${b.mode === 'agentic_cli' ? 'selected' : ''}>Assistente Local (CLI)</option>
             </select>
           </td>
-          <td><input type="text" class="form-control anthro-slot-provider" value="${anthroEsc(b.provider_id || '')}" placeholder="auto / openrouter" /></td>
+          <td><input type="text" class="form-control anthro-slot-provider" value="${anthroEsc(b.provider_id || '')}" placeholder="auto / openrouter / claude / codex / gemini" /></td>
           <td><input type="text" class="form-control anthro-slot-model" value="${anthroEsc(b.model_id || '')}" placeholder="modelo" /></td>
           <td><input type="text" class="form-control anthro-slot-fallbacks" value="${anthroEsc((b.fallback_models || []).join(', '))}" /></td>
-          <td><input type="number" class="form-control anthro-slot-tokens" value="${b.max_tokens || 2000}" /></td>
-          <td><input type="number" class="form-control anthro-slot-timeout" value="${b.timeout_secs || 90}" /></td>
+          <td><input type="number" min="1" max="128000" class="form-control anthro-slot-tokens" value="${b.max_tokens || 2000}" /></td>
+          <td><input type="number" min="1" max="1800" class="form-control anthro-slot-timeout" value="${b.timeout_secs || 90}" /></td>
         </tr>`).join('');
     }
 
@@ -1562,7 +1723,7 @@
         if (resp.ok) {
           anthroState.modelsMatrix = res;
           renderAnthroModelsMatrix();
-          if (st) st.textContent = `Perfil '${preset}' aplicado e salvo.`;
+          if (st) st.textContent = `Perfil '${humanizeAnthroEnum(preset)}' aplicado e salvo.`;
         } else if (st) {
           st.textContent = readAnthroApiError(resp, res, 'Erro ao aplicar perfil.');
         }
@@ -1576,22 +1737,52 @@
       if (!m) return;
       const st = document.getElementById('anthro-models-status');
       const rows = Array.from(document.querySelectorAll('#anthro-models-tbody tr'));
-      const bindings = rows.map((tr, i) => ({
-        slot: m.bindings[i].slot,
-        mode: tr.querySelector('.anthro-slot-mode').value,
-        provider_id: tr.querySelector('.anthro-slot-provider').value.trim() || null,
-        model_id: tr.querySelector('.anthro-slot-model').value.trim() || null,
-        fallback_models: tr.querySelector('.anthro-slot-fallbacks').value.split(',').map(s => s.trim()).filter(Boolean),
-        temperature: m.bindings[i].temperature ?? 0.0,
-        max_tokens: parseInt(tr.querySelector('.anthro-slot-tokens').value, 10) || 2000,
-        timeout_secs: parseInt(tr.querySelector('.anthro-slot-timeout').value, 10) || 90,
-      }));
-      const rawBudget = parseFloat(document.getElementById('anthro-models-max-budget')?.value || '2.0');
-      const rawConc = parseInt(document.getElementById('anthro-models-concurrency')?.value || '2', 10);
+      const bindings = [];
+      for (let i = 0; i < rows.length; i += 1) {
+        const tr = rows[i];
+        const rawTok = parseInt(tr.querySelector('.anthro-slot-tokens').value, 10);
+        const rawSec = parseInt(tr.querySelector('.anthro-slot-timeout').value, 10);
+        if (!Number.isFinite(rawTok) || rawTok < 1) {
+          const msg = `Tokens máximos inválidos na etapa '${ANTHRO_SLOT_LABELS[m.bindings[i].slot] || m.bindings[i].slot}' (mínimo 1).`;
+          if (st) st.textContent = msg;
+          anthroToast(msg, 'error');
+          return;
+        }
+        if (!Number.isFinite(rawSec) || rawSec < 1) {
+          const msg = `Timeout inválido na etapa '${ANTHRO_SLOT_LABELS[m.bindings[i].slot] || m.bindings[i].slot}' (mínimo 1s).`;
+          if (st) st.textContent = msg;
+          anthroToast(msg, 'error');
+          return;
+        }
+        bindings.push({
+          slot: m.bindings[i].slot,
+          mode: tr.querySelector('.anthro-slot-mode').value,
+          provider_id: tr.querySelector('.anthro-slot-provider').value.trim() || null,
+          model_id: tr.querySelector('.anthro-slot-model').value.trim() || null,
+          fallback_models: tr.querySelector('.anthro-slot-fallbacks').value.split(',').map(s => s.trim()).filter(Boolean),
+          temperature: m.bindings[i].temperature ?? 0.0,
+          max_tokens: rawTok,
+          timeout_secs: rawSec,
+        });
+      }
+      const rawBudget = parseFloat(document.getElementById('anthro-models-max-budget')?.value || '');
+      const rawConc = parseInt(document.getElementById('anthro-models-concurrency')?.value || '', 10);
+      if (!Number.isFinite(rawBudget) || rawBudget < 0) {
+        const msg = 'Teto padrão por lote (USD) deve ser maior ou igual a zero.';
+        if (st) st.textContent = msg;
+        anthroToast(msg, 'error');
+        return;
+      }
+      if (!Number.isFinite(rawConc) || rawConc < 1 || rawConc > 8) {
+        const msg = 'Paralelismo máximo deve estar entre 1 e 8.';
+        if (st) st.textContent = msg;
+        anthroToast(msg, 'error');
+        return;
+      }
       const matrix = {
-        active_preset: m.active_preset,
-        default_max_batch_cost_usd: Number.isFinite(rawBudget) && rawBudget >= 0 ? rawBudget : 2.0,
-        default_concurrency: Number.isFinite(rawConc) ? Math.min(8, Math.max(1, rawConc)) : 2,
+        active_preset: null,
+        default_max_batch_cost_usd: rawBudget,
+        default_concurrency: rawConc,
         bindings,
       };
       try {
@@ -1617,15 +1808,21 @@
     // PRIORIDADES, PESOS & CRITÉRIOS
     // -------------------------------------------------------------------------
     async function loadAnthroCanonAndWeights() {
+      const wStatus = document.getElementById('anthro-weights-status');
+      const fStatus = document.getElementById('anthro-focus-status');
       try {
         const [rW, rC, rP] = await Promise.all([
           fetch('/api/v1/anthropophagy/config/weights'),
           fetch('/api/v1/anthropophagy/config/canon'),
           fetch('/api/v1/anthropophagy/config/prompts'),
         ]);
+        const errs = [];
         if (rW.ok) {
           anthroState.weights = await rW.json();
           renderAnthroWeightsSliders();
+        } else {
+          const eW = await rW.json().catch(() => ({}));
+          errs.push(readAnthroApiError(rW, eW, 'Pesos indisponíveis'));
         }
         if (rC.ok) {
           const c = await rC.json();
@@ -1635,6 +1832,9 @@
           if (pEl) pEl.value = anthroState.focus.priorities_markdown || '';
           if (dEl) dEl.value = anthroState.focus.deprioritize_markdown || '';
           renderAnthroCanonPreview(c.preview);
+        } else {
+          const eC = await rC.json().catch(() => ({}));
+          errs.push(readAnthroApiError(rC, eC, 'Prioridades indisponíveis'));
         }
         if (rP.ok) {
           const p = await rP.json();
@@ -1645,8 +1845,22 @@
           setVal('anthro-prompt-lensb', p.lens_b_criteria);
           setVal('anthro-prompt-lensc', p.lens_c_criteria);
           setVal('anthro-prompt-synthesizer', p.synthesizer_criteria);
+        } else {
+          const eP = await rP.json().catch(() => ({}));
+          errs.push(readAnthroApiError(rP, eP, 'Critérios indisponíveis'));
         }
-      } catch (_) {}
+        if (errs.length) {
+          const joined = errs.join(' | ');
+          if (wStatus) wStatus.textContent = joined;
+          if (fStatus) fStatus.textContent = joined;
+          anthroToast(`Falha parcial ao carregar prioridades: ${joined}`, 'error');
+        }
+      } catch (e) {
+        const msg = `Falha ao carregar prioridades e pesos: ${e.message}`;
+        if (wStatus) wStatus.textContent = msg;
+        if (fStatus) fStatus.textContent = msg;
+        anthroToast(msg, 'error');
+      }
     }
 
     function renderAnthroCanonPreview(preview) {
@@ -1669,7 +1883,7 @@
             <span>${anthroEsc(f.label)}</span>
             <strong class="mono" id="anthro-wval-${anthroEsc(f.key)}">${v}</strong>
           </div>
-          <input type="range" min="0" max="${max}" step="0.01" value="${v}" oninput="onAnthroWeightSlide('${anthroEsc(f.key)}', this.value)" />
+          <input type="range" min="0" max="${max}" step="0.01" value="${v}" aria-label="${anthroEsc(f.label)}" oninput="onAnthroWeightSlide('${anthroEsc(f.key)}', this.value)" />
         </div>`;
       }).join('');
       updateAnthroWeightsSum();
@@ -1817,7 +2031,10 @@
           setT('anthro-audit-cache-hit', `${Math.round((ov.avg_cache_hit_ratio || 0) * 100)}%`);
           setT('anthro-audit-blob-avg', `${Number(ov.avg_blob_quality_score || 0).toFixed(1)}/100`);
         }
-        if (!hResp.ok) return;
+        if (!hResp.ok) {
+          const errH = await hResp.json().catch(() => ({}));
+          throw new Error(readAnthroApiError(hResp, errH, 'Falha ao consultar analisadores estáticos.'));
+        }
         const h = await hResp.json();
         const tokBadge = document.getElementById('anthro-github-token-status');
         if (tokBadge) {
@@ -1844,7 +2061,11 @@
             <td><progress class="anthro-progress" value="${Math.round(r.avg_score || 0)}" max="100"></progress> <span class="mono">${Number(r.avg_score || 0).toFixed(1)}</span></td>
           </tr>`).join('') : '<tr><td colspan="3" class="u-text-muted">Nenhum recorte avaliado ainda.</td></tr>';
         }
-      } catch (_) {}
+      } catch (e) {
+        const scGrid = document.getElementById('anthro-sidecars-grid');
+        if (scGrid) scGrid.innerHTML = `<div class="gh-text-xs u-text-red">Erro ao verificar saúde e analisadores: ${anthroEsc(e.message)}</div>`;
+        anthroToast(`Erro ao carregar auditoria e saúde: ${e.message}`, 'error');
+      }
     }
 
     async function saveAnthroGithubToken() {
@@ -1903,12 +2124,14 @@
         : 'hitl2_decision';
       try {
         let resp = await fetch(`/api/v1/anthropophagy/solutions?view=${encodeURIComponent(targetView)}&limit=200&sort_by=score_overall_fit&sort_desc=true`);
-        let page = resp.ok ? await resp.json() : { items: [] };
+        let page = await resp.json().catch(() => ({}));
+        if (!resp.ok) throw new Error(readAnthroApiError(resp, page, 'Falha ao consultar fila de triagem.'));
         let items = page.items || [];
         if (!items.length && targetView === 'hitl2_decision' && anthroState.view !== 'hitl2_decision') {
           targetView = 'hitl1_triage';
           resp = await fetch('/api/v1/anthropophagy/solutions?view=hitl1_triage&limit=200&sort_by=score_overall_fit&sort_desc=true');
-          page = resp.ok ? await resp.json() : { items: [] };
+          page = await resp.json().catch(() => ({}));
+          if (!resp.ok) throw new Error(readAnthroApiError(resp, page, 'Falha ao consultar fila de triagem.'));
           items = page.items || [];
         }
         if (!items.length) {
@@ -1955,7 +2178,9 @@
         : 'badge-champion';
       const copyleftBanner = lp === 'copyleft_viral'
         ? '<div class="anthro-copyleft-banner u-mb-3">Licença copyleft forte: use apenas como referência conceitual, sem copiar código.</div>'
-        : '';
+        : lp === 'restrictive'
+          ? '<div class="anthro-embargo-callout u-mb-3">Licença restritiva/proprietária: use apenas como referência conceitual, sem copiar código.</div>'
+          : '';
       const summaryText = st === 'triaged_awaiting_hitl'
         ? (item.original_proposal_summary || item.declared_description || 'Sem resumo de triagem ainda.')
         : (item.executive_verdict || item.original_proposal_summary || 'Ainda não sintetizado.');
@@ -2023,15 +2248,17 @@
       }
 
       let decision = 'watchlist';
+      const isLicenseGuarded = item.license_policy_status === 'copyleft_viral'
+        || item.license_policy_status === 'restrictive';
       if (action === 'approve') {
         if (item.pipeline_status === 'triaged_awaiting_hitl') {
           decision = 'approved_for_harvest';
-          if (item.license_policy_status === 'copyleft_viral') {
-            anthroToast('Licença copyleft: liberado para estudo técnico sem cópia de código.', 'warning');
+          if (isLicenseGuarded) {
+            anthroToast('Licença protegida: liberado para estudo técnico sem cópia de código.', 'warning');
           }
-        } else if (item.license_policy_status === 'copyleft_viral') {
+        } else if (isLicenseGuarded) {
           decision = 'inspiration_reference';
-          anthroToast('Licença copyleft: registrado como referência conceitual.', 'warning');
+          anthroToast('Licença protegida: registrado como referência conceitual.', 'warning');
         } else {
           decision = 'approved_for_deep_analysis';
         }
@@ -2154,7 +2381,7 @@
           { label: 'Novidade', num: s => Number(s.score_novelty_delta || 0), fmt: s => `${s.score_novelty_delta || 0}/10` },
           { label: 'Prioridade Arquitetural', num: s => Number(s.score_architectural_priority || 0), fmt: s => Number(s.score_architectural_priority || 0).toFixed(1) },
           { label: 'Prontidão de Absorção', num: s => Number(s.score_absorption_readiness || 0), fmt: s => Number(s.score_absorption_readiness || 0).toFixed(1) },
-          { label: 'Alerta Embargo', fmt: s => isAnthroEmbargoed(s) ? 'Atenção Risco' : 'Liberado' },
+          { label: 'Alerta de Risco', fmt: s => isAnthroEmbargoed(s) ? 'Atenção Risco' : 'Liberado' },
           { label: 'Classificação IA', fmt: s => humanizeAnthroEnum(s.terminal_classification) },
           { label: 'Ação Recomendada', fmt: s => humanizeAnthroEnum(s.cannibalization_action) },
           { label: 'Categoria', fmt: s => `${humanizeAnthroEnum(s.category_macro)}${s.category_sub ? ` / ${s.category_sub}` : ''}` },

@@ -202,7 +202,7 @@
                   </div>
                   <div class="range-wrap">
                     <input type="range" id="cfg-reasoning-threshold" min="0.50" max="0.95" step="0.05" value="0.70" data-default="0.70" data-snap-delta="0.025" oninput="document.getElementById('val-entropy-threshold').innerText = Number(this.value).toFixed(2); document.getElementById('metric-entropy-display').innerText = 'H ≥ ' + Number(this.value).toFixed(2); markSettingsUnsaved();">
-                    <div class="slider-default-tick at-default" data-slider="cfg-reasoning-threshold" style="left: calc(8px + (100% - 16px) * 0.4444);" title="Padrão canônico: 0.70 H (Clique ou aproxime para restaurar)"></div>
+                    <div class="slider-default-tick at-default u-tick-p4444" data-slider="cfg-reasoning-threshold" title="Padrão canônico: 0.70 H (Clique ou aproxime para restaurar)"></div>
                   </div>
                 </div>
               </div>
@@ -268,7 +268,7 @@
                   </div>
                   <div class="range-wrap">
                     <input type="range" id="cfg-reasoning-grill-threshold" min="0.50" max="0.95" step="0.05" value="0.75" data-default="0.75" data-snap-delta="0.025" oninput="document.getElementById('val-grill-threshold').innerText = Number(this.value).toFixed(2); markSettingsUnsaved();">
-                    <div class="slider-default-tick at-default" data-slider="cfg-reasoning-grill-threshold" style="left: calc(8px + (100% - 16px) * 0.5556);" title="Padrão canônico: 0.75 H (Clique ou aproxime para restaurar)"></div>
+                    <div class="slider-default-tick at-default u-tick-p5556" data-slider="cfg-reasoning-grill-threshold" title="Padrão canônico: 0.75 H (Clique ou aproxime para restaurar)"></div>
                   </div>
                   <div class="setting-desc">Tarefas com ambiguidade maior que este valor forçam perguntas socráticas de alinhamento.</div>
                 </div>
@@ -364,7 +364,7 @@
 
               <!-- BARRA DE PROGRESSO VISUAL -->
               <div class="entropy-bar-track">
-                <div id="sim-entropy-bar" class="entropy-bar-fill" style="width: 92%;"></div>
+                <div id="sim-entropy-bar" class="entropy-bar-fill u-w-92p"></div>
               </div>
 
               <div class="u-d-flex u-justify-between u-text-muted u-mono u-mb-3 u-s-6262d0">
