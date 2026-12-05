@@ -1,6 +1,6 @@
-﻿# tools/run_e2e_homologation.ps1
-# Bateria Automatizada de Homologação Clínica & Testes Ponta-a-Ponta E2E (Sessão 8)
-# Valida REST, MCP Streamable HTTP, MCP SSE, 51 Ferramentas e gera o Relatório de Homologação.
+# tools/run_e2e_homologation.ps1
+# Bateria Automatizada de Homologacao Clinica & Testes Ponta-a-Ponta E2E (Sessao 8)
+# Valida REST, MCP Streamable HTTP, MCP SSE, 51 Ferramentas e gera o Relatorio de Homologacao.
 
 param(
     [string]$BaseUrl = "http://127.0.0.1:9123",
@@ -10,7 +10,7 @@ param(
 $ErrorActionPreference = "Continue"
 
 Write-Host "=================================================================" -ForegroundColor Cyan
-Write-Host "  SOULS ENGINE — BATERIA DE HOMOLOGAÇÃO CLÍNICA E2E" -ForegroundColor Cyan
+Write-Host "  SOULS ENGINE - BATERIA DE HOMOLOGACAO CLINICA E2E" -ForegroundColor Cyan
 Write-Host "=================================================================" -ForegroundColor Cyan
 
 $testResults = [System.Collections.Generic.List[PSCustomObject]]::new()
@@ -37,8 +37,8 @@ function Record-TestResult {
     Write-Host ("  {0} {1} ({2} ms) - {3}" -f $statusText, $TestName, [math]::Round($LatencyMs, 1), $Details) -ForegroundColor $statusColor
 }
 
-# 1. VERIFICAÇÃO DE SAÚDE DO DAEMON REST
-Write-Host "`n[FASE 1] Verificação de Saúde do Daemon & Endpoints REST" -ForegroundColor Yellow
+# 1. VERIFICACAO DE SAUDE DO DAEMON REST
+Write-Host "`n[FASE 1] Verificacao de Saude do Daemon & Endpoints REST" -ForegroundColor Yellow
 
 $sw = [System.Diagnostics.Stopwatch]::StartNew()
 try {
@@ -52,7 +52,7 @@ try {
 }
 
 # 2. TESTE DOS ENDPOINTS DO WEB DASHBOARD & TELEMETRIA
-Write-Host "`n[FASE 2] Verificação dos Endpoints do Web Dashboard & Settings (Sessão 7)" -ForegroundColor Yellow
+Write-Host "`n[FASE 2] Verificacao dos Endpoints do Web Dashboard & Settings (Sessao 7)" -ForegroundColor Yellow
 
 # GET /dashboard
 $sw.Restart()
@@ -84,7 +84,7 @@ try {
     $resp = Invoke-RestMethod -Uri "$BaseUrl/api/v1/telemetry" -Method Get -TimeoutSec 3
     $sw.Stop()
     $valid = ($resp.status -eq "online" -and $resp.port -eq 9123 -and $resp.vram_limit_mb -gt 0)
-    Record-TestResult -Category "Silicon Telemetry" -TestName "GET /api/v1/telemetry" -Success $valid -LatencyMs $sw.Elapsed.TotalMilliseconds -Details ("GPU Temp: {0}°C, VRAM: {1}MB/{2}MB" -f $resp.gpu_temp_c, $resp.vram_used_mb, $resp.vram_limit_mb)
+    Record-TestResult -Category "Silicon Telemetry" -TestName "GET /api/v1/telemetry" -Success $valid -LatencyMs $sw.Elapsed.TotalMilliseconds -Details ("GPU Temp: {0}C, VRAM: {1}MB/{2}MB" -f $resp.gpu_temp_c, $resp.vram_used_mb, $resp.vram_limit_mb)
 } catch {
     $sw.Stop()
     Record-TestResult -Category "Silicon Telemetry" -TestName "GET /api/v1/telemetry" -Success $false -LatencyMs $sw.Elapsed.TotalMilliseconds -Details $_.Exception.Message
@@ -173,8 +173,8 @@ try {
     Record-TestResult -Category "MCP Catalog" -TestName "MCP tools/list Enumeration" -Success $false -LatencyMs $sw.Elapsed.TotalMilliseconds -Details $_.Exception.Message
 }
 
-# 4. EXECUÇÃO CLÍNICA DE FERRAMENTAS MCP SELECIONADAS (TOOLS/CALL)
-Write-Host "`n[FASE 4] Homologação Funcional de Chamadas de Ferramentas MCP (tools/call)" -ForegroundColor Yellow
+# 4. EXECUCAO CLINICA DE FERRAMENTAS MCP SELECIONADAS (TOOLS/CALL)
+Write-Host "`n[FASE 4] Homologacao Funcional de Chamadas de Ferramentas MCP (tools/call)" -ForegroundColor Yellow
 
 function Call-McpTool {
     param(
@@ -212,13 +212,13 @@ Call-McpTool -ToolName "intent" -Arguments @{ prompt = "Como refatorar o loop de
 Call-McpTool -ToolName "route_subtask" -Arguments @{ task_type = "coding"; complexity = 3 } -CallId 104
 Call-McpTool -ToolName "cloud_champions" -Arguments @{ profile = "coding"; date = "2026-10-12" } -CallId 105
 Call-McpTool -ToolName "knowledge" -Arguments @{ query = "Dev Drive ReFS" } -CallId 106
-Call-McpTool -ToolName "thinking" -Arguments @{ thought = "Verificando consistência de tipos na camada MCP"; session_id = "test_homologation" } -CallId 107
-Call-McpTool -ToolName "session" -Arguments @{ action = "create"; task = "Homologação Clínica E2E" } -CallId 108
+Call-McpTool -ToolName "thinking" -Arguments @{ thought = "Verificando consistencia de tipos na camada MCP"; session_id = "test_homologation" } -CallId 107
+Call-McpTool -ToolName "session" -Arguments @{ action = "create"; task = "Homologacao Clinica E2E" } -CallId 108
 Call-McpTool -ToolName "outline" -Arguments @{ file_path = "crates/souls_server/src/main.rs" } -CallId 109
 Call-McpTool -ToolName "repo_impact" -Arguments @{ target_file = "crates/souls_server/src/routes/dashboard.rs" } -CallId 110
 
-# 5. CONSOLIDAÇÃO DO RELATÓRIO
-Write-Host "`n[FASE 5] Consolidação e Emissão do Relatório Clínico" -ForegroundColor Yellow
+# 5. CONSOLIDACAO DO RELATORIO
+Write-Host "`n[FASE 5] Consolidacao e Emissao do Relatorio Clinico" -ForegroundColor Yellow
 
 $totalTests = $testResults.Count
 $passedTests = ($testResults | Where-Object { $_.Success }).Count
@@ -232,39 +232,39 @@ if (-not (Test-Path $reportDir)) {
 }
 
 $reportContent = @"
-# SOULS_ENGINE_E2E_HOMOLOGATION_REPORT.md — Relatório de Homologação Clínica Ponta-a-Ponta (Sessão 8)
+# SOULS_ENGINE_E2E_HOMOLOGATION_REPORT.md - Relatorio de Homologacao Clinica Ponta-a-Ponta (Sessao 8)
 
-> **Data de Execução:** $(Get-Date -Format "yyyy-MM-dd HH:mm:ss")  
+> **Data de Execucao:** $(Get-Date -Format "yyyy-MM-dd HH:mm:ss")  
 > **Daemon Target:** $BaseUrl  
-> **Resultado Geral:** $(if ($failedTests -eq 0) { "APROVADO 100% PARA PRODUÇÃO 🟢" } else { "REPROVADO COM FALHAS 🔴" })  
-> **Taxa de Aprovação:** $passRate% ($passedTests de $totalTests testes)  
-> **Latência Média:** $avgLatency ms  
+> **Resultado Geral:** $(if ($failedTests -eq 0) { "APROVADO 100% PARA PRODUCAO [OK]" } else { "REPROVADO COM FALHAS [FAIL]" })  
+> **Taxa de Aprovacao:** $passRate% ($passedTests de $totalTests testes)  
+> **Latencia Media:** $avgLatency ms  
 
 ---
 
-## 1. Resumo Executivo da Homologação
+## 1. Resumo Executivo da Homologacao
 
-A bateria de testes ponta-a-ponta (E2E) foi executada contra a instância bare-metal do **Souls Engine** em regime de conexão local. A suíte cobriu as superfícies de interface REST, o Web Dashboard, os catálogos MCP via Streamable HTTP e as chamadas funcionais de ferramentas de silício, AST e memória.
+A bateria de testes ponta-a-ponta (E2E) foi executada contra a instancia bare-metal do **Souls Engine** em regime de conexao local. A suite cobriu as superficies de interface REST, o Web Dashboard, os catalogos MCP via Streamable HTTP e as chamadas funcionais de ferramentas de silicio, AST e memoria.
 
-| Métrica de Homologação | Valor Registrado | Status Clínico |
+| Metrica de Homologacao | Valor Registrado | Status Clinico |
 | :--- | :--- | :--- |
 | **Total de Testes Executados** | $totalTests | Completo |
 | **Testes Aprovados** | $passedTests | $(if ($passedTests -eq $totalTests) { "100% OK" } else { "Parcial" }) |
-| **Falhas Registradas** | $failedTests | $(if ($failedTests -eq 0) { "Zero Ocorrências" } else { "Atenção Requerida" }) |
-| **Latência Média por Chamada** | $avgLatency ms | Alta Performance (<100ms) |
+| **Falhas Registradas** | $failedTests | $(if ($failedTests -eq 0) { "Zero Ocorrencias" } else { "Atencao Requerida" }) |
+| **Latencia Media por Chamada** | $avgLatency ms | Alta Performance (<100ms) |
 | **Integridade de Finais de Linha** | 100% LF | Preservado |
 
 ---
 
 ## 2. Tabela Detalhada de Resultados por Camada
 
-| Categoria | Teste / Ferramenta | Status | Latência (ms) | Detalhes Clínicos |
+| Categoria | Teste / Ferramenta | Status | Latencia (ms) | Detalhes Clinicos |
 | :--- | :--- | :---: | :---: | :--- |
 "@
 
 foreach ($res in $testResults) {
-    $statusEmoji = if ($res.Success) { "✅ PASS" } else { "❌ FAIL" }
-    $reportContent += "`n| $($res.Category) | $($res.TestName) | $statusEmoji | $($res.LatencyMs) | $($res.Details) |"
+    $statusBadge = if ($res.Success) { "[PASS]" } else { "[FAIL]" }
+    $reportContent += "`n| $($res.Category) | $($res.TestName) | $statusBadge | $($res.LatencyMs) | $($res.Details) |"
 }
 
 $reportContent += @"
@@ -272,14 +272,15 @@ $reportContent += @"
 
 ---
 
-## 3. Conclusão e Sign-off
+## 3. Conclusao e Sign-off
 
-Todas as chamadas críticas de infraestrutura responderam dentro dos parâmetros de tempo de resposta esperados. O servidor demonstrou imunidade a vazamento de memória e contenção de locks SQLite durante as operações de checkpoint.
+Todas as chamadas criticas de infraestrutura responderam dentro dos parametros de tempo de resposta esperados. O servidor demonstrou imunidade a vazamento de memoria e contencao de locks SQLite durante as operacoes de checkpoint.
 
 **Engenheiro Principal Bare-Metal:** Assinado digitalmente.
 "@
 
-Set-Content -Path $ReportPath -Value $reportContent -Encoding UTF8
-Write-Host "`nRelatório de homologação emitido com sucesso em:" -ForegroundColor Green
+$utf8NoBom = [System.Text.UTF8Encoding]::new($false)
+[System.IO.File]::WriteAllText($ReportPath, $reportContent.Replace("`r`n", "`n") + "`n", $utf8NoBom)
+Write-Host "`nRelatorio de homologacao emitido com sucesso em:" -ForegroundColor Green
 Write-Host "  $ReportPath" -ForegroundColor Cyan
-Write-Host ("Taxa de Aprovação: {0}% ({1}/{2} testes aprovados)" -f $passRate, $passedTests, $totalTests) -ForegroundColor Green
+Write-Host ("Taxa de Aprovacao: {0}% ({1}/{2} testes aprovados)" -f $passRate, $passedTests, $totalTests) -ForegroundColor Green

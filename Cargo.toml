@@ -15,9 +15,9 @@ members = [
 ]
 
 [workspace.package]
-version = "0.9.4+8"
+version = "0.9.5"
 edition = "2021"
-authors = ["Bruno Rosa"]
+authors = ["Souls Engine Contributors"]
 license = "MIT OR Apache-2.0"
 
 [workspace.dependencies]
@@ -27,7 +27,7 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 async-trait = "0.1"
 thiserror = "1.0"
-anyhow = "1.0"
+regex = "1.10"
 
 # Serialização
 serde = { version = "1.0", features = ["derive"] }

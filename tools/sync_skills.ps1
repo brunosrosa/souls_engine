@@ -32,7 +32,7 @@ $manifestFiles = @{}
 if (Test-Path $ManifestPath) {
     try {
         $rawManifest = Get-Content -Path $ManifestPath -Raw -Encoding UTF8 | ConvertFrom-Json
-        if ($null -ne $rawManifest -and $null -ne $rawManifest.files) {
+        if ($null -ne $rawManifest -and $null -ne $rawManifest.PSObject.Properties['files'] -and $null -ne $rawManifest.files) {
             foreach ($prop in $rawManifest.files.PSObject.Properties) {
                 $manifestFiles[$prop.Name] = [string]$prop.Value
             }
@@ -92,7 +92,7 @@ foreach ($skill in $skillDirs) {
     foreach ($srcFile in $srcFiles) {
         $relInsideSkill = $srcFile.FullName.Substring($skill.FullName.Length).TrimStart('\', '/')
         $relKey = ($skill.Name + "/" + ($relInsideSkill -replace '\\', '/'))
-        if ($relKey -match '(?i)quarantine|\.souls_sync_manifest\.json$|\.bak$') { continue }
+        if ($relKey -match '(?i)quarantine|\.souls_sync_manifest\.json$|\.bak$|(^|/)__pycache__/|\.pyc$') { continue }
 
         $destFilePath = Join-Path (Join-Path $DestBase $skill.Name) $relInsideSkill
         $destDir = Split-Path -Path $destFilePath -Parent
@@ -155,8 +155,10 @@ foreach ($skill in $skillDirs) {
 
 if (-not $DryRun) {
     $orderedFiles = [ordered]@{}
-    foreach ($k in ($manifestFiles.Keys | Sort-Object)) {
-        $orderedFiles[$k] = $manifestFiles[$k]
+    if ($manifestFiles.Count -gt 0) {
+        foreach ($k in ($manifestFiles.Keys | Sort-Object)) {
+            $orderedFiles[$k] = $manifestFiles[$k]
+        }
     }
     $manifestObj = [ordered]@{
         schema_version = 1

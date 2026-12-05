@@ -1,4 +1,4 @@
-﻿# tools/clean_build_cache.ps1 — Faxina segura de artefatos debug em Z:\souls_engine (preserva release e sccache)
+# tools/clean_build_cache.ps1 - Faxina segura de artefatos debug em Z:\souls_engine (preserva release e sccache)
 
 [CmdletBinding()]
 param(

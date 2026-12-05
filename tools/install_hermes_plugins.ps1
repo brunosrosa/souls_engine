@@ -1,5 +1,5 @@
-﻿# install_hermes_plugins.ps1 — Utilitário de Simbiose e Instalação dos Adaptadores Hermes
-# Governança: ADR-003, ADR-005 e Ponto de Auditoria 3
+# install_hermes_plugins.ps1 - Utilitario de Simbiose e Instalacao dos Adaptadores Hermes
+# Governanca: ADR-003, ADR-005 e Ponto de Auditoria 3
 
 [CmdletBinding()]
 param(
@@ -10,14 +10,14 @@ param(
 $ErrorActionPreference = "Stop"
 
 Write-Host "==========================================================" -ForegroundColor Cyan
-Write-Host " 🤝 INSTALADOR DE PLUGINS DE SIMBIOSE — HERMES & SOULS    " -ForegroundColor Cyan
+Write-Host " INSTALADOR DE PLUGINS DE SIMBIOSE - HERMES & SOULS       " -ForegroundColor Cyan
 Write-Host "==========================================================" -ForegroundColor Cyan
 
 $adaptersRoot = "Z:\souls_engine\adapters"
 $plugins = @("hermes_dashboard_souls", "hermes_memory_souls")
 
 if (-not (Test-Path $adaptersRoot)) {
-    Write-Error "Diretório de adaptadores não encontrado em: $adaptersRoot"
+    Write-Error "Diretorio de adaptadores nao encontrado em: $adaptersRoot"
     exit 1
 }
 
@@ -26,7 +26,18 @@ Write-Host "Destino de Plugins do Hermes: $HermesPluginsDir" -ForegroundColor Ye
 if (-not $DryRun) {
     if (-not (Test-Path $HermesPluginsDir)) {
         New-Item -ItemType Directory -Path $HermesPluginsDir -Force | Out-Null
-        Write-Host "Criado diretório de plugins em: $HermesPluginsDir" -ForegroundColor Green
+        Write-Host "Criado diretorio de plugins em: $HermesPluginsDir" -ForegroundColor Green
+    }
+}
+
+function Remove-PathSafely {
+    param([string]$TargetPath)
+    if (-not (Test-Path -LiteralPath $TargetPath)) { return }
+    $item = Get-Item -LiteralPath $TargetPath -Force
+    if ($item.Attributes -band [System.IO.FileAttributes]::ReparsePoint) {
+        [System.IO.Directory]::Delete($TargetPath)
+    } else {
+        Remove-Item -LiteralPath $TargetPath -Recurse -Force
     }
 }
 
@@ -39,7 +50,7 @@ foreach ($plugin in $plugins) {
     Write-Host "  Destino: $dst" -ForegroundColor Gray
 
     if (-not (Test-Path $src)) {
-        Write-Warning "Pasta de origem não encontrada: $src"
+        Write-Warning "Pasta de origem nao encontrada: $src"
         continue
     }
 
@@ -51,23 +62,21 @@ foreach ($plugin in $plugins) {
     }
 
     if (-not $DryRun) {
-        if (Test-Path $dst) {
-            Remove-Item -Path $dst -Recurse -Force
-        }
+        Remove-PathSafely -TargetPath $dst
 
-        # Cria junção NTFS/ReFS ou cópia limpa
+        # Cria juncao NTFS/ReFS ou copia limpa
         try {
             New-Item -ItemType Junction -Path $dst -Target $src -Force | Out-Null
-            Write-Host "  [OK] Junção de diretório vinculada com sucesso!" -ForegroundColor Green
+            Write-Host "  [OK] Juncao de diretorio vinculada com sucesso!" -ForegroundColor Green
         } catch {
             Copy-Item -Path $src -Destination $dst -Recurse -Force
             Write-Host "  [OK] Adaptador copiado com sucesso (fallback copy)!" -ForegroundColor Green
         }
     } else {
-        Write-Host "  [DRY RUN] Operação simulada." -ForegroundColor Yellow
+        Write-Host "  [DRY RUN] Operacao simulada." -ForegroundColor Yellow
     }
 }
 
 Write-Host "`n==========================================================" -ForegroundColor Cyan
-Write-Host " ✅ ADAPTADORES HERMES INSTALADOS E SIMBIÓTICOS           " -ForegroundColor Green
+Write-Host " [OK] ADAPTADORES HERMES INSTALADOS E SIMBIOTICOS         " -ForegroundColor Green
 Write-Host "==========================================================" -ForegroundColor Cyan

@@ -123,7 +123,7 @@ function SoulsDashboardPageView({ ctx }) {
                   borderRadius: '4px',
                   border: '1px solid rgba(16, 185, 129, 0.25)',
                 },
-                children: 'RTX 2060m • WDDM Safe (5.2GB)',
+                children: 'WDDM Safe • VRAM Dinâmica',
               }),
             ],
           }),
@@ -243,7 +243,7 @@ function SoulsStatusBarPill() {
 export default {
   id: 'hermes_dashboard_souls',
   name: 'Souls Engine',
-  description: 'Painel Bare-Metal, Governança, Cloud Arena e Telemetria de Silício (RTX 2060m)',
+  description: 'Painel Bare-Metal, Governança, Cloud Arena e Telemetria de Silício',
   defaultEnabled: true,
 
   register(ctx) {
@@ -345,7 +345,7 @@ export default {
                 marginBottom: '16px',
               },
               children:
-                'O daemon bare-metal está ativo em 127.0.0.1:9123 com teto de VRAM protegido na NVIDIA GeForce RTX 2060m (5.2GB WDDM), Two-Stage Pareto Switchboard e memória ontológica no FrankenSQLite STRICT WAL.',
+                'O daemon bare-metal está ativo em 127.0.0.1:9123 com teto de VRAM protegido por telemetria WDDM dinâmica, Two-Stage Pareto Switchboard e memória ontológica no FrankenSQLite STRICT WAL.',
             }),
             jsx('div', {
               style: {

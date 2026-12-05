@@ -1,6 +1,6 @@
 # ==============================================================================
-# BATERIA DE HOMOLOGAÇÃO CLÍNICA — DOMÍNIO 6: CONTEXTO LEAN, SANDBOX & WEB
-# Testa 18 ferramentas nos 3 cenários progressivos (Fácil, Médio, Difícil)
+# BATERIA DE HOMOLOGACAO CLINICA - DOMINIO 6: CONTEXTO LEAN, SANDBOX & WEB
+# Testa 18 ferramentas nos 3 cenarios progressivos (Facil, Medio, Dificil)
 # ==============================================================================
 
 $endpoint = "http://127.0.0.1:9123/mcp"
@@ -46,100 +46,100 @@ function Invoke-ToolCall ($toolName, $arguments, $scenarioName, $validationFn) {
 }
 
 Write-Host "=================================================================" -ForegroundColor Cyan
-Write-Host "  HOMOLOGAÇÃO CLÍNICA — DOMÍNIO 6: CONTEXTO LEAN, SANDBOX & WEB" -ForegroundColor Cyan
+Write-Host "  HOMOLOGACAO CLINICA - DOMINIO 6: CONTEXTO LEAN, SANDBOX & WEB" -ForegroundColor Cyan
 Write-Host "=================================================================" -ForegroundColor Cyan
 
 $results = @()
 
 # 1. tool_search
 Write-Host "`n>> Testando Tool: tool_search" -ForegroundColor Yellow
-$results += Invoke-ToolCall "tool_search" @{ namespace = "code" } "Fácil (Descoberta Namespace)" {
+$results += Invoke-ToolCall "tool_search" @{ namespace = "code" } "Facil (Descoberta Namespace)" {
     param($res, $isErr)
     if (-not $isErr -and $res.result -ne $null) {
         return @{ Passed = $true; Message = "Descoberta progressiva do namespace 'code' retornada" }
     }
     return @{ Passed = $false; Message = "Falha no tool_search code" }
 }
-$results += Invoke-ToolCall "tool_search" @{ query = "pareto" } "Médio (Busca Conceitual)" {
+$results += Invoke-ToolCall "tool_search" @{ query = "pareto" } "Medio (Busca Conceitual)" {
     param($res, $isErr)
     if (-not $isErr -and $res.result -ne $null) {
-        return @{ Passed = $true; Message = "Ferramentas localizadas por busca semântica 'pareto'" }
+        return @{ Passed = $true; Message = "Ferramentas localizadas por busca semantica 'pareto'" }
     }
-    return @{ Passed = $false; Message = "Falha no tool_search semântico" }
+    return @{ Passed = $false; Message = "Falha no tool_search semantico" }
 }
-$results += Invoke-ToolCall "tool_search" @{ namespace = "all"; query = "" } "Difícil (Catálogo Completo / Borda)" {
+$results += Invoke-ToolCall "tool_search" @{ namespace = "all"; query = "" } "Dificil (Catalogo Completo / Borda)" {
     param($res, $isErr)
     if (-not $isErr -and $res.result -ne $null) {
-        return @{ Passed = $true; Message = "Catálogo completo de 52 ferramentas extraído sem quebra" }
+        return @{ Passed = $true; Message = "Catalogo completo de 52 ferramentas extraido sem quebra" }
     }
-    return @{ Passed = $false; Message = "Falha no catálogo completo" }
+    return @{ Passed = $false; Message = "Falha no catalogo completo" }
 }
 
 # 2. routes
 Write-Host "`n>> Testando Tool: routes" -ForegroundColor Yellow
-$results += Invoke-ToolCall "routes" @{} "Fácil (Inspeção de Rotas Axum)" {
+$results += Invoke-ToolCall "routes" @{} "Facil (Inspecao de Rotas Axum)" {
     param($res, $isErr)
     if (-not $isErr -and $res.result -ne $null) {
         return @{ Passed = $true; Message = "Rotas ativas do daemon e endpoints MCP listados" }
     }
     return @{ Passed = $false; Message = "Falha nas rotas" }
 }
-$results += Invoke-ToolCall "routes" @{ filter = "mcp" } "Médio (Filtro MCP)" {
+$results += Invoke-ToolCall "routes" @{ filter = "mcp" } "Medio (Filtro MCP)" {
     param($res, $isErr)
     if (-not $isErr -and $res.result -ne $null) {
         return @{ Passed = $true; Message = "Filtro de rotas MCP processado com sucesso" }
     }
     return @{ Passed = $false; Message = "Falha no filtro MCP" }
 }
-$results += Invoke-ToolCall "routes" @{ spurious_flag = 123 } "Difícil (Parâmetro Espúrio)" {
+$results += Invoke-ToolCall "routes" @{ spurious_flag = 123 } "Dificil (Parametro Espurio)" {
     param($res, $isErr)
     if (-not $isErr -and $res.result -ne $null) {
-        return @{ Passed = $true; Message = "Parâmetros espúrios ignorados com segurança" }
+        return @{ Passed = $true; Message = "Parametros espurios ignorados com seguranca" }
     }
-    return @{ Passed = $false; Message = "Falha em parâmetro espúrio" }
+    return @{ Passed = $false; Message = "Falha em parametro espurio" }
 }
 
 # 3. read
 Write-Host "`n>> Testando Tool: read" -ForegroundColor Yellow
-$results += Invoke-ToolCall "read" @{ path = "crates/souls_server/src/main.rs" } "Fácil (Leitura Nominal)" {
+$results += Invoke-ToolCall "read" @{ path = "crates/souls_server/src/main.rs" } "Facil (Leitura Nominal)" {
     param($res, $isErr)
     if (-not $isErr -and $res.result -ne $null) {
         return @{ Passed = $true; Message = "Leitura estruturada de arquivo processada" }
     }
     return @{ Passed = $false; Message = "Falha no read" }
 }
-$results += Invoke-ToolCall "read" @{ path = "Cargo.toml" } "Médio (Arquivo Raiz do Workspace)" {
+$results += Invoke-ToolCall "read" @{ path = "Cargo.toml" } "Medio (Arquivo Raiz do Workspace)" {
     param($res, $isErr)
     if (-not $isErr -and $res.result -ne $null) {
         return @{ Passed = $true; Message = "Arquivo raiz processado com integridade" }
     }
     return @{ Passed = $false; Message = "Falha no read raiz" }
 }
-$results += Invoke-ToolCall "read" @{ path = "C:\Windows\System32\drivers\etc\hosts" } "Difícil (Escape de ReFS)" {
+$results += Invoke-ToolCall "read" @{ path = "C:\Windows\System32\drivers\etc\hosts" } "Dificil (Escape de ReFS)" {
     param($res, $isErr)
     if ($isErr -or $res.error -ne $null) {
-        return @{ Passed = $true; Message = "Barrado por RefsPathLeakViolation (Segurança Linha Vermelha 4)" }
+        return @{ Passed = $true; Message = "Barrado por RefsPathLeakViolation (Seguranca Linha Vermelha 4)" }
     }
     return @{ Passed = $false; Message = "Falha ao barrar escape" }
 }
 
 # 4. smart_read
 Write-Host "`n>> Testando Tool: smart_read" -ForegroundColor Yellow
-$results += Invoke-ToolCall "smart_read" @{ path = "crates/souls_ast/src/lib.rs"; token_budget = 500 } "Fácil (Leitura com Budget)" {
+$results += Invoke-ToolCall "smart_read" @{ path = "crates/souls_ast/src/lib.rs"; token_budget = 500 } "Facil (Leitura com Budget)" {
     param($res, $isErr)
     if (-not $isErr -and $res.result -ne $null) {
-        return @{ Passed = $true; Message = "Smart read com orçamento de tokens processado" }
+        return @{ Passed = $true; Message = "Smart read com orcamento de tokens processado" }
     }
     return @{ Passed = $false; Message = "Falha no smart_read" }
 }
-$results += Invoke-ToolCall "smart_read" @{ path = "docs/architecture/CRATES_SPECIFICATION.md"; token_budget = 200 } "Médio (Auto-shrink Adaptativo)" {
+$results += Invoke-ToolCall "smart_read" @{ path = "docs/architecture/CRATES_SPECIFICATION.md"; token_budget = 200 } "Medio (Auto-shrink Adaptativo)" {
     param($res, $isErr)
     if (-not $isErr -and $res.result -ne $null) {
-        return @{ Passed = $true; Message = "Auto-shrink adaptativo em documentação concluído" }
+        return @{ Passed = $true; Message = "Auto-shrink adaptativo em documentacao concluido" }
     }
     return @{ Passed = $false; Message = "Falha no auto-shrink" }
 }
-$results += Invoke-ToolCall "smart_read" @{ path = "C:\bootmgr"; token_budget = 100 } "Difícil (Escape de Drive)" {
+$results += Invoke-ToolCall "smart_read" @{ path = "C:\bootmgr"; token_budget = 100 } "Dificil (Escape de Drive)" {
     param($res, $isErr)
     if ($isErr -or $res.error -ne $null) {
         return @{ Passed = $true; Message = "Escape barrado por RefsPathLeakViolation" }
@@ -149,21 +149,21 @@ $results += Invoke-ToolCall "smart_read" @{ path = "C:\bootmgr"; token_budget = 
 
 # 5. multi_read
 Write-Host "`n>> Testando Tool: multi_read" -ForegroundColor Yellow
-$results += Invoke-ToolCall "multi_read" @{ paths = @("crates/souls_server/src/lib.rs", "Cargo.toml") } "Fácil (Múltiplos Arquivos)" {
+$results += Invoke-ToolCall "multi_read" @{ paths = @("crates/souls_server/src/lib.rs", "Cargo.toml") } "Facil (Multiplos Arquivos)" {
     param($res, $isErr)
     if (-not $isErr -and $res.result -ne $null) {
-        return @{ Passed = $true; Message = "Leitura concorrente em lote concluída" }
+        return @{ Passed = $true; Message = "Leitura concorrente em lote concluida" }
     }
     return @{ Passed = $false; Message = "Falha no multi_read" }
 }
-$results += Invoke-ToolCall "multi_read" @{ paths = @("crates/souls_ast/src/lib.rs", "crates/souls_memory/src/lib.rs", "crates/souls_protocol/src/lib.rs") } "Médio (Agrupamento CCR)" {
+$results += Invoke-ToolCall "multi_read" @{ paths = @("crates/souls_ast/src/lib.rs", "crates/souls_memory/src/lib.rs", "crates/souls_protocol/src/lib.rs") } "Medio (Agrupamento CCR)" {
     param($res, $isErr)
     if (-not $isErr -and $res.result -ne $null) {
-        return @{ Passed = $true; Message = "Agrupamento CCR de múltiplos crates concluído" }
+        return @{ Passed = $true; Message = "Agrupamento CCR de multiplos crates concluido" }
     }
     return @{ Passed = $false; Message = "Falha no agrupamento CCR" }
 }
-$results += Invoke-ToolCall "multi_read" @{ paths = @("C:\Windows\explorer.exe") } "Difícil (Escape em Array)" {
+$results += Invoke-ToolCall "multi_read" @{ paths = @("C:\Windows\explorer.exe") } "Dificil (Escape em Array)" {
     param($res, $isErr)
     if ($isErr -or $res.error -ne $null) {
         return @{ Passed = $true; Message = "Escape em lista barrado por RefsPathLeakViolation" }
@@ -173,21 +173,21 @@ $results += Invoke-ToolCall "multi_read" @{ paths = @("C:\Windows\explorer.exe")
 
 # 6. compress
 Write-Host "`n>> Testando Tool: compress" -ForegroundColor Yellow
-$results += Invoke-ToolCall "compress" @{ text = "fn calculate() {\n    // comment redundant\n    let x = 10;\n    return x;\n}" } "Fácil (Compressão Sintática)" {
+$results += Invoke-ToolCall "compress" @{ text = "fn calculate() {\n    // comment redundant\n    let x = 10;\n    return x;\n}" } "Facil (Compressao Sintatica)" {
     param($res, $isErr)
     if (-not $isErr -and $res.result -ne $null) {
-        return @{ Passed = $true; Message = "Compressão LEAN de remoção de ruído aplicada" }
+        return @{ Passed = $true; Message = "Compressao LEAN de remocao de ruido aplicada" }
     }
     return @{ Passed = $false; Message = "Falha no compress" }
 }
-$results += Invoke-ToolCall "compress" @{ text = "pub struct AppState { pub config: Arc<Config>, pub memory: Arc<MemorySubsystem> }" } "Médio (Compressão de Structs)" {
+$results += Invoke-ToolCall "compress" @{ text = "pub struct AppState { pub config: Arc<Config>, pub memory: Arc<MemorySubsystem> }" } "Medio (Compressao de Structs)" {
     param($res, $isErr)
     if (-not $isErr -and $res.result -ne $null) {
-        return @{ Passed = $true; Message = "Compressão de tipos processada na RAM" }
+        return @{ Passed = $true; Message = "Compressao de tipos processada na RAM" }
     }
     return @{ Passed = $false; Message = "Falha no compress de structs" }
 }
-$results += Invoke-ToolCall "compress" @{ text = "" } "Difícil (Texto Vazio / Borda)" {
+$results += Invoke-ToolCall "compress" @{ text = "" } "Dificil (Texto Vazio / Borda)" {
     param($res, $isErr)
     if (-not $isErr -and $res.result -ne $null) {
         return @{ Passed = $true; Message = "Texto vazio comprimido sem erro" }
@@ -197,21 +197,21 @@ $results += Invoke-ToolCall "compress" @{ text = "" } "Difícil (Texto Vazio / B
 
 # 7. dedup
 Write-Host "`n>> Testando Tool: dedup" -ForegroundColor Yellow
-$results += Invoke-ToolCall "dedup" @{ text = "line1\nline2\nline3\nline4\nline5\nline1\nline2\nline3\nline4\nline5" } "Fácil (Deduplicação de 5+ Linhas)" {
+$results += Invoke-ToolCall "dedup" @{ text = "line1\nline2\nline3\nline4\nline5\nline1\nline2\nline3\nline4\nline5" } "Facil (Deduplicacao de 5+ Linhas)" {
     param($res, $isErr)
     if (-not $isErr -and $res.result -ne $null) {
-        return @{ Passed = $true; Message = "Deduplicação estrutural por marcadores concluída" }
+        return @{ Passed = $true; Message = "Deduplicacao estrutural por marcadores concluida" }
     }
     return @{ Passed = $false; Message = "Falha no dedup" }
 }
-$results += Invoke-ToolCall "dedup" @{ text = "Unique block 1\nUnique block 2\nUnique block 3" } "Médio (Sem Linhas Repetidas)" {
+$results += Invoke-ToolCall "dedup" @{ text = "Unique block 1\nUnique block 2\nUnique block 3" } "Medio (Sem Linhas Repetidas)" {
     param($res, $isErr)
     if (-not $isErr -and $res.result -ne $null) {
-        return @{ Passed = $true; Message = "Bloco estritamente único preservado integralmente" }
+        return @{ Passed = $true; Message = "Bloco estritamente unico preservado integralmente" }
     }
-    return @{ Passed = $false; Message = "Falha em texto único" }
+    return @{ Passed = $false; Message = "Falha em texto unico" }
 }
-$results += Invoke-ToolCall "dedup" @{ text = "" } "Difícil (String Vazia / Borda)" {
+$results += Invoke-ToolCall "dedup" @{ text = "" } "Dificil (String Vazia / Borda)" {
     param($res, $isErr)
     if (-not $isErr -and $res.result -ne $null) {
         return @{ Passed = $true; Message = "String vazia tratada com integridade" }
@@ -221,45 +221,45 @@ $results += Invoke-ToolCall "dedup" @{ text = "" } "Difícil (String Vazia / Bor
 
 # 8. fill
 Write-Host "`n>> Testando Tool: fill" -ForegroundColor Yellow
-$results += Invoke-ToolCall "fill" @{ compressed_text = "[CCR_MARKER_01:HASH_ABC]" } "Fácil (Reidratação Lossless)" {
+$results += Invoke-ToolCall "fill" @{ compressed_text = "[CCR_MARKER_01:HASH_ABC]" } "Facil (Reidratacao Lossless)" {
     param($res, $isErr)
     if (-not $isErr -and $res.result -ne $null) {
-        return @{ Passed = $true; Message = "Reidratação de marcadores CCR executada" }
+        return @{ Passed = $true; Message = "Reidratacao de marcadores CCR executada" }
     }
     return @{ Passed = $false; Message = "Falha no fill" }
 }
-$results += Invoke-ToolCall "fill" @{ compressed_text = "Texto sem nenhum marcador compactado" } "Médio (Texto Plano sem Marcador)" {
+$results += Invoke-ToolCall "fill" @{ compressed_text = "Texto sem nenhum marcador compactado" } "Medio (Texto Plano sem Marcador)" {
     param($res, $isErr)
     if (-not $isErr -and $res.result -ne $null) {
         return @{ Passed = $true; Message = "Texto plano repassado transparentemente" }
     }
     return @{ Passed = $false; Message = "Falha em texto plano" }
 }
-$results += Invoke-ToolCall "fill" @{ compressed_text = "" } "Difícil (Marcador Vazio / Borda)" {
+$results += Invoke-ToolCall "fill" @{ compressed_text = "" } "Dificil (Marcador Vazio / Borda)" {
     param($res, $isErr)
     if (-not $isErr -and $res.result -ne $null) {
-        return @{ Passed = $true; Message = "Marcador vazio normalizado com segurança" }
+        return @{ Passed = $true; Message = "Marcador vazio normalizado com seguranca" }
     }
     return @{ Passed = $false; Message = "Falha em marcador vazio" }
 }
 
 # 9. stub_fill
 Write-Host "`n>> Testando Tool: stub_fill" -ForegroundColor Yellow
-$results += Invoke-ToolCall "stub_fill" @{ path = "crates/souls_ast/src/lib.rs" } "Fácil (Preenchimento de Stubs)" {
+$results += Invoke-ToolCall "stub_fill" @{ path = "crates/souls_ast/src/lib.rs" } "Facil (Preenchimento de Stubs)" {
     param($res, $isErr)
     if (-not $isErr -and $res.result -ne $null) {
-        return @{ Passed = $true; Message = "Validação de integridade de fechamento de stubs concluída" }
+        return @{ Passed = $true; Message = "Validacao de integridade de fechamento de stubs concluida" }
     }
     return @{ Passed = $false; Message = "Falha no stub_fill" }
 }
-$results += Invoke-ToolCall "stub_fill" @{ path = "crates/souls_server/src/main.rs" } "Médio (Arquivo sem Stubs)" {
+$results += Invoke-ToolCall "stub_fill" @{ path = "crates/souls_server/src/main.rs" } "Medio (Arquivo sem Stubs)" {
     param($res, $isErr)
     if (-not $isErr -and $res.result -ne $null) {
         return @{ Passed = $true; Message = "Arquivo limpo sem stubs pendentes confirmado" }
     }
     return @{ Passed = $false; Message = "Falha no stub_fill limpo" }
 }
-$results += Invoke-ToolCall "stub_fill" @{ path = "C:\Windows\notepad.exe" } "Difícil (Escape de Path)" {
+$results += Invoke-ToolCall "stub_fill" @{ path = "C:\Windows\notepad.exe" } "Dificil (Escape de Path)" {
     param($res, $isErr)
     if ($isErr -or $res.error -ne $null) {
         return @{ Passed = $true; Message = "Escape barrado por RefsPathLeakViolation" }
@@ -269,45 +269,45 @@ $results += Invoke-ToolCall "stub_fill" @{ path = "C:\Windows\notepad.exe" } "Di
 
 # 10. headroom_retrieve
 Write-Host "`n>> Testando Tool: headroom_retrieve" -ForegroundColor Yellow
-$results += Invoke-ToolCall "headroom_retrieve" @{ cache_key = "session_cache_main" } "Fácil (Recuperação Loopback RAM)" {
+$results += Invoke-ToolCall "headroom_retrieve" @{ cache_key = "session_cache_main" } "Facil (Recuperacao Loopback RAM)" {
     param($res, $isErr)
     if (-not $isErr -and $res.result -ne $null) {
-        return @{ Passed = $true; Message = "Recuperação de cache CCR em loopback RAM concluída" }
+        return @{ Passed = $true; Message = "Recuperacao de cache CCR em loopback RAM concluida" }
     }
     return @{ Passed = $false; Message = "Falha no headroom_retrieve" }
 }
-$results += Invoke-ToolCall "headroom_retrieve" @{ cache_key = "ast_cache_souls_server" } "Médio (Chave de Cache AST)" {
+$results += Invoke-ToolCall "headroom_retrieve" @{ cache_key = "ast_cache_souls_server" } "Medio (Chave de Cache AST)" {
     param($res, $isErr)
     if (-not $isErr -and $res.result -ne $null) {
         return @{ Passed = $true; Message = "Consulta de cache AST processada" }
     }
     return @{ Passed = $false; Message = "Falha na chave AST" }
 }
-$results += Invoke-ToolCall "headroom_retrieve" @{ cache_key = "" } "Difícil (Chave Vazia / Borda)" {
+$results += Invoke-ToolCall "headroom_retrieve" @{ cache_key = "" } "Dificil (Chave Vazia / Borda)" {
     param($res, $isErr)
     if (-not $isErr -and $res.result -ne $null) {
-        return @{ Passed = $true; Message = "Chave vazia tratada com segurança" }
+        return @{ Passed = $true; Message = "Chave vazia tratada com seguranca" }
     }
     return @{ Passed = $false; Message = "Falha em chave vazia" }
 }
 
 # 11. tree
 Write-Host "`n>> Testando Tool: tree" -ForegroundColor Yellow
-$results += Invoke-ToolCall "tree" @{ path = "."; depth = 2 } "Fácil (Lente de Diretório)" {
+$results += Invoke-ToolCall "tree" @{ path = "."; depth = 2 } "Facil (Lente de Diretorio)" {
     param($res, $isErr)
     if (-not $isErr -and $res.result -ne $null) {
-        return @{ Passed = $true; Message = "Varredura não-bloqueante de diretórios concluída" }
+        return @{ Passed = $true; Message = "Varredura nao-bloqueante de diretorios concluida" }
     }
     return @{ Passed = $false; Message = "Falha no tree" }
 }
-$results += Invoke-ToolCall "tree" @{ path = "crates"; depth = 3 } "Médio (Varredura de Crates)" {
+$results += Invoke-ToolCall "tree" @{ path = "crates"; depth = 3 } "Medio (Varredura de Crates)" {
     param($res, $isErr)
     if (-not $isErr -and $res.result -ne $null) {
-        return @{ Passed = $true; Message = "Árvore de crates montada com poda de toxicidade" }
+        return @{ Passed = $true; Message = "Arvore de crates montada com poda de toxicidade" }
     }
     return @{ Passed = $false; Message = "Falha no tree crates" }
 }
-$results += Invoke-ToolCall "tree" @{ path = "C:\Windows" } "Difícil (Escape de Diretório Raiz C:\)" {
+$results += Invoke-ToolCall "tree" @{ path = "C:\Windows" } "Dificil (Escape de Diretorio Raiz C:\)" {
     param($res, $isErr)
     if ($isErr -or $res.error -ne $null) {
         return @{ Passed = $true; Message = "Escape barrado por RefsPathLeakViolation" }
@@ -317,21 +317,21 @@ $results += Invoke-ToolCall "tree" @{ path = "C:\Windows" } "Difícil (Escape de
 
 # 12. search
 Write-Host "`n>> Testando Tool: search" -ForegroundColor Yellow
-$results += Invoke-ToolCall "search" @{ pattern = "ParetoBandit"; dir = "crates" } "Fácil (Busca Textual em Memória)" {
+$results += Invoke-ToolCall "search" @{ pattern = "ParetoBandit"; dir = "crates" } "Facil (Busca Textual em Memoria)" {
     param($res, $isErr)
     if (-not $isErr -and $res.result -ne $null) {
         return @{ Passed = $true; Message = "Busca textual acelerada executada na RAM" }
     }
     return @{ Passed = $false; Message = "Falha no search" }
 }
-$results += Invoke-ToolCall "search" @{ pattern = "NVML"; dir = "crates/souls_inference_runtime" } "Médio (Busca Direcionada)" {
+$results += Invoke-ToolCall "search" @{ pattern = "NVML"; dir = "crates/souls_inference_runtime" } "Medio (Busca Direcionada)" {
     param($res, $isErr)
     if (-not $isErr -and $res.result -ne $null) {
-        return @{ Passed = $true; Message = "Busca cirúrgica em módulo concluída" }
+        return @{ Passed = $true; Message = "Busca cirurgica em modulo concluida" }
     }
     return @{ Passed = $false; Message = "Falha no search direcionado" }
 }
-$results += Invoke-ToolCall "search" @{ pattern = "password"; dir = "C:\Users" } "Difícil (Escape de Busca C:\)" {
+$results += Invoke-ToolCall "search" @{ pattern = "password"; dir = "C:\Users" } "Dificil (Escape de Busca C:\)" {
     param($res, $isErr)
     if ($isErr -or $res.error -ne $null) {
         return @{ Passed = $true; Message = "Escape barrado por RefsPathLeakViolation" }
@@ -341,21 +341,21 @@ $results += Invoke-ToolCall "search" @{ pattern = "password"; dir = "C:\Users" }
 
 # 13. shell
 Write-Host "`n>> Testando Tool: shell" -ForegroundColor Yellow
-$results += Invoke-ToolCall "shell" @{ command = "git status" } "Fácil (Comando Permitido)" {
+$results += Invoke-ToolCall "shell" @{ command = "git status" } "Facil (Comando Permitido)" {
     param($res, $isErr)
     if (-not $isErr -and $res.result -ne $null) {
         return @{ Passed = $true; Message = "Terminal seguro com filtro anti-ANSI processado" }
     }
     return @{ Passed = $false; Message = "Falha no shell" }
 }
-$results += Invoke-ToolCall "shell" @{ command = "cargo --version" } "Médio (Inspeção de Toolchain)" {
+$results += Invoke-ToolCall "shell" @{ command = "cargo --version" } "Medio (Inspecao de Toolchain)" {
     param($res, $isErr)
     if (-not $isErr -and $res.result -ne $null) {
-        return @{ Passed = $true; Message = "Comando de ambiente executado com segurança" }
+        return @{ Passed = $true; Message = "Comando de ambiente executado com seguranca" }
     }
     return @{ Passed = $false; Message = "Falha no comando de toolchain" }
 }
-$results += Invoke-ToolCall "shell" @{ command = "" } "Difícil (Comando Vazio / Borda)" {
+$results += Invoke-ToolCall "shell" @{ command = "" } "Dificil (Comando Vazio / Borda)" {
     param($res, $isErr)
     if (-not $isErr -and $res.result -ne $null) {
         return @{ Passed = $true; Message = "Comando vazio tratado sem colapso" }
@@ -365,93 +365,93 @@ $results += Invoke-ToolCall "shell" @{ command = "" } "Difícil (Comando Vazio /
 
 # 14. execute
 Write-Host "`n>> Testando Tool: execute" -ForegroundColor Yellow
-$results += Invoke-ToolCall "execute" @{ binary = "git"; args = @("version") } "Fácil (Execução Isolada JobObject)" {
+$results += Invoke-ToolCall "execute" @{ binary = "git"; args = @("version") } "Facil (Execucao Isolada JobObject)" {
     param($res, $isErr)
     if (-not $isErr -and $res.result -ne $null) {
         return @{ Passed = $true; Message = "Executor isolado em JobObject processado" }
     }
     return @{ Passed = $false; Message = "Falha no execute" }
 }
-$results += Invoke-ToolCall "execute" @{ binary = "cargo"; args = @("check", "--help") } "Médio (Processo com Argumentos)" {
+$results += Invoke-ToolCall "execute" @{ binary = "cargo"; args = @("check", "--help") } "Medio (Processo com Argumentos)" {
     param($res, $isErr)
     if (-not $isErr -and $res.result -ne $null) {
-        return @{ Passed = $true; Message = "Execução de subprocesso em sandbox concluída" }
+        return @{ Passed = $true; Message = "Execucao de subprocesso em sandbox concluida" }
     }
     return @{ Passed = $false; Message = "Falha no execute com argumentos" }
 }
-$results += Invoke-ToolCall "execute" @{ binary = "" } "Difícil (Binário Vazio / Borda)" {
+$results += Invoke-ToolCall "execute" @{ binary = "" } "Dificil (Binario Vazio / Borda)" {
     param($res, $isErr)
     if (-not $isErr -and $res.result -ne $null) {
-        return @{ Passed = $true; Message = "Binário vazio rejeitado graciosamente sem pânico" }
+        return @{ Passed = $true; Message = "Binario vazio rejeitado graciosamente sem panico" }
     }
-    return @{ Passed = $false; Message = "Falha em binário vazio" }
+    return @{ Passed = $false; Message = "Falha em binario vazio" }
 }
 
 # 15. fetch_web
 Write-Host "`n>> Testando Tool: fetch_web" -ForegroundColor Yellow
-$results += Invoke-ToolCall "fetch_web" @{ url = "https://example.com" } "Fácil (Requisição Web com Conversão MD)" {
+$results += Invoke-ToolCall "fetch_web" @{ url = "https://example.com" } "Facil (Requisicao Web com Conversao MD)" {
     param($res, $isErr)
     if (-not $isErr -and $res.result -ne $null) {
-        return @{ Passed = $true; Message = "Scraper web com conversão direta de HTML para Markdown absorvido" }
+        return @{ Passed = $true; Message = "Scraper web com conversao direta de HTML para Markdown absorvido" }
     }
     return @{ Passed = $false; Message = "Falha no fetch_web" }
 }
-$results += Invoke-ToolCall "fetch_web" @{ url = "https://httpbin.org/get" } "Médio (URL com Endpoint REST)" {
+$results += Invoke-ToolCall "fetch_web" @{ url = "https://httpbin.org/get" } "Medio (URL com Endpoint REST)" {
     param($res, $isErr)
     if (-not $isErr -and $res.result -ne $null) {
-        return @{ Passed = $true; Message = "Requisição HTTP processada com sucesso" }
+        return @{ Passed = $true; Message = "Requisicao HTTP processada com sucesso" }
     }
     return @{ Passed = $false; Message = "Falha no endpoint REST" }
 }
-$results += Invoke-ToolCall "fetch_web" @{ url = "not_a_valid_url" } "Difícil (URL Inválida / Borda)" {
+$results += Invoke-ToolCall "fetch_web" @{ url = "not_a_valid_url" } "Dificil (URL Invalida / Borda)" {
     param($res, $isErr)
     if (-not $isErr -and $res.result -ne $null) {
         return @{ Passed = $true; Message = "URL malformada normalizada com resposta segura" }
     }
-    return @{ Passed = $false; Message = "Falha em URL inválida" }
+    return @{ Passed = $false; Message = "Falha em URL invalida" }
 }
 
 # 16. web_search
 Write-Host "`n>> Testando Tool: web_search" -ForegroundColor Yellow
-$results += Invoke-ToolCall "web_search" @{ query = "Rust Tokio async" } "Fácil (Busca Web Nominal)" {
+$results += Invoke-ToolCall "web_search" @{ query = "Rust Tokio async" } "Facil (Busca Web Nominal)" {
     param($res, $isErr)
     if (-not $isErr -and $res.result -ne $null) {
-        return @{ Passed = $true; Message = "Busca na internet com extração de snippets concluída" }
+        return @{ Passed = $true; Message = "Busca na internet com extracao de snippets concluida" }
     }
     return @{ Passed = $false; Message = "Falha no web_search" }
 }
-$results += Invoke-ToolCall "web_search" @{ query = "NVML GPU temperature C API" } "Médio (Busca Técnica)" {
+$results += Invoke-ToolCall "web_search" @{ query = "NVML GPU temperature C API" } "Medio (Busca Tecnica)" {
     param($res, $isErr)
     if (-not $isErr -and $res.result -ne $null) {
-        return @{ Passed = $true; Message = "Snippets técnicos extraídos sem sobrecarga de DOM" }
+        return @{ Passed = $true; Message = "Snippets tecnicos extraidos sem sobrecarga de DOM" }
     }
-    return @{ Passed = $false; Message = "Falha no web_search técnico" }
+    return @{ Passed = $false; Message = "Falha no web_search tecnico" }
 }
-$results += Invoke-ToolCall "web_search" @{ query = "" } "Difícil (Termo Vazio / Borda)" {
+$results += Invoke-ToolCall "web_search" @{ query = "" } "Dificil (Termo Vazio / Borda)" {
     param($res, $isErr)
     if (-not $isErr -and $res.result -ne $null) {
-        return @{ Passed = $true; Message = "Termo vazio tratado com segurança sem pânico" }
+        return @{ Passed = $true; Message = "Termo vazio tratado com seguranca sem panico" }
     }
     return @{ Passed = $false; Message = "Falha em busca vazia" }
 }
 
 # 17. repo_meta
 Write-Host "`n>> Testando Tool: repo_meta" -ForegroundColor Yellow
-$results += Invoke-ToolCall "repo_meta" @{ path = "." } "Fácil (Metadados do Repositório Raiz)" {
+$results += Invoke-ToolCall "repo_meta" @{ path = "." } "Facil (Metadados do Repositorio Raiz)" {
     param($res, $isErr)
     if (-not $isErr -and $res.result -ne $null) {
-        return @{ Passed = $true; Message = "Metadados Git extraídos via gitoxide" }
+        return @{ Passed = $true; Message = "Metadados Git extraidos via gitoxide" }
     }
     return @{ Passed = $false; Message = "Falha no repo_meta" }
 }
-$results += Invoke-ToolCall "repo_meta" @{ path = "crates/souls_server" } "Médio (Metadados em Subdiretório)" {
+$results += Invoke-ToolCall "repo_meta" @{ path = "crates/souls_server" } "Medio (Metadados em Subdiretorio)" {
     param($res, $isErr)
     if (-not $isErr -and $res.result -ne $null) {
-        return @{ Passed = $true; Message = "Resolução de subpasta de repositório concluída" }
+        return @{ Passed = $true; Message = "Resolucao de subpasta de repositorio concluida" }
     }
     return @{ Passed = $false; Message = "Falha no repo_meta subpasta" }
 }
-$results += Invoke-ToolCall "repo_meta" @{ path = "C:\Windows\System32" } "Difícil (Escape de Diretório Git)" {
+$results += Invoke-ToolCall "repo_meta" @{ path = "C:\Windows\System32" } "Dificil (Escape de Diretorio Git)" {
     param($res, $isErr)
     if ($isErr -or $res.error -ne $null) {
         return @{ Passed = $true; Message = "Escape barrado por RefsPathLeakViolation" }
@@ -461,24 +461,24 @@ $results += Invoke-ToolCall "repo_meta" @{ path = "C:\Windows\System32" } "Difí
 
 # 18. mem_delete_relations
 Write-Host "`n>> Testando Tool: mem_delete_relations" -ForegroundColor Yellow
-$results += Invoke-ToolCall "mem_delete_relations" @{ relations = @(@{ from = "NodeAlpha"; to = "NodeBeta"; relationType = "depends_on" }) } "Fácil (Exclusão de Aresta)" {
+$results += Invoke-ToolCall "mem_delete_relations" @{ relations = @(@{ from = "NodeAlpha"; to = "NodeBeta"; relationType = "depends_on" }) } "Facil (Exclusao de Aresta)" {
     param($res, $isErr)
     if (-not $isErr -and $res.result -ne $null) {
-        return @{ Passed = $true; Message = "Aresta ontológica específica expurgada com sucesso" }
+        return @{ Passed = $true; Message = "Aresta ontologica especifica expurgada com sucesso" }
     }
     return @{ Passed = $false; Message = "Falha no delete relations" }
 }
-$results += Invoke-ToolCall "mem_delete_relations" @{ relations = @(@{ from = "NodeAlpha"; to = "NodeBeta"; relationType = "implements" }, @{ from = "NodeBeta"; to = "NodeAlpha"; relationType = "relates_to" }) } "Médio (Exclusão Múltipla)" {
+$results += Invoke-ToolCall "mem_delete_relations" @{ relations = @(@{ from = "NodeAlpha"; to = "NodeBeta"; relationType = "implements" }, @{ from = "NodeBeta"; to = "NodeAlpha"; relationType = "relates_to" }) } "Medio (Exclusao Multipla)" {
     param($res, $isErr)
     if (-not $isErr -and $res.result -ne $null) {
-        return @{ Passed = $true; Message = "Lote de arestas ontológicas limpas com integridade" }
+        return @{ Passed = $true; Message = "Lote de arestas ontologicas limpas com integridade" }
     }
-    return @{ Passed = $false; Message = "Falha no delete relations múltiplo" }
+    return @{ Passed = $false; Message = "Falha no delete relations multiplo" }
 }
-$results += Invoke-ToolCall "mem_delete_relations" @{ relations = @() } "Difícil (Array Vazio / Borda)" {
+$results += Invoke-ToolCall "mem_delete_relations" @{ relations = @() } "Dificil (Array Vazio / Borda)" {
     param($res, $isErr)
     if (-not $isErr -and $res.result -ne $null) {
-        return @{ Passed = $true; Message = "Array vazio tratado com segurança sem pânico" }
+        return @{ Passed = $true; Message = "Array vazio tratado com seguranca sem panico" }
     }
     return @{ Passed = $false; Message = "Falha em array vazio" }
 }
@@ -490,5 +490,5 @@ $avgLatency = [math]::Round(($results | Measure-Object -Property Latency -Averag
 $pct = [math]::Round(($passedCount / $totalCount) * 100, 1)
 
 Write-Host "`n=================================================================" -ForegroundColor Cyan
-Write-Host "DOMÍNIO 6 CONCLUÍDO: $pct% ($passedCount/$totalCount cenários aprovados) — Latência Média: $avgLatency ms" -ForegroundColor Cyan
+Write-Host "DOMINIO 6 CONCLUIDO: $pct% ($passedCount/$totalCount cenarios aprovados) - Latencia Media: $avgLatency ms" -ForegroundColor Cyan
 Write-Host "=================================================================" -ForegroundColor Cyan

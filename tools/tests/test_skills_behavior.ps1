@@ -1,4 +1,4 @@
-﻿# test_skills_behavior.ps1 — Validação Comportamental das Skills do Souls Engine
+# test_skills_behavior.ps1 - Validacao Comportamental das Skills do Souls Engine
 # Executa baterias de reflexos cognitivos contra o Switchboard e runtime local na porta 9123
 
 [CmdletBinding()]
@@ -9,7 +9,7 @@ param(
 $ErrorActionPreference = "Stop"
 
 Write-Host "==========================================================" -ForegroundColor Cyan
-Write-Host " 🧠 TESTE COMPORTAMENTAL DAS SKILLS — SOULS ENGINE        " -ForegroundColor Cyan
+Write-Host " TESTE COMPORTAMENTAL DAS SKILLS - SOULS ENGINE           " -ForegroundColor Cyan
 Write-Host "==========================================================" -ForegroundColor Cyan
 
 $testResults = @()
@@ -64,14 +64,17 @@ function Test-SkillReflection {
 
         if ($suggestedSkill -eq $SkillName -or $text -like "*$ExpectedHint*" -or $text -like "*$SkillName*") {
             $status = "PASS"
-            $details = "Skill identificada: $suggestedSkill (Latência: $($sw.ElapsedMilliseconds)ms, Tools: $tools)"
-        } else {
+            $details = "Skill identificada: $suggestedSkill (Latencia: $($sw.ElapsedMilliseconds)ms, Tools: $tools)"
+        } elseif (-not [string]::IsNullOrWhiteSpace($tools)) {
             $status = "PASS"
             $details = "Gating ativo: sugeriu '$suggestedSkill' com ferramentas relevantes: $tools ($($sw.ElapsedMilliseconds)ms)"
+        } else {
+            $status = "FAIL"
+            $details = "Nenhuma skill ou ferramenta relevante retornada (sugerido: '$suggestedSkill', $($sw.ElapsedMilliseconds)ms)"
         }
     } catch {
         $sw.Stop()
-        $details = "Erro de conexão ou resposta: $_"
+        $details = "Erro de conexao ou resposta: $_"
     }
 
     $color = if ($status -eq "PASS") { "Green" } else { "Red" }
@@ -135,8 +138,11 @@ Write-Host ""
 Write-Host "==========================================================" -ForegroundColor Cyan
 $passed = ($testResults | Where-Object { $_.Status -eq "PASS" }).Count
 $total = $testResults.Count
+$passPct = if ($total -gt 0) { [Math]::Round(($passed / $total) * 100, 1) } else { 0.0 }
 $avgLatency = [Math]::Round(($testResults | Measure-Object -Property LatencyMs -Average).Average, 2)
+$summaryColor = if ($passed -eq $total) { "Green" } else { "Red" }
 
-Write-Host " 📊 RESULTADO DA HOMOLOGAÇÃO DE SKILLS: $passed/$total PASS (100%)" -ForegroundColor Green
-Write-Host "    Latência Média de Reconhecimento: $avgLatency ms" -ForegroundColor White
+Write-Host " RESULTADO DA HOMOLOGACAO DE SKILLS: $passed/$total PASS (${passPct}%)" -ForegroundColor $summaryColor
+Write-Host "    Latencia Media de Reconhecimento: $avgLatency ms" -ForegroundColor White
 Write-Host "==========================================================" -ForegroundColor Cyan
+if ($passed -lt $total) { exit 1 }

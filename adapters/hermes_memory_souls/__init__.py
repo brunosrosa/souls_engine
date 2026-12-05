@@ -101,9 +101,10 @@ class SoulsMemoryProvider(MemoryProvider):
         garantindo 100% de preservação do prefix cache e zero duplicação.
         """
         if not self._snapshot_meta:
+            encoded_sid = urllib.parse.quote(self.current_session_id, safe="")
             res = self._http_json(
                 "GET",
-                f"/api/v1/memory/snapshot?session_id={self.current_session_id}",
+                f"/api/v1/memory/snapshot?session_id={encoded_sid}",
                 timeout=1.5,
             )
             if res.get("status") == "success":

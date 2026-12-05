@@ -1,20 +1,27 @@
-﻿# tools/generate_branding_icons.ps1
-# Gerador Automatizado de Assets e Ícones de Branding para o Souls Engine
-# Produz variações de cores dos olhos (Ciano, Verde, Âmbar, Vermelho, Roxo)
+# tools/generate_branding_icons.ps1
+# Gerador Automatizado de Assets e Icones de Branding para o Souls Engine
+# Produz variacoes de cores dos olhos (Ciano, Verde, Ambar, Vermelho, Roxo)
 # e aplica recorte com BORDAS ARREDONDADAS (Squircle) e FUNDO TRANSPARENTE nos 4 cantos externos.
-# Gera PNGs em múltiplos tamanhos + arquivos .ICO multi-resolução para Windows Systray / Launcher.
+# Gera PNGs em multiplos tamanhos + arquivos .ICO multi-resolucao para Windows Systray / Launcher.
+
+[CmdletBinding()]
+param(
+    [string]$SourceImage = "Z:\souls_engine\assets\branding\souls_icon_cyan_1024.png"
+)
+
+$ErrorActionPreference = "Stop"
+$Utf8NoBom = [System.Text.UTF8Encoding]::new($false)
 
 $srcCandidates = @(
-    "C:\Users\rosas\.gemini\antigravity-ide\brain\9879e3dc-0528-4554-8c33-7bb3608b04bc\.user_uploaded\media_1792209760265.jpg",
-    "C:\Users\rosas\.gemini\antigravity-ide\brain\4e3e1bda-872a-422e-ac39-cf8c34e69fa9\.user_uploaded\media_1791834488261.jpg",
+    $SourceImage,
     "Z:\souls_engine\assets\branding\souls_icon_cyan_1024.png"
 )
 
-$srcImage = $srcCandidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+$srcImage = $srcCandidates | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
 $isAlreadyCropped = if ($srcImage -and $srcImage.EndsWith("souls_icon_cyan_1024.png")) { '$true' } else { '$false' }
 
 if (-not $srcImage) {
-    Write-Error "Imagem fonte do mascote não encontrada!"
+    Write-Error "Imagem fonte do mascote nao encontrada!"
     exit 1
 }
 
@@ -33,7 +40,7 @@ using System.Drawing.Imaging;
 using System.Collections.Generic;
 
 public class SoulsIconBuilder {
-    // Converte RGB para HSL, altera o Hue nos pixels com saturação (olhos) e converte de volta para RGB
+    // Converte RGB para HSL, altera o Hue nos pixels com saturacao (olhos) e converte de volta para RGB
     public static Bitmap ShiftHue(Bitmap src, float targetHue) {
         Bitmap dest = new Bitmap(src.Width, src.Height, PixelFormat.Format32bppArgb);
         BitmapData srcData = src.LockBits(new Rectangle(0, 0, src.Width, src.Height), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
@@ -88,7 +95,7 @@ public class SoulsIconBuilder {
                 destRgb[i + 2] = (byte)Math.Min(255, Math.Max(0, (r1 + m) * 255));
                 destRgb[i + 3] = a;
             } else {
-                // Preserva o corpo preto/cinza fosco idêntico ao original
+                // Preserva o corpo preto/cinza fosco identico ao original
                 destRgb[i] = b;
                 destRgb[i + 1] = g;
                 destRgb[i + 2] = r;
@@ -102,7 +109,7 @@ public class SoulsIconBuilder {
         return dest;
     }
 
-    // Cria GraphicsPath de retângulo com cantos arredondados (squircle)
+    // Cria GraphicsPath de retangulo com cantos arredondados (squircle)
     public static GraphicsPath CreateRoundedPath(RectangleF rect, float radius) {
         GraphicsPath path = new GraphicsPath();
         float d = radius * 2f;
@@ -147,7 +154,7 @@ public class SoulsIconBuilder {
         return dest;
     }
 
-    // Cria um arquivo .ICO válido do Windows contendo múltiplos tamanhos embutidos
+    // Cria um arquivo .ICO valido do Windows contendo multiplos tamanhos embutidos
     public static void SaveAsIcon(Bitmap masterBmp, string icoPath, int[] sizes) {
         using (FileStream fs = new FileStream(icoPath, FileMode.Create))
         using (BinaryWriter bw = new BinaryWriter(fs)) {
@@ -209,7 +216,7 @@ Write-Host "Carregando imagem fonte: `$src" -ForegroundColor Cyan
 `$tmpOrig.Dispose()
 `$srcMs.Dispose()
 
-# Cores: Nome, Hue, Descrição
+# Cores: Nome, Hue, Descricao
 `$variants = @(
     @{ Name = 'cyan';   Hue = -1;  Desc = 'Default / Idle / Standby' },
     @{ Name = 'green';  Hue = 135; Desc = 'Online / Healthy / Executing' },
@@ -227,7 +234,7 @@ foreach (`$v in `$variants) {
     Write-Host "Processando variante: `$(`$v.Name) (`$(`$v.Desc))..."
     `$rawColor = if (`$v.Hue -eq -1) { `$orig } else { [SoulsIconBuilder]::ShiftHue(`$orig, [float]`$v.Hue) }
 
-    # Aplica o recorte de bordas arredondadas (Squircle) com fundo transparente nos 4 cantos (exceto se fonte já recortada)
+    # Aplica o recorte de bordas arredondadas (Squircle) com fundo transparente nos 4 cantos (exceto se fonte ja recortada)
     `$colorBmp = if (`$skipCornerCrop) {
         `$rawColor.Clone([Rectangle]::new(0, 0, `$rawColor.Width, `$rawColor.Height), [PixelFormat]::Format32bppArgb)
     } else {
@@ -238,11 +245,11 @@ foreach (`$v in `$variants) {
     `$masterPath = Join-Path `$out ("souls_icon_`$(`$v.Name)_1024.png")
     `$colorBmp.Save(`$masterPath, [ImageFormat]::Png)
 
-    # Também salva no nome padrão para interoperabilidade
+    # Tambem salva no nome padrao para interoperabilidade
     `$stdPath = Join-Path `$out ("souls_icon_`$(`$v.Name).png")
     `$colorBmp.Save(`$stdPath, [ImageFormat]::Png)
 
-    # Salva os PNGs nas resoluções úteis
+    # Salva os PNGs nas resolucoes uteis
     foreach (`$s in `$sizes) {
         `$resized = [SoulsIconBuilder]::ResizeImage(`$colorBmp, `$s, `$s)
         `$pngPath = Join-Path `$out ("souls_icon_`$(`$v.Name)_`$s.png")
@@ -250,7 +257,7 @@ foreach (`$v in `$variants) {
         `$resized.Dispose()
     }
 
-    # Salva o arquivo Windows .ICO multi-resolução
+    # Salva o arquivo Windows .ICO multi-resolucao
     `$icoPath = Join-Path `$out ("souls_icon_`$(`$v.Name).ico")
     [SoulsIconBuilder]::SaveAsIcon(`$colorBmp, `$icoPath, `$icoSizes)
 
@@ -261,10 +268,11 @@ foreach (`$v in `$variants) {
 }
 
 `$orig.Dispose()
-Write-Host "Processamento concluído com sucesso! Ícones com bordas arredondadas e cantos transparentes gerados." -ForegroundColor Green
+Write-Host "Processamento concluido com sucesso! Icones com bordas arredondadas e cantos transparentes gerados." -ForegroundColor Green
 "@
 
 $runnerScriptPath = "Z:\souls_engine\tools\_run_branding.ps1"
-Set-Content -Path $runnerScriptPath -Value $runnerScript -Encoding UTF8
-powershell.exe -ExecutionPolicy Bypass -File $runnerScriptPath
+[System.IO.File]::WriteAllText($runnerScriptPath, $runnerScript.Replace("`r`n", "`n"), $Utf8NoBom)
+$psExe = if (Get-Command "pwsh.exe" -ErrorAction SilentlyContinue) { "pwsh.exe" } else { "powershell.exe" }
+& $psExe -NoProfile -ExecutionPolicy Bypass -File $runnerScriptPath
 Remove-Item -Path $runnerScriptPath -Force -ErrorAction SilentlyContinue

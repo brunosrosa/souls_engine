@@ -1,6 +1,6 @@
 # ==============================================================================
-# BATERIA DE HOMOLOGAÇÃO CLÍNICA — DOMÍNIO 4: SESSÃO, RACIOCÍNIO SOCRÁTICO & HANDOFF
-# Testa 7 ferramentas nos 3 cenários progressivos (Fácil, Médio, Difícil)
+# BATERIA DE HOMOLOGACAO CLINICA - DOMINIO 4: SESSAO, RACIOCINIO SOCRATICO & HANDOFF
+# Testa 7 ferramentas nos 3 cenarios progressivos (Facil, Medio, Dificil)
 # ==============================================================================
 
 $endpoint = "http://127.0.0.1:9123/mcp"
@@ -46,7 +46,7 @@ function Invoke-ToolCall ($toolName, $arguments, $scenarioName, $validationFn) {
 }
 
 Write-Host "=================================================================" -ForegroundColor Cyan
-Write-Host "  HOMOLOGAÇÃO CLÍNICA — DOMÍNIO 4: SESSÃO, SOCRÁTICO & HANDOFF" -ForegroundColor Cyan
+Write-Host "  HOMOLOGACAO CLINICA - DOMINIO 4: SESSAO, SOCRATICO & HANDOFF" -ForegroundColor Cyan
 Write-Host "=================================================================" -ForegroundColor Cyan
 
 $results = @()
@@ -54,33 +54,33 @@ $results = @()
 # 1. thinking
 Write-Host "`n>> Testando Tool: thinking" -ForegroundColor Yellow
 $results += Invoke-ToolCall "thinking" @{
-    thought = "Hipótese A: O gargalo de VRAM ocorre devido ao WDDM reservar 850MB"
+    thought = "Hipotese A: O gargalo de VRAM ocorre devido ao WDDM reservar 850MB"
     thought_number = 1
     total_thoughts = 3
     next_thought_needed = $true
     session_id = "test_socratic_session_01"
-} "Fácil (Passo Inicial de DAG)" {
+} "Facil (Passo Inicial de DAG)" {
     param($res, $isErr)
     if (-not $isErr -and $res.result -ne $null) {
-        return @{ Passed = $true; Message = "Passo socrático 1 registrado com sucesso na RAM e SQLite" }
+        return @{ Passed = $true; Message = "Passo socratico 1 registrado com sucesso na RAM e SQLite" }
     }
-    return @{ Passed = $false; Message = "Falha no passo socrático" }
+    return @{ Passed = $false; Message = "Falha no passo socratico" }
 }
 
 $results += Invoke-ToolCall "thinking" @{
-    thought = "Revisão Crítica: Confirmado via NVML Watchdog, teto útil é 5.2GB"
+    thought = "Revisao Critica: Confirmado via NVML Watchdog, teto util e 5.2GB"
     thought_number = 2
     total_thoughts = 3
     next_thought_needed = $false
     session_id = "test_socratic_session_01"
     is_revision = $true
     revises_thought = 1
-} "Médio (Revisão e Bifurcação)" {
+} "Medio (Revisao e Bifurcacao)" {
     param($res, $isErr)
     if (-not $isErr -and $res.result -ne $null) {
-        return @{ Passed = $true; Message = "Bifurcação e revisão registradas no grafo DAG de pensamento" }
+        return @{ Passed = $true; Message = "Bifurcacao e revisao registradas no grafo DAG de pensamento" }
     }
-    return @{ Passed = $false; Message = "Falha na revisão" }
+    return @{ Passed = $false; Message = "Falha na revisao" }
 }
 
 $results += Invoke-ToolCall "thinking" @{
@@ -88,80 +88,80 @@ $results += Invoke-ToolCall "thinking" @{
     thought_number = -1
     total_thoughts = 0
     next_thought_needed = $false
-} "Difícil (Parâmetros Negativos / Borda)" {
+} "Dificil (Parametros Negativos / Borda)" {
     param($res, $isErr)
     if ($isErr -or $res.error -ne $null -or ($res.result -ne $null -and $res.result.isError -eq $true)) {
-        return @{ Passed = $true; Message = "Parâmetros inválidos rejeitados com segurança sem pânico" }
+        return @{ Passed = $true; Message = "Parametros invalidos rejeitados com seguranca sem panico" }
     }
     if ($res.result -ne $null) {
-        return @{ Passed = $true; Message = "Normalização graciosa de pensamento vazio e índice negativo" }
+        return @{ Passed = $true; Message = "Normalizacao graciosa de pensamento vazio e indice negativo" }
     }
-    return @{ Passed = $false; Message = "Pânico com parâmetros negativos" }
+    return @{ Passed = $false; Message = "Panico com parametros negativos" }
 }
 
 # 2. session
 Write-Host "`n>> Testando Tool: session" -ForegroundColor Yellow
-$results += Invoke-ToolCall "session" @{ action = "inspect" } "Fácil (Inspecionar Sessão)" {
+$results += Invoke-ToolCall "session" @{ action = "inspect" } "Facil (Inspecionar Sessao)" {
     param($res, $isErr)
     if (-not $isErr -and $res.result -ne $null) {
-        return @{ Passed = $true; Message = "Estado da sessão de raciocínio inspecionado" }
+        return @{ Passed = $true; Message = "Estado da sessao de raciocinio inspecionado" }
     }
-    return @{ Passed = $false; Message = "Falha na inspeção de sessão" }
+    return @{ Passed = $false; Message = "Falha na inspecao de sessao" }
 }
 
-$results += Invoke-ToolCall "session" @{ action = "flush" } "Médio (Flush de Sessão)" {
+$results += Invoke-ToolCall "session" @{ action = "flush" } "Medio (Flush de Sessao)" {
     param($res, $isErr)
     if (-not $isErr -and $res.result -ne $null) {
-        return @{ Passed = $true; Message = "Flush de sessão executado com sucesso" }
+        return @{ Passed = $true; Message = "Flush de sessao executado com sucesso" }
     }
     return @{ Passed = $false; Message = "Falha no flush" }
 }
 
-$results += Invoke-ToolCall "session" @{ action = "invalid_action_xyz" } "Difícil (Ação Desconhecida)" {
+$results += Invoke-ToolCall "session" @{ action = "invalid_action_xyz" } "Dificil (Acao Desconhecida)" {
     param($res, $isErr)
     if (-not $isErr -and $res.result -ne $null) {
-        return @{ Passed = $true; Message = "Ação desconhecida tratada com fallback seguro" }
+        return @{ Passed = $true; Message = "Acao desconhecida tratada com fallback seguro" }
     }
-    return @{ Passed = $false; Message = "Pânico com ação inválida" }
+    return @{ Passed = $false; Message = "Panico com acao invalida" }
 }
 
 # 3. analyze_session
 Write-Host "`n>> Testando Tool: analyze_session" -ForegroundColor Yellow
-$results += Invoke-ToolCall "analyze_session" @{ session_id = "test_socratic_session_01" } "Fácil (Análise de Sessão Ativa)" {
+$results += Invoke-ToolCall "analyze_session" @{ session_id = "test_socratic_session_01" } "Facil (Analise de Sessao Ativa)" {
     param($res, $isErr)
     if (-not $isErr -and $res.result -ne $null) {
-        return @{ Passed = $true; Message = "Métricas de coerência e profundidade DAG computadas" }
+        return @{ Passed = $true; Message = "Metricas de coerencia e profundidade DAG computadas" }
     }
-    return @{ Passed = $false; Message = "Falha na análise de sessão" }
+    return @{ Passed = $false; Message = "Falha na analise de sessao" }
 }
 
-$results += Invoke-ToolCall "analyze_session" @{ session_id = "main" } "Médio (Análise de Sessão Default)" {
+$results += Invoke-ToolCall "analyze_session" @{ session_id = "main" } "Medio (Analise de Sessao Default)" {
     param($res, $isErr)
     if (-not $isErr -and $res.result -ne $null) {
-        return @{ Passed = $true; Message = "Sessão mestre analisada na RAM" }
+        return @{ Passed = $true; Message = "Sessao mestre analisada na RAM" }
     }
-    return @{ Passed = $false; Message = "Falha na análise mestre" }
+    return @{ Passed = $false; Message = "Falha na analise mestre" }
 }
 
-$results += Invoke-ToolCall "analyze_session" @{ session_id = "non_existent_socratic_session_999" } "Difícil (Sessão Inexistente)" {
+$results += Invoke-ToolCall "analyze_session" @{ session_id = "non_existent_socratic_session_999" } "Dificil (Sessao Inexistente)" {
     param($res, $isErr)
     if (-not $isErr -and $res.result -ne $null) {
-        return @{ Passed = $true; Message = "Sessão inexistente criada/analisada sob demanda sem pânico" }
+        return @{ Passed = $true; Message = "Sessao inexistente criada/analisada sob demanda sem panico" }
     }
-    return @{ Passed = $false; Message = "Pânico com sessão inexistente" }
+    return @{ Passed = $false; Message = "Panico com sessao inexistente" }
 }
 
 # 4. export_session
 Write-Host "`n>> Testando Tool: export_session" -ForegroundColor Yellow
-$results += Invoke-ToolCall "export_session" @{ session_id = "test_socratic_session_01"; format = "markdown" } "Fácil (Exportar Markdown)" {
+$results += Invoke-ToolCall "export_session" @{ session_id = "test_socratic_session_01"; format = "markdown" } "Facil (Exportar Markdown)" {
     param($res, $isErr)
     if (-not $isErr -and $res.result -ne $null) {
-        return @{ Passed = $true; Message = "Árvore de deliberação exportada em Markdown estruturado" }
+        return @{ Passed = $true; Message = "Arvore de deliberacao exportada em Markdown estruturado" }
     }
     return @{ Passed = $false; Message = "Falha no export markdown" }
 }
 
-$results += Invoke-ToolCall "export_session" @{ session_id = "test_socratic_session_01"; format = "json" } "Médio (Exportar JSON)" {
+$results += Invoke-ToolCall "export_session" @{ session_id = "test_socratic_session_01"; format = "json" } "Medio (Exportar JSON)" {
     param($res, $isErr)
     if (-not $isErr -and $res.result -ne $null) {
         return @{ Passed = $true; Message = "Grafo DAG exportado como JSON nativo para ferramentas externas" }
@@ -169,47 +169,47 @@ $results += Invoke-ToolCall "export_session" @{ session_id = "test_socratic_sess
     return @{ Passed = $false; Message = "Falha no export JSON" }
 }
 
-$results += Invoke-ToolCall "export_session" @{ session_id = "test_socratic_session_01"; format = "unknown_format" } "Difícil (Formato Inválido / Borda)" {
+$results += Invoke-ToolCall "export_session" @{ session_id = "test_socratic_session_01"; format = "unknown_format" } "Dificil (Formato Invalido / Borda)" {
     param($res, $isErr)
     if (-not $isErr -and $res.result -ne $null) {
-        return @{ Passed = $true; Message = "Formato desconhecido normalizado para markdown default sem pânico" }
+        return @{ Passed = $true; Message = "Formato desconhecido normalizado para markdown default sem panico" }
     }
-    return @{ Passed = $false; Message = "Pânico com formato inválido" }
+    return @{ Passed = $false; Message = "Panico com formato invalido" }
 }
 
 # 5. merge_sessions
 Write-Host "`n>> Testando Tool: merge_sessions" -ForegroundColor Yellow
-$results += Invoke-ToolCall "merge_sessions" @{ source_session = "test_socratic_session_01"; target_session = "main" } "Fácil (Fusão Nominal)" {
+$results += Invoke-ToolCall "merge_sessions" @{ source_session = "test_socratic_session_01"; target_session = "main" } "Facil (Fusao Nominal)" {
     param($res, $isErr)
     if (-not $isErr -and $res.result -ne $null) {
-        return @{ Passed = $true; Message = "Ramos socráticos fundidos sob consistência eventual" }
+        return @{ Passed = $true; Message = "Ramos socraticos fundidos sob consistencia eventual" }
     }
-    return @{ Passed = $false; Message = "Falha na fusão" }
+    return @{ Passed = $false; Message = "Falha na fusao" }
 }
 
-$results += Invoke-ToolCall "merge_sessions" @{ source_session = "branch_worker_1"; target_session = "branch_master" } "Médio (Sessões Concorrentes)" {
+$results += Invoke-ToolCall "merge_sessions" @{ source_session = "branch_worker_1"; target_session = "branch_master" } "Medio (Sessoes Concorrentes)" {
     param($res, $isErr)
     if (-not $isErr -and $res.result -ne $null) {
-        return @{ Passed = $true; Message = "Fusão de ramos concorrentes processada com segurança" }
+        return @{ Passed = $true; Message = "Fusao de ramos concorrentes processada com seguranca" }
     }
-    return @{ Passed = $false; Message = "Falha na fusão de ramos" }
+    return @{ Passed = $false; Message = "Falha na fusao de ramos" }
 }
 
-$results += Invoke-ToolCall "merge_sessions" @{ source_session = ""; target_session = "" } "Difícil (Sessões Vazias / Borda)" {
+$results += Invoke-ToolCall "merge_sessions" @{ source_session = ""; target_session = "" } "Dificil (Sessoes Vazias / Borda)" {
     param($res, $isErr)
     if (-not $isErr -and $res.result -ne $null) {
-        return @{ Passed = $true; Message = "Identificadores vazios interceptados com segurança" }
+        return @{ Passed = $true; Message = "Identificadores vazios interceptados com seguranca" }
     }
-    return @{ Passed = $false; Message = "Pânico com identificadores vazios" }
+    return @{ Passed = $false; Message = "Panico com identificadores vazios" }
 }
 
 # 6. handoff
 Write-Host "`n>> Testando Tool: handoff" -ForegroundColor Yellow
 $results += Invoke-ToolCall "handoff" @{
     target_agent_id = "subagent_ast_analyzer"
-    context_summary = "Esqueleto de código pronto para inspeção sintática"
+    context_summary = "Esqueleto de codigo pronto para inspecao sintatica"
     source_session_id = "main"
-} "Fácil (Transferência de Turno)" {
+} "Facil (Transferencia de Turno)" {
     param($res, $isErr)
     if (-not $isErr -and $res.result -ne $null) {
         return @{ Passed = $true; Message = "Handoff inter-agente persistido no SQLite STRICT" }
@@ -219,7 +219,7 @@ $results += Invoke-ToolCall "handoff" @{
 
 $results += Invoke-ToolCall "handoff" @{
     target_agent_id = "subagent_ast_analyzer"
-} "Médio (Leitura de Contexto Transferido)" {
+} "Medio (Leitura de Contexto Transferido)" {
     param($res, $isErr)
     if (-not $isErr -and $res.result -ne $null) {
         return @{ Passed = $true; Message = "Payload de handoff recuperado pelo subagente receptor" }
@@ -229,13 +229,13 @@ $results += Invoke-ToolCall "handoff" @{
 
 $results += Invoke-ToolCall "handoff" @{
     target_agent_id = "non_existent_subagent_404"
-} "Difícil (Subagente Inexistente / Borda)" {
+} "Dificil (Subagente Inexistente / Borda)" {
     param($res, $isErr)
-    # Deve retornar graciosamente sem pânico
+    # Deve retornar graciosamente sem panico
     if ($res.error -ne $null -or ($res.result -ne $null)) {
         return @{ Passed = $true; Message = "Subagente ausente tratado com resposta segura" }
     }
-    return @{ Passed = $false; Message = "Pânico com subagente inexistente" }
+    return @{ Passed = $false; Message = "Panico com subagente inexistente" }
 }
 
 # 7. sub_agent
@@ -244,7 +244,7 @@ $results += Invoke-ToolCall "sub_agent" @{
     agent_id = "subagent_ast_analyzer"
     task_name = "Tree-sitter Parsing of AppState"
     status = "running"
-} "Fácil (Registro de Ciclo de Vida)" {
+} "Facil (Registro de Ciclo de Vida)" {
     param($res, $isErr)
     if (-not $isErr -and $res.result -ne $null) {
         return @{ Passed = $true; Message = "Subagente registrado e associado a tarefa ativa" }
@@ -256,24 +256,24 @@ $results += Invoke-ToolCall "sub_agent" @{
     agent_id = "subagent_ast_analyzer"
     status = "completed"
     task_name = "Tree-sitter Parsing of AppState"
-} "Médio (Transição para Concluído)" {
+} "Medio (Transicao para Concluido)" {
     param($res, $isErr)
     if (-not $isErr -and $res.result -ne $null) {
-        return @{ Passed = $true; Message = "Transição de estado para completed persistida no banco" }
+        return @{ Passed = $true; Message = "Transicao de estado para completed persistida no banco" }
     }
-    return @{ Passed = $false; Message = "Falha na transição de estado" }
+    return @{ Passed = $false; Message = "Falha na transicao de estado" }
 }
 
 $results += Invoke-ToolCall "sub_agent" @{
     agent_id = ""
     task_name = ""
     status = ""
-} "Difícil (Campos Vazios / Borda)" {
+} "Dificil (Campos Vazios / Borda)" {
     param($res, $isErr)
     if (-not $isErr -and $res.result -ne $null) {
-        return @{ Passed = $true; Message = "Campos vazios tratados com segurança sem mutação de estado" }
+        return @{ Passed = $true; Message = "Campos vazios tratados com seguranca sem mutacao de estado" }
     }
-    return @{ Passed = $false; Message = "Pânico com campos vazios" }
+    return @{ Passed = $false; Message = "Panico com campos vazios" }
 }
 
 # Resumo
@@ -283,5 +283,5 @@ $avgLatency = [math]::Round(($results | Measure-Object -Property Latency -Averag
 $pct = [math]::Round(($passedCount / $totalCount) * 100, 1)
 
 Write-Host "`n=================================================================" -ForegroundColor Cyan
-Write-Host "DOMÍNIO 4 CONCLUÍDO: $pct% ($passedCount/$totalCount cenários aprovados) — Latência Média: $avgLatency ms" -ForegroundColor Cyan
+Write-Host "DOMINIO 4 CONCLUIDO: $pct% ($passedCount/$totalCount cenarios aprovados) - Latencia Media: $avgLatency ms" -ForegroundColor Cyan
 Write-Host "=================================================================" -ForegroundColor Cyan

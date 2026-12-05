@@ -2,6 +2,7 @@
 FastAPI router and reverse proxy for the Souls Engine Dashboard plugin in Hermes Agent.
 """
 
+import html
 import httpx
 from fastapi import APIRouter, Response, HTTPException
 from fastapi.responses import HTMLResponse
@@ -41,6 +42,6 @@ async def get_dashboard_view():
             return HTMLResponse(content=resp.text, status_code=200)
     except Exception as e:
         return HTMLResponse(
-            content=f"<h1>Souls Engine Offline</h1><p>Ensure souls_server.exe is running on port 9123. Error: {e}</p>",
+            content=f"<h1>Souls Engine Offline</h1><p>Ensure souls_server.exe is running on port 9123. Error: {html.escape(str(e))}</p>",
             status_code=503,
         )

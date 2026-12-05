@@ -1,31 +1,31 @@
-﻿<#
+<#
 .SYNOPSIS
-    souls_profile_sync.ps1 - Governança e sincronização dos perfis do Master Brain do Hermes Agent.
+    souls_profile_sync.ps1 - Governanca e sincronizacao dos perfis do Master Brain do Hermes Agent.
 
 .DESCRIPTION
-    Permite inspecionar os 5 perfis cognitivos do Souls Engine, consultar os líderes
-    de Pareto da Cloud Arena em tempo real e aplicar atomicamente o modelo campeão
-    ao %LOCALAPPDATA%\hermes\config.yaml com backup preventivo e validação de integridade.
+    Permite inspecionar os 5 perfis cognitivos do Souls Engine, consultar os lideres
+    de Pareto da Cloud Arena em tempo real e aplicar atomicamente o modelo campeao
+    ao %LOCALAPPDATA%\hermes\config.yaml com backup preventivo e validacao de integridade.
 
 .PARAMETER List
-    Lista os 5 perfis disponíveis, modelo ativo no Hermes e recomendações de Pareto.
+    Lista os 5 perfis disponiveis, modelo ativo no Hermes e recomendacoes de Pareto.
 
 .PARAMETER Profile
-    Nome do perfil canônico a aplicar:
-    - frontier_balanced (ROI de Pareto Custo x Benefício)
-    - deep_swe          (Líder de qualidade em Engenharia de Software)
-    - deep_reasoning    (Raciocínio matemático e provas formais)
-    - ultra_fast        (Baixa latência e triagem rápida)
-    - local_sovereign   (Execução bare-metal no silício local / custo zero)
+    Nome do perfil canonico a aplicar:
+    - frontier_balanced (ROI de Pareto Custo x Beneficio)
+    - deep_swe          (Lider de qualidade em Engenharia de Software)
+    - deep_reasoning    (Raciocinio matematico e provas formais)
+    - ultra_fast        (Baixa latencia e triagem rapida)
+    - local_sovereign   (Execucao bare-metal no silicio local / custo zero)
 
 .PARAMETER Model
     Sobrescreve diretamente o identificador do modelo (ex: 'anthropic/claude-3-7-sonnet').
 
 .PARAMETER Provider
-    Sobrescreve o provedor de inferência (padrão: 'nous' para nuvem, 'custom' para local).
+    Sobrescreve o provedor de inferencia (padrao: 'nous' para nuvem, 'custom' para local).
 
 .PARAMETER Check
-    Executa a validação de sintaxe e dependências via 'hermes config check'.
+    Executa a validacao de sintaxe e dependencias via 'hermes config check'.
 
 .EXAMPLE
     .\tools\souls_profile_sync.ps1 -List
@@ -45,6 +45,7 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+$Utf8NoBom = [System.Text.UTF8Encoding]::new($false)
 
 $hermesConfigDir = "$env:LOCALAPPDATA\hermes"
 $hermesConfigFile = Join-Path $hermesConfigDir "config.yaml"
@@ -53,7 +54,7 @@ $soulsApiUrl = "http://127.0.0.1:9123"
 function Write-Header {
     Write-Host ""
     Write-Host "=================================================================" -ForegroundColor Cyan
-    Write-Host "    SOULS ENGINE — MASTER BRAIN PROFILE GOVERNANCE              " -ForegroundColor Cyan
+    Write-Host "    SOULS ENGINE - MASTER BRAIN PROFILE GOVERNANCE              " -ForegroundColor Cyan
     Write-Host "=================================================================" -ForegroundColor Cyan
     Write-Host ""
 }
@@ -103,12 +104,12 @@ function Show-ProfilesList {
     $champions = Get-CloudChampions
 
     Write-Host " [Status Ativo do Hermes Agent]" -ForegroundColor Yellow
-    Write-Host "   Arquivo de Configuração: $hermesConfigFile" -ForegroundColor Gray
+    Write-Host "   Arquivo de Configuracao: $hermesConfigFile" -ForegroundColor Gray
     Write-Host "   Modelo Mestre Atual:     $($active.Model)" -ForegroundColor Green
     Write-Host "   Provedor Ativo:          $($active.Provider)" -ForegroundColor Gray
     Write-Host ""
 
-    Write-Host " [Perfis Operacionais Canônicos]" -ForegroundColor Yellow
+    Write-Host " [Perfis Operacionais Canonicos]" -ForegroundColor Yellow
 
     $profilesDef = @(
         @{
@@ -118,7 +119,7 @@ function Show-ProfilesList {
             DefaultModel = "deepseek/deepseek-chat"
             Provider = "nous"
             Type = "Cloud API"
-            Desc = "Equilíbrio ótimo de Pareto: SWE, raciocínio e conversação diária balanceada"
+            Desc = "Equilibrio otimo de Pareto: SWE, raciocinio e conversacao diaria balanceada"
         },
         @{
             Id = "deep_swe"
@@ -127,7 +128,7 @@ function Show-ProfilesList {
             DefaultModel = "anthropic/claude-3-7-sonnet"
             Provider = "nous"
             Type = "Cloud API"
-            Desc = "Líder de qualidade em engenharia de software complexa e arquitetura"
+            Desc = "Lider de qualidade em engenharia de software complexa e arquitetura"
         },
         @{
             Id = "deep_reasoning"
@@ -136,7 +137,7 @@ function Show-ProfilesList {
             DefaultModel = "deepseek/deepseek-reasoner"
             Provider = "nous"
             Type = "Cloud API"
-            Desc = "Especialista em matemática, provas formais e auditoria criptográfica"
+            Desc = "Especialista em matematica, provas formais e auditoria criptografica"
         },
         @{
             Id = "ultra_fast"
@@ -145,7 +146,7 @@ function Show-ProfilesList {
             DefaultModel = "google/gemini-2.0-flash-001"
             Provider = "nous"
             Type = "Cloud API"
-            Desc = "Máxima velocidade de resposta e custo ultrabaixo para triagem rápida"
+            Desc = "Maxima velocidade de resposta e custo ultrabaixo para triagem rapida"
         },
         @{
             Id = "local_sovereign"
@@ -153,8 +154,8 @@ function Show-ProfilesList {
             Kind = "local"
             DefaultModel = "qwen3.5-coder-3b-instruct"
             Provider = "custom"
-            Type = "Silício Bare-Metal (RTX 2060m)"
-            Desc = "Execução 100% local, privacidade absoluta de dados e custo $0.00"
+            Type = "Silicio Bare-Metal Local (GPU/CPU)"
+            Desc = "Execucao 100% local, privacidade absoluta de dados e custo $0.00"
         }
     )
 
@@ -194,7 +195,7 @@ function Set-HermesProfile {
     )
 
     if (-not (Test-Path $hermesConfigFile)) {
-        Write-Error "Arquivo hermes config.yaml não encontrado em $hermesConfigFile."
+        Write-Error "Arquivo hermes config.yaml nao encontrado em $hermesConfigFile."
         return
     }
 
@@ -248,7 +249,7 @@ function Set-HermesProfile {
     }
 
     $active = Get-ActiveHermesModel
-    Write-Host " -> Aplicando transição de Master Brain..." -ForegroundColor Cyan
+    Write-Host " -> Aplicando transicao de Master Brain..." -ForegroundColor Cyan
     Write-Host "    Modelo Anterior: $($active.Model) ($($active.Provider))" -ForegroundColor Gray
     Write-Host "    Novo Modelo:     $targetModel ($targetProvider)" -ForegroundColor Green
 
@@ -258,69 +259,102 @@ function Set-HermesProfile {
     $latestBak = "$hermesConfigFile.bak"
     Copy-Item -Path $hermesConfigFile -Destination $bakFile -Force
     Copy-Item -Path $hermesConfigFile -Destination $latestBak -Force
-    Write-Host "  ✓ Backup de segurança criado em: $bakFile" -ForegroundColor Green
+    Write-Host "  [OK] Backup de seguranca criado em: $bakFile" -ForegroundColor Green
 
-    # Edição cirúrgica preservando estrutura YAML
-    $rawYaml = [System.IO.File]::ReadAllText($hermesConfigFile, [System.Text.Encoding]::UTF8)
+    # Edicao cirurgica preservando estrutura YAML
+    $rawYaml = [System.IO.File]::ReadAllText($hermesConfigFile, $Utf8NoBom)
     $lines = $rawYaml -split "`r?`n"
-    $newLines = @()
+    $newLines = [System.Collections.Generic.List[string]]::new()
     $insideModel = $false
     $defaultReplaced = $false
     $providerReplaced = $false
+    $baseUrlHandled = $false
+    $apiModeHandled = $false
+    $isLocalCustom = ($targetProvider -eq "custom")
+
+    $flushMissingModelFields = {
+        if (-not $defaultReplaced) {
+            $newLines.Add("  default: `"$targetModel`"")
+            $script:defaultReplacedRef = $true
+        }
+        if (-not $providerReplaced) {
+            $newLines.Add("  provider: `"$targetProvider`"")
+        }
+        if ($isLocalCustom -and -not $baseUrlHandled) {
+            $newLines.Add("  base_url: `"http://127.0.0.1:9123/v1`"")
+        }
+        if (-not $apiModeHandled) {
+            $newLines.Add("  api_mode: `"chat_completions`"")
+        }
+    }
 
     foreach ($line in $lines) {
         if ($line -match "^model:") {
             $insideModel = $true
-            $newLines += $line
+            $newLines.Add($line)
             continue
         }
 
         if ($insideModel) {
             if ($line -match "^\s*default:") {
-                $newLines += "  default: `"$targetModel`""
+                $newLines.Add("  default: `"$targetModel`"")
                 $defaultReplaced = $true
                 continue
             } elseif ($line -match "^\s*provider:") {
-                $newLines += "  provider: `"$targetProvider`""
+                $newLines.Add("  provider: `"$targetProvider`"")
                 $providerReplaced = $true
                 continue
-            } elseif ($line -match "^\S") {
-                if (-not $providerReplaced) {
-                    $newLines += "  provider: `"$targetProvider`""
-                    $providerReplaced = $true
+            } elseif ($line -match "^\s*base_url:\s*(.*)$") {
+                $existingUrl = $matches[1].Trim().Trim('"', "'")
+                if ($isLocalCustom) {
+                    $newLines.Add("  base_url: `"http://127.0.0.1:9123/v1`"")
+                    $baseUrlHandled = $true
+                } elseif ($existingUrl -match "^https?://(127\.0\.0\.1|localhost)(:9123)?(/v1)?/?$") {
+                    # Remove stale local Souls Engine base_url when switching back to cloud provider
+                    $baseUrlHandled = $true
+                } else {
+                    $newLines.Add($line)
+                    $baseUrlHandled = $true
                 }
+                continue
+            } elseif ($line -match "^\s*api_mode:") {
+                $newLines.Add("  api_mode: `"chat_completions`"")
+                $apiModeHandled = $true
+                continue
+            } elseif ($line -match "^\S") {
+                & $flushMissingModelFields
                 $insideModel = $false
             }
         }
 
-        $newLines += $line
+        $newLines.Add($line)
     }
 
-    if ($insideModel -and (-not $providerReplaced)) {
-        $newLines += "  provider: `"$targetProvider`""
+    if ($insideModel) {
+        & $flushMissingModelFields
     }
 
-    $outputYaml = $newLines -join "`n"
-    [System.IO.File]::WriteAllText($hermesConfigFile, $outputYaml, [System.Text.Encoding]::UTF8)
-    Write-Host "  ✓ config.yaml do Hermes atualizado atomicamente!" -ForegroundColor Green
+    $outputYaml = ($newLines -join "`n").TrimEnd("`n") + "`n"
+    [System.IO.File]::WriteAllText($hermesConfigFile, $outputYaml, $Utf8NoBom)
+    Write-Host "  [OK] config.yaml do Hermes atualizado atomicamente!" -ForegroundColor Green
 
-    # Verificação de integridade com hermes config check
+    # Verificacao de integridade com hermes config check
     if (Get-Command "hermes" -ErrorAction SilentlyContinue) {
         Write-Host " -> Verificando integridade com 'hermes config check'..." -ForegroundColor Gray
         $checkOutput = hermes config check 2>&1
         if ($LASTEXITCODE -eq 0) {
-            Write-Host "  ✓ Validação do Hermes aprovada com sucesso (código 0)!" -ForegroundColor Green
+            Write-Host "  [OK] Validacao do Hermes aprovada com sucesso (codigo 0)!" -ForegroundColor Green
         } else {
-            Write-Host "  ⚠ Aviso no config check: $checkOutput" -ForegroundColor Yellow
+            Write-Host "  [WARN] Aviso no config check: $checkOutput" -ForegroundColor Yellow
         }
     }
 
     Write-Host ""
-    Write-Host "  ✓ Master Brain reconfigurado para '$targetModel'." -ForegroundColor Green
-    Write-Host "  (i) O Hermes Agent carregará o novo modelo na próxima inicialização ou comando." -ForegroundColor Gray
+    Write-Host "  [OK] Master Brain reconfigurado para '$targetModel'." -ForegroundColor Green
+    Write-Host "  (i) O Hermes Agent carregara o novo modelo na proxima inicializacao ou comando." -ForegroundColor Gray
 }
 
-# --- Execução Principal ---
+# --- Execucao Principal ---
 Write-Header
 
 if ($Check) {
@@ -328,7 +362,7 @@ if ($Check) {
         Write-Host " Executando hermes config check..." -ForegroundColor Cyan
         hermes config check
     } else {
-        Write-Host " Comando 'hermes' não localizado no PATH." -ForegroundColor Yellow
+        Write-Host " Comando 'hermes' nao localizado no PATH." -ForegroundColor Yellow
     }
     exit 0
 }
@@ -338,5 +372,5 @@ if ($Profile -or $Model) {
     exit 0
 }
 
-# Padrão: Listar se nenhum comando fornecido ou se -List
+# Padrao: Listar se nenhum comando fornecido ou se -List
 Show-ProfilesList

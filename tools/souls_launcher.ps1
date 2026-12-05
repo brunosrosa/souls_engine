@@ -1,5 +1,5 @@
-﻿# souls_launcher.ps1 — Windows Systray Companion Desacoplado do Souls Engine
-# Governança: Linha Vermelha 1 do AGENTS.md (souls_server.exe permanece 100% headless)
+# souls_launcher.ps1 - Windows Systray Companion Desacoplado do Souls Engine
+# Governanca: Linha Vermelha 1 do AGENTS.md (souls_server.exe permanece 100% headless)
 
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
@@ -65,12 +65,12 @@ function Test-SoulsDaemonProcessRunning {
 
 function Resolve-SoulsDaemonExe {
     $candidates = @(
-        "$env:LOCALAPPDATA\SoulsEngine\souls_engine.exe",
-        "$env:LOCALAPPDATA\SoulsEngine\souls_server.exe",
         "Z:\souls_engine\target\release\souls_engine.exe",
         "Z:\souls_engine\target\x86_64-pc-windows-msvc\release\souls_engine.exe",
         "Z:\souls_engine\target\release\souls_server.exe",
         "Z:\souls_engine\target\x86_64-pc-windows-msvc\release\souls_server.exe",
+        "$env:LOCALAPPDATA\SoulsEngine\souls_engine.exe",
+        "$env:LOCALAPPDATA\SoulsEngine\souls_server.exe",
         "Z:\souls_engine\target\debug\souls_engine.exe",
         "Z:\souls_engine\target\x86_64-pc-windows-msvc\debug\souls_server.exe",
         "Z:\souls_engine\target\debug\souls_server.exe"
@@ -177,16 +177,16 @@ $notifyIcon.Visible = $true
 # Menu de Contexto (sempre responsivo, online ou offline)
 $contextMenu = New-Object System.Windows.Forms.ContextMenuStrip
 
-$itemOpenDash = $contextMenu.Items.Add("🌐 Abrir Web Dashboard")
+$itemOpenDash = $contextMenu.Items.Add("Abrir Web Dashboard")
 $contextMenu.Items.Add("-") | Out-Null
-$itemStartServer = $contextMenu.Items.Add("▶️ Iniciar Servidor Daemon")
-$itemRestartServer = $contextMenu.Items.Add("🔁 Reiniciar Servidor Daemon")
-$itemStopServer = $contextMenu.Items.Add("🛑 Parar Servidor Daemon")
+$itemStartServer = $contextMenu.Items.Add("Iniciar Servidor Daemon")
+$itemRestartServer = $contextMenu.Items.Add("Reiniciar Servidor Daemon")
+$itemStopServer = $contextMenu.Items.Add("Parar Servidor Daemon")
 $contextMenu.Items.Add("-") | Out-Null
-$itemSync = $contextMenu.Items.Add("🔄 Sincronizar Cloud Arena")
-$itemCheckpoint = $contextMenu.Items.Add("🧹 Compactar WAL (Checkpoint)")
+$itemSync = $contextMenu.Items.Add("Sincronizar Cloud Arena")
+$itemCheckpoint = $contextMenu.Items.Add("Compactar WAL (Checkpoint)")
 $contextMenu.Items.Add("-") | Out-Null
-$itemExit = $contextMenu.Items.Add("❌ Sair do Companion")
+$itemExit = $contextMenu.Items.Add("Sair do Companion")
 
 function Update-MenuControlsState {
     param([bool]$Running)
@@ -269,7 +269,7 @@ function Update-TrayState {
     $script:launcherState = "stopped"
     $script:startingSince = $null
     $notifyIcon.Icon = $icons["gray"]
-    $notifyIcon.Text = Format-TrayTooltip "Souls Engine (Parado — Botao dir. p/ Iniciar)"
+    $notifyIcon.Text = Format-TrayTooltip "Souls Engine (Parado - Botao dir. p/ Iniciar)"
     Update-MenuControlsState -Running $false
     Write-TrayLog -Level "INFO" -Message "state=stopped icon=gray"
 }
@@ -321,7 +321,7 @@ function Open-DashboardSmart {
     $h = Get-SoulsHealth
     if ($null -eq $h -or ($h.PSObject.Properties.Name -contains "_http_error")) {
         if (-not (Start-SoulsDaemon)) {
-            $notifyIcon.ShowBalloonTip(2500, "Souls Engine", "Executável souls_engine.exe não encontrado.", [System.Windows.Forms.ToolTipIcon]::Error)
+            $notifyIcon.ShowBalloonTip(2500, "Souls Engine", "Executavel souls_engine.exe nao encontrado.", [System.Windows.Forms.ToolTipIcon]::Error)
             return
         }
         $notifyIcon.ShowBalloonTip(2000, "Souls Engine", "Iniciando servidor Souls Engine...", [System.Windows.Forms.ToolTipIcon]::Info)
@@ -341,7 +341,7 @@ $itemStartServer.add_Click({
     if (Start-SoulsDaemon) {
         $notifyIcon.ShowBalloonTip(2000, "Souls Engine", "Daemon Souls Engine iniciado.", [System.Windows.Forms.ToolTipIcon]::Info)
     } else {
-        $notifyIcon.ShowBalloonTip(2500, "Souls Engine", "Executável souls_engine.exe não encontrado.", [System.Windows.Forms.ToolTipIcon]::Error)
+        $notifyIcon.ShowBalloonTip(2500, "Souls Engine", "Executavel souls_engine.exe nao encontrado.", [System.Windows.Forms.ToolTipIcon]::Error)
     }
 })
 

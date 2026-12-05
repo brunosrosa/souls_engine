@@ -1,15 +1,19 @@
-﻿# test_symbiosis_e2e.ps1 — Validação Final de Simbiose Hermes Agent & Souls Engine (Sessão 13)
-# Executa a auditoria completa de todos os subsistemas em produção bare-metal
+# test_symbiosis_e2e.ps1 - Validacao Final de Simbiose Hermes Agent & Souls Engine (Sessao 13)
+# Executa a auditoria completa de todos os subsistemas em producao bare-metal
 
 [CmdletBinding()]
 param(
-    [string]$BaseUrl = "http://127.0.0.1:9123"
+    [string]$BaseUrl = "http://127.0.0.1:9123",
+    [string]$VaultPath = $env:OBSIDIAN_VAULT_ROOT
 )
 
 $ErrorActionPreference = "Stop"
+if ([string]::IsNullOrWhiteSpace($VaultPath)) {
+    $VaultPath = Join-Path $env:USERPROFILE "OneDrive\Documentos\Obsidian DB"
+}
 
 Write-Host "==========================================================" -ForegroundColor Cyan
-Write-Host " 🏛️ TESTE FINALZÃO DE SIMBIOSE — HERMES & SOULS ENGINE    " -ForegroundColor Cyan
+Write-Host " TESTE FINAL DE SIMBIOSE - HERMES & SOULS ENGINE          " -ForegroundColor Cyan
 Write-Host "==========================================================" -ForegroundColor Cyan
 
 $checks = @()
@@ -32,15 +36,15 @@ function Assert-Check {
 # 1. Daemon Health & Watchdog NVML
 $checks += Assert-Check "1. Daemon Bare-Metal Health (:9123)" {
     $h = Invoke-RestMethod -Uri "$BaseUrl/health"
-    if ($h.status -ne "healthy") { throw "Status não saudável: $($h.status)" }
-    if ($h.hardware.vram_free_mb -lt 4000) { throw "VRAM livre abaixo do teto: $($h.hardware.vram_free_mb)" }
-    "OK (GPU: $($h.hardware.gpu_temp_c)°C, VRAM Livre: $($h.hardware.vram_free_mb)MB)"
+    if ($h.status -ne "healthy" -and $h.status -ne "ok") { throw "Status nao saudavel: $($h.status)" }
+    if ($h.hardware.vram_usable_mb -le 0) { throw "Teto util WDDM invalido: $($h.hardware.vram_usable_mb)" }
+    "OK (GPU: $($h.hardware.gpu_temp_c)C, VRAM Usavel: $($h.hardware.vram_usable_mb)MB, Livre: $($h.hardware.vram_free_mb)MB)"
 }
 
 # 2. Cloud Arena Sync & Zero FK Errors
 $checks += Assert-Check "2. Cloud Arena & SQLite STRICT WAL" {
     $res = Invoke-RestMethod -Uri "$BaseUrl/api/v1/cloud/champions"
-    if (-not $res.champions -or $res.champions.Count -eq 0) { throw "Nenhum campeão retornado" }
+    if (-not $res.champions -or $res.champions.Count -eq 0) { throw "Nenhum campeao retornado" }
     "OK ($($res.champions.Count) perfis de Pareto calculados)"
 }
 
@@ -55,8 +59,8 @@ $checks += Assert-Check "3. Two-Stage Semantic Switchboard MCP (<5ms)" {
     "OK (Skill: $($res.result.structuredContent.suggested_skill))"
 }
 
-# 4. Des-staging Domínio 6 (Context LEAN & Sandbox)
-$checks += Assert-Check "4. Domínio 6: Compressão LEAN Real" {
+# 4. Des-staging Dominio 6 (Context LEAN & Sandbox)
+$checks += Assert-Check "4. Dominio 6: Compressao LEAN Real" {
     $compressPayload = @{
         jsonrpc = "2.0"
         id = 11
@@ -69,7 +73,7 @@ $checks += Assert-Check "4. Domínio 6: Compressão LEAN Real" {
         }
     } | ConvertTo-Json -Depth 5
     $res = Invoke-RestMethod -Uri "$BaseUrl/mcp" -Method Post -Body $compressPayload -ContentType "application/json; charset=utf-8"
-    if ($res.result.content[0].text -like "*// Comentario*") { throw "Comentário não foi removido na compressão" }
+    if ($res.result.content[0].text -like "*// Comentario*") { throw "Comentario nao foi removido na compressao" }
     "OK (Tokens economizados: $($res.result.structuredContent.tokens_saved))"
 }
 
@@ -78,29 +82,28 @@ $checks += Assert-Check "5. Adaptadores Hermes Desktop Plugin Links" {
     $dir = "$env:LOCALAPPDATA\hermes\desktop-plugins"
     $dash = Join-Path $dir "hermes_dashboard_souls\plugin.yaml"
     $mem = Join-Path $dir "hermes_memory_souls\plugin.yaml"
-    if (-not (Test-Path $dash) -or -not (Test-Path $mem)) { throw "Plugins não linkados no AppData do Hermes" }
+    if (-not (Test-Path $dash) -or -not (Test-Path $mem)) { throw "Plugins nao linkados no AppData do Hermes" }
     "OK (Ambos os manifestos plugin.yaml detectados em $dir)"
 }
 
 # 6. Central souls_config.toml Persistence
-$checks += Assert-Check "6. Configuração Centralizada souls_config.toml" {
+$checks += Assert-Check "6. Configuracao Centralizada souls_config.toml" {
     $cfg = Invoke-RestMethod -Uri "$BaseUrl/api/v1/settings/config"
-    if (-not $cfg.raw_toml -or (-not ($cfg.raw_toml -like "*wddm*" -or $cfg.raw_toml -like "*vram*"))) { throw "Configuração TOML inválida" }
+    if (-not $cfg.raw_toml -or (-not ($cfg.raw_toml -like "*wddm*" -or $cfg.raw_toml -like "*vram*"))) { throw "Configuracao TOML invalida" }
     "OK (Arquivo persistido em $($cfg.path))"
 }
 
 # 7. Esteira de Curadoria Viva do Obsidian
 $checks += Assert-Check "7. Esteira Viva de Curadoria do Obsidian (raw/ -> wiki/)" {
-    $vaultPath = "C:\Users\rosas\OneDrive\Documentos\Obisidian DB"
-    $manifest = Join-Path $vaultPath "wiki\raw_manifest.json"
-    if (-not (Test-Path $manifest)) { throw "Manifesto raw_manifest.json não encontrado" }
+    $manifest = Join-Path $VaultPath "wiki\raw_manifest.json"
+    if (-not (Test-Path $manifest)) { throw "Manifesto raw_manifest.json nao encontrado em $VaultPath" }
     $json = Get-Content $manifest -Raw | ConvertFrom-Json
-    if ($json.total_files -ne 498) { throw "Total de arquivos divergente: $($json.total_files)" }
-    "OK (498 arquivos escaneados com integridade SHA-256)"
+    if ($json.total_files -le 0) { throw "Total de arquivos invalido no manifesto: $($json.total_files)" }
+    "OK ($($json.total_files) arquivos escaneados com integridade SHA-256)"
 }
 
-# 8. Item A: Ponte de Memória Bidirecional MCP & Snapshot Frozen + Recall Adaptativo (Terceira Via)
-$checks += Assert-Check "8. Ponte de Memória Bidirecional L3 (FrozenSnapshot + Recall Adaptativo Terceira Via)" {
+# 8. Item A: Ponte de Memoria Bidirecional MCP & Snapshot Frozen + Recall Adaptativo (Terceira Via)
+$checks += Assert-Check "8. Ponte de Memoria Bidirecional L3 (FrozenSnapshot + Recall Adaptativo Terceira Via)" {
     $pinBody = @{ session_id = "e2e_symbiosis_sess"; force_refresh = $true } | ConvertTo-Json
     $pinRes = Invoke-RestMethod -Uri "$BaseUrl/api/v1/memory/snapshot/pin" -Method Post -Body $pinBody -ContentType "application/json"
     if ($pinRes.status -ne "success" -or -not $pinRes.snapshot.snapshot_id) { throw "Falha ao pinar FrozenMemorySnapshot" }
@@ -127,12 +130,15 @@ $checks += Assert-Check "8. Ponte de Memória Bidirecional L3 (FrozenSnapshot + 
     if ($recExp.mode_used -ne "expanded") { throw "Modo adaptativo esperado: expanded, obtido: $($recExp.mode_used)" }
 
     $ov = Invoke-RestMethod -Uri "$BaseUrl/api/v1/memory/overview"
-    if ($ov.status -ne "success") { throw "Overview de memória falhou" }
+    if ($ov.status -ne "success") { throw "Overview de memoria falhou" }
     "OK (Snapshot: $($pinRes.snapshot.snapshot_id), STABLE=$($ov.stable_count), EVOLVING=$($ov.evolving_count), Adaptive Lean/Expanded OK)"
 }
 
 Write-Host "`n==========================================================" -ForegroundColor Cyan
 $passCount = ($checks | Where-Object { $_.Status -eq "PASS" }).Count
 $totalCount = $checks.Count
-Write-Host " 🏆 RESULTADO FINAL DA SIMBIOSE: $passCount/$totalCount SUBSISTEMAS APROVADOS (100%)" -ForegroundColor Green
+$passPct = if ($totalCount -gt 0) { [Math]::Round(($passCount / $totalCount) * 100, 1) } else { 0.0 }
+$summaryColor = if ($passCount -eq $totalCount) { "Green" } else { "Red" }
+Write-Host " RESULTADO FINAL DA SIMBIOSE: $passCount/$totalCount SUBSISTEMAS APROVADOS (${passPct}%)" -ForegroundColor $summaryColor
 Write-Host "==========================================================" -ForegroundColor Cyan
+if ($passCount -lt $totalCount) { exit 1 }
