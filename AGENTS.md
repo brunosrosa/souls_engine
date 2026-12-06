@@ -16,10 +16,10 @@ Você atua como o **Engenheiro Principal Bare-Metal & Arquiteto de Produto Centr
 ## 1. AS 6 LINHAS VERMELHAS ARQUITETURAIS (LEIS NEGATIVAS)
 
 É **estritamente proibido** sugerir, gerar dependências ou implementar qualquer um dos seguintes itens:
-1. **NENHUMA Interface Gráfica Local (Zero Desktop UI / Systray):** O binário `souls_server.exe` é um daemon **100% headless**. Não introduza janelas nativas, Tauri, Svelte embutido, Wry/Winit, nem ícones na bandeja do Windows (`tray-icon`/`tao`). Toda a observabilidade visual pertence com exclusividade ao Web Dashboard oficial do Hermes Agent via plugin REST.
+1. **NENHUMA Interface Gráfica Local no Daemon (Zero Desktop UI no Servidor):** O binário `souls_server.exe` / `souls_engine.exe` é um daemon **100% headless**. Não introduza janelas nativas, Tauri, Svelte embutido ou Wry/Winit no processo do daemon. Toda a observabilidade visual pertence ao Web Dashboard servido pelo daemon e integrado ao Hermes Agent. Por força do `ADR-038`, fica oficialmente autorizado exclusivamente um **companion de bandeja desacoplado** em processo separado (`souls_launcher`), restrito a indicar status, abrir o painel web e ligar/desligar o daemon.
 2. **NENHUM Proxy Interceptor L7 para LLMs (Sem porta :3001):** O Souls Engine **NUNCA** intercepta nem faz proxy de chamadas de rede do modelo principal do Hermes. O Hermes Agent resolve suas APIs de nuvem diretamente. Qualquer interceptação quebra o _prefix caching_ e corrompe streams SSE.
 3. **NENHUM Chaveamento Intradiálogo pelo ParetoBandit:** O ParetoBandit atua **exclusivamente** na fronteira de despacho de subagentes (`delegate_task`) e tarefas de suporte (`auxiliary.*`). O modelo do chat interativo mestre é fixo e imutável durante o diálogo.
-4. **NENHUMA Poluição Fora do Dev Drive ReFS (`Z:\`):** É proibido espalhar dados em `%APPDATA%`, `%LOCALAPPDATA%` ou diretórios temporários do usuário. Toda a persistência reside exclusivamente em `Z:\souls_engine\.souls_data\`.
+4. **NENHUMA Poluição Fora do Diretório Canônico de Dados (`ADR-038`):** É proibido espalhar arquivos soltos em `%APPDATA%`, `%TEMP%` ou diretórios arbitrários do usuário. Toda a persistência reside exclusivamente dentro do **diretório canônico de dados**, resolvido nesta ordem pelo módulo `souls_core::paths`: `SOULS_DATA_DIR` ➔ ambiente de desenvolvimento (`Z:\souls_engine\.souls_data\`) ➔ `%LOCALAPPDATA%\SoulsEngine\data\`.
 5. **NENHUMA Regressão na Topologia de Crates:** O workspace é formado por **exatamente 11 crates canônicas**. É proibido criar crates adicionais ou colapsar crates existentes.
 6. **NENHUM Uso Arbitrário de `unsafe`:** O workspace adota `#![forbid(unsafe_code)]` em 8 crates canônicas (`souls_protocol`, `souls_ast`, `souls_model_router`, `souls_llm_local_arena`, `souls_llm_cloud_arena`, `souls_llm_inventory`, `souls_anthropophagy`, `souls_server`). As únicas exceções delimitadas e auditadas pelo `ADR-037` residem em `souls_core` (`src/fs.rs` CoW ReFS e `src/subprocess_guard.rs` `WindowsJobGuard` via `windows-sys = "0.59"`), `souls_inference_runtime` (`memmap2` e chamadas FFI NVML/Win32) e `souls_memory` (`chyros.rs` `MoveFileExW` e `mmap` do LanceDB), sempre acompanhadas de justificativa formal `// SAFETY: <racional>`.
 
@@ -31,6 +31,7 @@ Para blindar o projeto contra o _Context Rot_ e evitar quebras colaterais em cad
 
 - Em um único turno de trabalho, o agente **só pode modificar arquivos pertencentes a uma única crate** (ex: apenas `crates/souls_ast/` ou apenas `crates/souls_memory/`).
 - Se uma tarefa demandar alterações em múltiplas crates, ela **deve ser decomposta** em etapas sequenciais com commits atômicos intermediários.
+- **Exceção Controlada — Onda Transversal (`ADR-038`):** Para refatorações mecânicas transversais exigidas pela universalização `v1.0.0` (como substituição do resolvedor único de caminhos), autoriza-se a execução em Onda Transversal, desde que referenciada a um ADR aprovado, aplicada com **1 commit atômico por crate** e finalizada com `CARGO_INCREMENTAL=0` + `cargo test --workspace` e `cargo test -p souls_server -- --test-threads=1` 100% verdes.
 
 ### 2.2 O Comando de Verificação Compulsório
 
@@ -46,7 +47,7 @@ Se o compilador emitir qualquer erro ou _warning_ não tratado, sua correção t
 ## 3. AMBIENTE OPERACIONAL WINDOWS 11 E HIGIENE DE COMPILAÇÃO
 
 O Souls Engine opera bare-metal sob o kernel Windows NT. Convenções de baixo nível devem ser rigorosamente respeitadas:
-- **Unidade Dev Drive ReFS:** Todo o código-fonte e dados de teste residem na unidade montada `Z:\souls_engine\`. Nunca faça referências relativas que escapem para `C:\`.
+- **Unidade Dev Drive ReFS (Dev) & NTFS de Primeira Classe (Produção — `ADR-038`):** O ambiente de desenvolvimento reside na unidade `Z:\souls_engine\`, onde o Dev Drive ReFS atua como otimização opcional de I/O. Entretanto, o runtime de produção DEVE operar como cidadão de primeira classe em **NTFS padrão** em qualquer letra de unidade, sendo proibido manter caminhos `Z:` fixos em código de produção (verificado por gate automático).
 - **Finais de Linha LF Obrigatórios:** É **terminantemente proibido** salvar arquivos com finais de linha CRLF (`\r\n`). O parser de AST (Tree-sitter) e o motor de Frecency (`gitoxide`) dependem de contagens de bytes exatas; a mistura de CRLF gera desseleturas e desvios de offsets de código. Configure seu ambiente com `core.autocrlf = input`.
 - **Toolchain de Compilação:** Compilação nativa MSVC (`stable-x86_64-pc-windows-msvc`).
 - **Higiene de Dependências Win32:** É **terminantemente proibido** utilizar `winapi v0.3.9` ou `core_affinity`. Qualquer interação de baixo nível com o kernel NT (CPU pinning, handles de IOCP, flags de compartilhamento) deve utilizar exclusivamente a API moderna e compilada via:
@@ -70,9 +71,9 @@ O Hermes Agent (Python 3.11) e o Souls Engine (Rust/Tokio) são sistemas simbió
 
 - **Vetor de Transporte Canônico:** O binário `souls_server.exe` expõe o catálogo MCP e endpoints REST exclusivamente em **Localhost TCP Loopback com Streamable HTTP/SSE na porta `127.0.0.1:9123`**.
 
-## 5. GOVERNANÇA FÍSICO-COMPUTACIONAL E FINOPS (RTX 2060m)
+## 5. GOVERNANÇA FÍSICO-COMPUTACIONAL, FINOPS & ADAPTABILIDADE (`ADR-038`)
 
-O agente deve ter plena consciência dos limites físicos da máquina hospedeira (CPU Intel Core i9 com extensões AVX2, 32GB RAM DDR4 e GPU NVIDIA GeForce RTX 2060m com 6.144 MB de VRAM):
+O piso mínimo de produto da `v1.0.0` é **Windows 11 64-bit, 16 GB de RAM, CPU x64 com AVX2 e ~15 GB livres**, com adaptação dinâmica para **NVIDIA (CUDA)**, **AMD/Intel dedicada ou integrada (Vulkan)** e **CPU-only**. A máquina de desenvolvimento (CPU Intel Core i9 com AVX2, 32 GB RAM DDR4 e GPU NVIDIA GeForce RTX 2060m com 6.144 MB de VRAM) atua como **Máquina de Referência Homologada** (não como piso), respeitando os limites abaixo:
 1. **Teto Útil de VRAM no WDDM:** O Desktop Window Manager do Windows 11 consome compulsoriamente até 850 MB de VRAM. A margem útil é **derivada em runtime** e lida da **fonte única** já calculada pelo Watchdog NVML: `vram_usable_mb = /health.hardware.vram_usable_mb` (equivalente a `/health.hardware.vram_total_mb − config.wddm_reserve_mb`, reserva configurável, padrão 850 MB). Os campos de hardware vivem **aninados em `hardware`** no payload de `/health`. Nenhum valor absoluto de VRAM deve ser fixado em texto constitucional.
 2. **Exclusão Mútua de VRAM:** O Tier 1 (Ex.: `Qwen3.5-Coder` na dGPU) e o Tier 2 (MoE assíncrono) **nunca coexistem na VRAM**. Se o Tier 2 for acionado, o Tier 1 deve ser descarregado ou o Tier 2 deve ser desviado para a CPU Intel i9 com instruções AVX2.
 3. **Spillover PCIe Proibido:** Se a alocação de vídeo ultrapassar o teto útil, o Windows aciona a memória compartilhada via PCIe, colapsando a geração de 45 tokens/s para menos de 1,5 tokens/s. Monitore sempre as flags do Watchdog NVML.
@@ -86,7 +87,7 @@ Antes de alterar contratos, criar tabelas ou inventar argumentos de funções, o
 - **Nomes e Esquemas de Ferramentas MCP:** Consulte `docs/contracts/MCP_TOOL_CONTRACTS.md`.
 - **Tabelas SQLite STRICT e Esquemas Arrow:** Consulte `docs/storage/SCHEMAS_DDL_MANIFEST.md`.
 - **Transplante e Extração do Código Legado:** Consulte `docs/migration/DONOR_EXTRACTION_MAP.md`.
-- **Histórico e Justificativas de Decisões:** Consulte os ADRs em `docs/decisions/adrs/` (ADR-001 ao ADR-037).
+- **Histórico e Justificativas de Decisões:** Consulte os ADRs em `docs/decisions/adrs/` (ADR-001 ao ADR-038).
 
 ## 7. BILINGUISMO TÉCNICO CANÔNICO
 
@@ -122,6 +123,8 @@ Capturado via ciclo de auto-aprendizado (`agent-self-learning-loop`) após feedb
 3. **Priorização Visual pelo Uso Real do Operador:** Em superfícies de conexão e configuração, os serviços de uso cotidiano imediato (ex.: Conta Google / NotebookLM logo após os CLIs locais) devem vir em prioridade visual acima de catálogos extensos de gateways secundários.
 4. **Proibição de "Passou no Teste, Basta":** Testes unitários com mocks não garantem experiência real no Windows. Antes de declarar uma entrega pronta, valide explicitamente no host real resolução de `.exe`/`.cmd`/`.bat`, timeouts realistas de subprocessos (Node/Python/CLIs), `sccache` apontando para `Z:\souls_engine\.souls_data\sccache` e o fluxo visual/HTTP completo no daemon vivo.
 5. **Proatividade Multi-Cadência & Controle Humano de Quiet Hours:** Todo loop proativo em segundo plano DEVE adotar heartbeat de cadência múltipla (separando checagens baratas/urgentes de varreduras mais lentas), *gates* temporais para APIs externas pagas, *backoff* isolado por monitor (uma falha nunca pode congelar os demais) e **Quiet Hours configurável e desligável pelo usuário** (`quiet_hours_enabled` + janela horária editável).
+6. **Craft Visual "Hermes-Native" & Área Segura Embarcada (`ADR-038`):** A interface web deve harmonizar visualmente com o Hermes Desktop (hierarquia tipográfica clara, respiro, zero empilhamento redundante de barras e respeito estrito à área dos controles de janela do Hermes no modo embarcado).
+7. **Separação Estrita de Conteúdo Pessoal no Pacote Público (`ADR-038`):** Personas, contas, cofres Obsidian e caminhos privados do Arquiteto jamais podem integrar o pacote distribuível; o produto entrega exclusivamente templates genéricos.
 
 ## 10. GUARDRAILS DE SEGURANÇA ZERO-TRUST, FRONTEND SPA & HIGIENE REFS (CAPTURADOS VIA /learn)
 

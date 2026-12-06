@@ -175,9 +175,17 @@ A jornada da versão 0.5.0 até a 1.0.0 é dividida em **Milestones Sequenciais*
 ├───────────────┼──────────────────────────────────┼───────────────────────────────┤
 │ v0.9.5        │ Souls Anthropophagy & Dossiê 360°│ [CONCLUÍDO] ADR-036 + 104Tools│
 ├───────────────┼──────────────────────────────────┼───────────────────────────────┤
-│ v0.9.6–v0.9.9 │ Revisões, Refinos & Game-Mode    │ Whisper-Quiet SSE/EcoQoS + Fix│
+│ v0.9.6        │ Fundação Modo Produto            │ ADR-038, Paths, NTFS & Bugs   │
 ├───────────────┼──────────────────────────────────┼───────────────────────────────┤
-│ v1.0.0 REAL   │ Universalização & Distribuição   │ Auto-Tuning, Installer 1-Click│
+│ v0.9.7        │ Silício Universal                │ CUDA/Vulkan/CPU + llama Auto  │
+├───────────────┼──────────────────────────────────┼───────────────────────────────┤
+│ v0.9.8        │ Cara de Produto & 23 Telas       │ Hermes-Native + Matriz 4-Dim  │
+├───────────────┼──────────────────────────────────┼───────────────────────────────┤
+│ v0.9.9        │ Primeiro Contato ("WOW")         │ Installer .exe + Onboard LLM  │
+├───────────────┼──────────────────────────────────┼───────────────────────────────┤
+│ v1.0.0-rc     │ Beta Pública & Soak Test         │ Multi-HW + Relatório Anônimo  │
+├───────────────┼──────────────────────────────────┼───────────────────────────────┤
+│ v1.0.0 REAL   │ Lançamento Oficial               │ Auto-Update, Assinatura & Docs│
 └───────────────┴──────────────────────────────────┴───────────────────────────────┘
 ```
 
@@ -671,73 +679,90 @@ flowchart LR
 
 ---
 
-### MILESTONES v0.9.6 a v0.9.9: REVISÕES, REFINAMENTOS, CORREÇÕES & NOVAS FUNCIONALIDADES (CALIBRAÇÃO PRÉ-v1.0)
+### MILESTONE v0.9.6: FUNDAÇÃO MODO PRODUTO (`ADR-038`)
 
-A esteira de resiliência, validação em uso real e refinamento contínuo antes do congelamento e lançamento oficial da versão 1.0.0. Este espaço atua como a câmara de descompressão e calibração fina:
+**Meta para o usuário:** *"O Souls funciona em qualquer pasta e disco NTFS, sem nada preso à máquina do criador."*
 
-#### 1. Ciclo de Estabilização & Baterias de Estresse Concorrente
-* **Testes de Longa Duração (Soak Testing):** Execução do daemon ininterruptamente por dias sob rajadas aleatórias de chamadas de subagentes, telemetria e I/O de disco para comprovar zero leaks de handles Win32, zero leaks de VRAM e zero corrupções no SQLite STRICT WAL.
-* **Stress de Concorrência & Preempção:** Validação da preempção imediata (0 ms) dos micro-cochilos (*Cognitive Catnap*) perante digitação ativa do operador no Windows 11.
-
-#### 2. Incorporação de Feedback do Operador & Resolução de Atritos
-* **Ajuste Fino de UX e Micro-Interações:** Correção de quaisquer atritos de navegação, lentidões de renderização ou inconsistências visuais relatadas pelo usuário durante o uso diário do ecossistema.
-* **Calibração Epistêmica do ParetoBandit:** Ajuste dos hiperparâmetros de recompensa e custo ($E^3$) com base nas rotas reais de despacho de subagentes para maximizar economia e qualidade.
-
-#### 3. Janela de Oportunidade para Novas Funcionalidades do Backlog Canônico
-* **Promoção Seletiva de Recursos Pós-v1:** Espaço estratégico para antecipar funcionalidades de alto valor prático mapeadas no acervo do Canon V7 (§5.3), caso a maturidade das milestones anteriores gere tração adiantada:
-  - *Twilight Mode / Variação Circadiana da Interface;*
-  - *Data & Spreadsheet Canvas em WASM;*
-  - *World-Interaction Observer passivo para compromissos rápidos.*
+1. **Governança & Emendas Constitucionais (`ADR-038`):**
+   * Oficialização do companion de bandeja desacoplado (`LV1`), diretório canônico de dados agnóstico (`LV4`), exceção controlada **Onda Transversal** (`§2.1`), NTFS cidadão de primeira classe (`§3`), piso mínimo de **16 GB RAM** com RTX 2060m como máquina de referência homologada (`§5`) e separação estrita de conteúdo pessoal.
+2. **Resolvedor Único de Pastas (Onda Transversal 1):**
+   * Criação de `souls_core::paths` (`data_dir()`, `config_path()`, `db_dir()`, `logs_dir()`, `models_dir()`, `runtime_dir()`, `google_dir()`, `workspace_root()`).
+   * Confinamento de `validate_refs_path` (`souls_core/src/fs.rs`) em dois domínios válidos (`data_dir()` OU `workspace_root()`), removendo privilégio especial de `Z:`.
+   * Substituição de todos os caminhos `Z:` hardcoded em produção, 1 commit atômico por crate (`souls_core` ➔ `souls_memory` ➔ `souls_inference_runtime` ➔ `souls_llm_local_arena` ➔ `souls_llm_cloud_arena` ➔ `souls_server`), com **teste-guarda automático** falhando se reaparecer `Z:` fora de testes.
+3. **Sistema de Arquivos Adaptativo (NTFS + ReFS):**
+   * Detecção dinâmica de volume via `GetVolumeInformationW`: ReFS Block Cloning apenas em ReFS; em NTFS padrão, snapshots via `VACUUM INTO` / cópia atômica segura e PRAGMAs SQLite de alta vazão (`synchronous=NORMAL`, `mmap_size=268435456`, `temp_store=MEMORY`, `busy_timeout=5000`).
+4. **Quitação de Dívida de Uso Real & CPU Ociosa:**
+   * Correção de `BUG-001` (`name` vs `canonical_name`), `BUG-002` (`staging/inbox/`), eliminação de leitura repetida de TOML em SSE (`/api/v1/telemetry/stream`), triagem dos itens `A1–A10` em `HERMES_BUGS_AND_FEEDBACKS.md` (incluindo avaliação do encoder pt-BR `A10`) e piloto real de `FEEDBACK-001/002` (inferência local + `delegate_task` local).
+5. **Separação do Conteúdo Pessoal:**
+   * Templates públicos limpos de personas (*Assistente Pessoal*, *Estudos & Pesquisa*, *Trabalho & Projetos*), removendo perfis, cofres e contas pessoais do pacote distribuível.
 
 ---
 
-### MILESTONE v1.0.0 REAL: UNIVERSALIZAÇÃO, AUTO-TUNING & DISTRIBUIÇÃO PÚBLICA
+### MILESTONE v0.9.7: SILÍCIO UNIVERSAL (WINDOWS 11 — NVIDIA, AMD, INTEL & CPU)
 
-A consagração do Souls Engine como um produto final robusto, instalável em qualquer máquina Windows 11 com o mínimo de atrito.
+**Meta para o usuário:** *"Ele entende meu computador e baixa sozinho o motor e os modelos certos para o meu hardware."*
 
-#### 1. Universal Hardware Profiler & Adaptabilidade Dinâmica
-* **Agnosticismo de Silício com Piso Homologado:**
-  - **Piso Mínimo Canônico:** RTX 2060m (6GB VRAM), CPU i9 (8C/16T), 32GB RAM.
-  - **Adaptação para Hardwares Superiores (RTX 3060, 4070, 4090, Apple Silicon/DirectML):** O motor aloca automaticamente modelos maiores (7B–14B) e orçamentos maiores de KV-cache (até 64k tokens) sem alterar uma linha de código.
-  - **Adaptação para Hardwares Modestos ou Sem dGPU (CPU Only / Intel iGPU / AMD):** Detecção automática de ausência de VRAM e desvio gracioso de todos os Tiers para instruções AVX2/AVX-512 na CPU, utilizando quantizações ultra-leves (Q4_0, Q3_K_S) e orçamentos de contexto conservadores (4k–8k tokens).
+1. **Profiler de Hardware 2.0 ("Raio-X do PC"):**
+   * Enumeração de todas as GPUs (NVIDIA via NVML; AMD/Intel dedicada ou integrada via spike validado com `windows-sys = "0.59"` — Registro `HardwareInformation.qwMemorySize` + contadores PDH, ou pedido de emenda DXGI se o spike apontar imprecisão), separando VRAM dedicada e memória compartilhada/unificada, além de RAM, CPU (núcleos, AVX2/AVX-512), disco livre e **NPU** (apenas detecção e exibição na v1.0; uso real na v1.1+).
+2. **Faixas Automáticas de Hardware (`HardwareTier`):**
+   * Classificação em *Modo CPU (16 GB+)*, *GPU Integrada / Memória Compartilhada (Vulkan)*, *GPU Dedicada 4–6 GB (referência)*, *GPU Dedicada 8–12 GB* e *GPU Topo de Linha 16 GB+*, ajustando automaticamente quantização, camadas na GPU (`-ngl`), orçamento de contexto e teto de memória.
+3. **Gerenciador Automático de `llama.cpp`:**
+   * Download automático da variante correta (**CUDA 12**, **Vulkan** ou **CPU AVX2**) das Releases oficiais para `<data_dir>/runtime/` com verificação SHA-256 e versão pinada/atualizável pelo painel (pasta do Hermes apenas como fallback).
+4. **Watchdog Agnóstico & Starter Packs Curados:**
+   * Generalização do teto seguro de memória para qualquer fabricante/CPU e pacotes iniciais curados por faixa (modelo principal PT-BR + mini-worker CPU + embedding + voz opcional), exibindo tamanho, licença e retomada HTTP Range antes do download.
 
-#### 2. Zero-Friction Universal Installer (`setup.ps1` & Bootstrapper Nativo)
-* **Requisito Único do Usuário:** Apenas ter o **Hermes Agent Desktop** instalado na máquina.
-* **Automação Completa do Script de Instalação:**
-  1. **Verificação de Ambiente:** Validação do Windows 11, arquitetura x64 e permissões de administrador (UAC pontual para setup).
-  2. **Estrutura de Armazenamento Agnóstica:** Criação automática do diretório de dados `%LOCALAPPDATA%\SoulsEngine\data\` (ou `Z:\souls_engine\.souls_data\` se ambiente dev em Dev Drive).
-  3. **Imunização Automatizada contra o Windows Defender (Zero I/O Throttling):**
-     - Em máquinas comuns com partição NTFS padrão, o Windows Defender realiza varredura síncrona bloqueante sobre arquivos `.db`, `-wal`, `-shm` e diretórios `.lance/`, provocando lentidão e o erro `database is locked (5)`.
-     - O instalador executa compulsoriamente via PowerShell:
-       ```powershell
-       Add-MpPreference -ExclusionPath "$dataDir"
-       Add-MpPreference -ExclusionProcess "souls_engine.exe"
-       ```
-     - Isso anula o impacto do antivírus sobre o SQLite WAL e o LanceDB, replicando o mesmo benefício do *Defender Performance Mode* presente no Dev Drive ReFS em qualquer partição NTFS comum.
-  4. **Tuning de Alta Performance do SQLite para NTFS Comum:**
-     - `PRAGMA synchronous = NORMAL;` (segurança ACID total em WAL, eliminando 90% dos bloqueios síncronos de flush do kernel NT).
-     - `PRAGMA mmap_size = 268435456;` (256 MB de mapped I/O direto via cache de páginas do NT).
-     - `PRAGMA temp_store = MEMORY;` (evita tocar o disco NTFS em tabelas transitórias).
-     - `PRAGMA busy_timeout = 5000;` (resiliência contra concorrência sob rajadas de escrita).
-  5. **Contorno à Ausência de Block Cloning do ReFS:**
-     - No ReFS, a clonagem de arquivos é instantânea via Copy-on-Write (`FSCTL_DUPLICATE_EXTENTS_TO_FILE`). No NTFS, onde a cópia física é byte a byte, o Souls Engine substitui cópias manuais pelo comando nativo online `VACUUM INTO 'snapshot.db'` ou HardLinks NTFS idempotentes para snapshots atômicos sem travar leitores.
-  6. **Opção de Dev Drive ReFS Dinâmico (Windows 11 Build 22621+):**
-     - Para usuários avançados que desejam o teto máximo de I/O, o instalador pode oferecer a criação opcional de um VHDX ReFS de 10GB a 30GB via PowerShell (`Format-Volume -FileSystem ReFS`), mas o sistema opera com 100% de estabilidade no NTFS comum sem qualquer perda de funcionalidade.
-  7. **Symlinks & Junctions Transparentes:** Linkagem do catálogo de modelos `%LOCALAPPDATA%\hermes\models` e instalação dos plugins do Hermes (`hermes_dashboard_souls` e `hermes_memory_souls`).
-  8. **Injeção de Configurações no Hermes:** Configuração idempotente do `config.yaml` do Hermes registrando o Souls Engine como servidor MCP SSE na porta `9123`.
-  9. **Auto-Calibração de Primeiro Boot:** Execução do profiler de hardware, cálculo dos limites de silício e geração do `souls_config.toml` personalizado.
-  10. **Launch & Onboarding:** Inicialização limpa do daemon em segundo plano e abertura automática do Web Dashboard na página de boas-vindas com tour guiado.
+---
 
-#### 3. Arquitetura Agnóstica Cross-Platform (Windows 11 ➔ Linux ➔ macOS)
-O Souls Engine nasce no Windows 11 bare-metal, mas sua arquitetura desacopla a camada de sistema de arquivos e serviços para expansão multiplataforma:
-* **Resolução Dinâmica de Dados (`souls_core::paths`):**
-  - **Windows 11:** `%LOCALAPPDATA%\SoulsEngine\data\` (NTFS com exclusões Defender / ReFS opcional).
-  - **Linux (Ubuntu / Fedora / Arch):** `$XDG_DATA_HOME/souls_engine` (padrão `~/.local/share/souls_engine/`). Compatível nativamente com `ext4` e `btrfs` (que possui `reflink` equivalente ao block cloning do ReFS), gerenciado como daemon via `systemd` (`souls-engine.service`) com suporte a `io_uring`.
-  - **macOS (Apple Silicon):** `~/Library/Application Support/SoulsEngine/`. O sistema de arquivos `APFS` possui *Clone Files* nativo com Copy-on-Write (idêntico ao ReFS), gerenciado via `launchd` (`~/Library/LaunchAgents/com.soulsengine.daemon.plist`) com aceleração Metal no `souls_inference_runtime`.
+### MILESTONE v0.9.8: CARA DE PRODUTO, REDESIGN "HERMES-NATIVE" & AUDITORIA ABA-A-ABA
 
-#### 4. Descomissionamento Total do Legado (`_donor/`)
-* **Remoção Definitiva da Pasta `_donor/`:** Todo o código doador legado em quarentena é permanentemente deletado da árvore git, consolidando a independência arquitetural e autoria 100% nativa do Souls Engine v7.
-* **Selo de Estabilidade Bare-Metal de Produção:** Binários assinados, documentação completa em formato de livro digital/wiki e pacote de release GitHub.
+**Meta para o usuário:** *"Eu entendo cada tela, o visual parece um produto acabado dentro do Hermes e cada filtro e recomendação é confiável."*
+
+1. **Arquitetura de Informação Dual-Mode (Simples / Avançado):**
+   * **Modo Simples (padrão):** 5 áreas do dia a dia — **Início**, **Minha Vida** (Google + Caixa de Aprovações), **Pesquisa** (Pesquisa Profunda + Cadernos), **Meus Modelos** e **Configurações**.
+   * **Modo Avançado (seletor no topo):** libera *Laboratório de Referências* (Antropofagia), *Habilidades & Ferramentas* (Skills & MCP), *Personalidades* (Personas), *Auto-Aprendizado* (Auto-Evolução), *Benchmarks* (Arenas) e *Fila de Subagentes* sem apagar nenhum recurso.
+2. **Redesign Visual "Hermes-Native" & Área Segura Embarcada:**
+   * Correção da integração no Hermes Desktop (`adapters/hermes_dashboard_souls`): respeitar a área segura dos controles de janela (`Minimizar`/`Maximizar`/`Fechar`) no canto superior direito, eliminar a barra extra redundante do plugin e reduzir o empilhamento de 4 faixas no topo para no máximo 1–2 faixas limpas.
+   * Elevação de acabamento visual (hierarquia tipográfica, espaço negativo, redução de bordas/badges ruidosos e paleta harmonizada com o Hermes).
+3. **Auditoria Profunda Aba-a-Aba em 4 Dimensões (`docs/product/UX_AUDIT_MATRIX.md`):**
+   * Revisão exaustiva de todas as **23 superfícies** (14 abas + 9 sub-abas de Configurações) e cada botão/item relevante sob 4 dimensões obrigatórias:
+     1. **Verdade dos Dados, Cálculos, Filtros & Recomendações** (revisão profunda prioritária no **Cloud Arena** e demais abas analíticas: preços, scores, modelos indicados e filtros).
+     2. **Clareza Humana & Zero Jargão** (glossário humano, tooltips *"o que isso muda na minha vida"*, estados vazios educativos e detalhes técnicos recolhidos em `<details class="lab-drawer">`).
+     3. **Craft Visual & Responsividade** (standalone + embarcado no Hermes).
+     4. **Teste Prático Real no Daemon Vivo** (executado no navegador com print e veredito `OK`).
+4. **Base i18n (`pt-BR` ➔ `en`) & Modularização JS:**
+   * Extração de textos da interface para dicionário `pt-BR` preparado para `en` e fatiamento de `dashboard.js` (574 KB) por domínio seguindo o padrão `include_str!` (`ADR-012`).
+
+---
+
+### MILESTONE v0.9.9: PRIMEIRO CONTATO (INSTALADOR `.exe` + ONBOARDING "WOW")
+
+**Meta para o usuário:** *"Baixei o instalador, dei dois cliques e em ~10–15 minutos estava conversando com a minha IA local."*
+
+1. **Instalador `.exe` Universal (Inno Setup Refeito):**
+   * Caminhos 100% relativos no build (`#define SourceRoot`), remoção total de `Z:\` e `Souls_FORGE.vhdx`, instalação padrão sem exigir administrador em `%LOCALAPPDATA%\Programs\SoulsEngine` com dados em `%LOCALAPPDATA%\SoulsEngine\data`.
+   * Pré-checagem humana (Windows 11 x64, 16 GB RAM, AVX2, disco livre), detecção do Hermes com oferta de instalação **1-clique** se ausente e injeção estrutural segura no `config.yaml` (com backup).
+   * Companion de bandeja oficializado, início automático opcional, desinstalador com opção *"Manter meus modelos e dados"* e abertura automática do painel na tela de boas-vindas.
+2. **Onboarding Conversacional "WOW" no Painel Web:**
+   * Boas-vindas ➔ Raio-X humano do computador ➔ Download do `llama.cpp` + Starter Pack com mini-tour interativo ➔ Teste automático relâmpago ➔ **Conversa ao vivo 100% offline conduzida pelo próprio modelo local** (`/v1/chat/completions`, preservando `LV2`/`LV3`) coletando nome, objetivos, estilo e voz opcional ➔ Assistente Google opcional (prints, links diretos e upload `.json` em 1 clique) ➔ Hermes conectado + primeira tarefa útil ao vivo.
+   * Botão opcional **"Ativar Turbo de Desempenho"** (solicita UAC pontual apenas para adicionar exclusões do Windows Defender na pasta de dados e em `souls_engine.exe`).
+3. **Atualização Automática pelo Painel:**
+   * Consulta às Releases do GitHub, resumo das novidades em linguagem humana e execução assistida do novo instalador preservando dados e modelos.
+
+---
+
+### MILESTONE v1.0.0-rc ➔ v1.0.0 REAL: BETA PÚBLICA, ESTABILIDADE & LANÇAMENTO OFICIAL
+
+A consagração do Souls Engine como produto público confiável em Windows 11, com base arquitetural preparada para expansão na `v1.1+`.
+
+1. **Soak Test & Beta Pública (`v1.0.0-rc`):**
+   * Execução contínua multi-dia sob carga sintética (zero leaks de handles Win32/VRAM/RAM, zero corrupção SQLite em NTFS, preempção 0 ms do Catnap).
+   * Botão **"Gerar Relatório da Minha Máquina"** na Beta Pública (anônimo, zero PII, revisável antes do envio em issue) para validar GPUs dedicadas fortes e GPUs AMD/Intel reais fora da máquina de referência.
+2. **Documentação Humana, Licenças & Assinatura Digital:**
+   * `README.md` de produto, *Guia de Início em 5 Minutos*, *FAQ*, *Guia "Algo deu errado?"* e *Compromisso de Privacidade*.
+   * Inventário de licenças de terceiros (`llama.cpp`, `opengrep`, `biome`, `ruff`, `oxlint` e modelos).
+   * Avaliação de assinatura digital do `.exe` (**SignPath Foundation** OSS vs. **Azure Trusted Signing**) para mitigar aviso SmartScreen + pipeline reprodutível em `tools/build_souls_release.ps1` com checksums SHA-256.
+3. **Base Agnóstica Cross-Platform (Preparada para `v1.1+`):**
+   * `souls_core::paths` preparado para resolução futura em Linux (`$XDG_DATA_HOME/souls_engine`, `systemd`, `ext4`/`btrfs`) e macOS (`~/Library/Application Support/SoulsEngine/`, `launchd`, `APFS` CoW + Metal), junto com uso real de NPU, app Google OAuth verificado e tradução completa EN.
 
 ---
 
@@ -988,10 +1013,30 @@ flowchart TD
         DeepAnalysis["Switchboard 19ª Skill + Ponte L2 + _donor/ Extinto"]
     end
 
-    subgraph M100 ["Milestone v1.0.0 (Universalização & Distribuição Pública)"]
-        AutoTuning["Universal Hardware Profiler (NTFS / ReFS / AVX2)"]
-        Installer["One-Click Installer (setup.ps1 + Inno Setup 0.9.5+)"]
-        PublicDist["Pacote Universal Plug-and-Play v1.0.0"]
+    subgraph M096 ["Milestone v0.9.6 (Fundação Modo Produto)"]
+        PathsWave["souls_core::paths + Gate Zero Z:"]
+        NtfsAdaptive["NTFS Adaptativo + Quitação BUGs/A1-A10"]
+        PublicTemplates["Separação Conteúdo Pessoal + ADR-038"]
+    end
+
+    subgraph M097 ["Milestone v0.9.7 (Silício Universal)"]
+        Profiler2["Profiler 2.0 (CUDA + Vulkan + CPU + NPU Info)"]
+        LlamaAuto["Gerenciador llama.cpp + Starter Packs"]
+    end
+
+    subgraph M098 ["Milestone v0.9.8 (Cara de Produto)"]
+        HermesNativeUI["Modo Simples/Avançado + Redesign Hermes-Native"]
+        AuditMatrix["Matriz UX 4 Dimensões (23 Telas + Cloud Arena)"]
+    end
+
+    subgraph M099 ["Milestone v0.9.9 (Primeiro Contato)"]
+        UniversalExe["Instalador .exe Universal + Hermes 1-Clique"]
+        WowOnboard["Onboarding Conversacional LLM Local + Auto-Update"]
+    end
+
+    subgraph M100 ["Milestone v1.0.0-rc -> v1.0.0 (Lançamento Público)"]
+        SoakBeta["Soak Test + Beta Pública (Relatório Anônimo)"]
+        ReleaseV1["Assinatura, Licenças & Docs Humanas v1.0.0"]
     end
 
     v050 --> SkillsHub
@@ -1024,9 +1069,17 @@ flowchart TD
     ShadowProbing --> Anthropophagy
     Anthropophagy --> GlassWindow
     GlassWindow --> DeepAnalysis
-    DeepAnalysis --> AutoTuning
-    AutoTuning --> Installer
-    Installer --> DecomDonor
+    DeepAnalysis --> PathsWave
+    PathsWave --> NtfsAdaptive
+    NtfsAdaptive --> PublicTemplates
+    PublicTemplates --> Profiler2
+    Profiler2 --> LlamaAuto
+    LlamaAuto --> HermesNativeUI
+    HermesNativeUI --> AuditMatrix
+    AuditMatrix --> UniversalExe
+    UniversalExe --> WowOnboard
+    WowOnboard --> SoakBeta
+    SoakBeta --> ReleaseV1
 ```
 
 ---
@@ -1034,11 +1087,12 @@ flowchart TD
 ## 7. DEFINITION OF DONE (DoD) PARA A VERSÃO 1.0 REAL
 
 O Souls Engine só será declarado na versão **1.0.0 Real** quando atender cumulativamente a:
-1. **Instalador Zero-Atrito:** Instalação e calibração automática em um computador Windows 11 virgem apenas com Hermes Agent instalado, sem erros e sem intervenção manual em arquivos JSON/YAML/TOML.
-2. **Auto-Adaptação de Silício:** Execução suave e sem pânico em no mínimo 3 cenários físicos:
-   - GPU NVIDIA com VRAM limitada (RTX 2060m / 3050);
-   - GPU NVIDIA topo de linha (RTX 3090 / 4080 / 4090);
-   - Máquina sem GPU dedicada (CPU-only Intel/AMD com AVX2).
-3. **Catálogo de 60+ MCP Tools:** 100% das ferramentas com validação de tipagem, revelação progressiva via Two-Stage Switchboard e zero impacto em prefix cache do modelo mestre.
-4. **Isolamento de Memória & Privacidade:** Zero vazamento de PII pessoal de saúde/finanças para provedores de nuvem, atestado pelo `PiiRedactor` e testes E2E.
-5. **Zero Monólitos e Zero Código Morto:** Código-fonte limpo, pasta `_donor/` extinta, documentação sincronizada em ADRs e cobertura de testes automatizados superior a 95% em todas as crates.
+1. **Instalador Zero-Atrito:** Instalação completa em VM limpa do Windows 11 (NTFS padrão, sem `Z:`, sem Hermes pré-instalado), sem editar manualmente nenhum arquivo JSON/YAML/TOML.
+2. **Auto-Adaptação de Silício Comprovada:** Execução estável comprovada em:
+   - VM limpa CPU-only (16 GB RAM, testada internamente);
+   - Máquina de referência homologada (RTX 2060m 6 GB + 32 GB RAM);
+   - **≥ 3 relatórios reais da Beta Pública** cobrindo GPUs distintas (incluindo ≥ 1 AMD ou Intel e ≥ 1 GPU com ≥ 12 GB VRAM).
+3. **UX & Dados 100% Auditados:** Todas as 23 superfícies marcadas como `OK` nas 4 dimensões de `docs/product/UX_AUDIT_MATRIX.md`, colisão de janela no Hermes Desktop eliminada e zero jargão técnico na superfície do Modo Simples.
+4. **Onboarding "WOW" Cronometrado:** Do clique no `.exe` até completar a primeira tarefa útil conversando com a IA local em ≤ 15 minutos numa conexão de 50 Mbps.
+5. **Isolamento de Memória & Privacidade:** Zero vazamento de PII de saúde/finanças para provedores de nuvem (atestado pelo `PiiRedactor` e testes E2E) e zero dados pessoais do Arquiteto no pacote distribuível.
+6. **Qualidade & Higiene de Build:** Zero `Z:` em código de produção (gate automático verde), `cargo test --workspace`, `cargo test -p souls_server -- --test-threads=1` e `cargo clippy` limpos, com suíte crítica cobrindo cada uma das 11 crates.
