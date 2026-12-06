@@ -70,7 +70,7 @@ pub struct MpscBatchLogConfig {
 impl Default for MpscBatchLogConfig {
     fn default() -> Self {
         Self {
-            log_file_path: PathBuf::from(r"Z:\souls_engine\.souls_data\logs\souls_raw.log"),
+            log_file_path: crate::paths::default_log_file_path(),
             batch_flush_interval_secs: 5,
             batch_size_threshold: 100,
             channel_capacity: 4096,

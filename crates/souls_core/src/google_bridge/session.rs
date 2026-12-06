@@ -19,22 +19,9 @@ use tracing::{debug, info};
 const GV2_MASTER_SEED: &[u8] = b"SoulsEngineV7_GoogleMultiAccountVault_GV2_MasterKey_2026";
 static NONCE_SEQ: AtomicU64 = AtomicU64::new(1);
 
-/// Resolves the canonical Google data directory (`SOULS_GOOGLE_DATA_DIR`, then `SOULS_DATA_DIR/google`,
-/// falling back to `Z:\souls_engine\.souls_data\google`).
+/// Resolves the canonical Google data directory (`SOULS_GOOGLE_DATA_DIR`, then `<data_dir>/google`).
 pub fn default_google_data_dir() -> PathBuf {
-    if let Ok(dir) = std::env::var("SOULS_GOOGLE_DATA_DIR") {
-        let trimmed = dir.trim();
-        if !trimmed.is_empty() {
-            return PathBuf::from(trimmed);
-        }
-    }
-    if let Ok(data_dir) = std::env::var("SOULS_DATA_DIR") {
-        let trimmed = data_dir.trim();
-        if !trimmed.is_empty() {
-            return PathBuf::from(trimmed).join("google");
-        }
-    }
-    PathBuf::from("Z:\\souls_engine\\.souls_data\\google")
+    crate::paths::google_dir()
 }
 
 /// Generates unpredictable pseudo-random bytes using OS-seeded `RandomState` mixed with SHA-256.
@@ -237,13 +224,13 @@ impl Default for GoogleSessionCredentials {
     }
 }
 
-/// Local encrypted vault persisting session credentials securely on Dev Drive ReFS.
+/// Local encrypted vault persisting session credentials inside the canonical data directory.
 pub struct GoogleSessionVault;
 
 impl GoogleSessionVault {
-    /// Resolves canonical path for google session storage within `.souls_data`.
+    /// Resolves canonical path for google session storage within the canonical data directory.
     pub fn default_vault_path() -> PathBuf {
-        PathBuf::from("Z:\\souls_engine\\.souls_data\\google_sessions.vault")
+        crate::paths::google_vault_path()
     }
 
     /// Encrypts bytes using reversible machine-bound key stream.

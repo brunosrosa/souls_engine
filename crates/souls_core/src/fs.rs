@@ -1,8 +1,8 @@
-//! Bare-metal filesystem primitives and Win32 ReFS Block Cloning wrapper.
+//! Bare-metal filesystem primitives and adaptive Windows ReFS/NTFS support.
 //!
-//! Provides zero-copy, near-instantaneous copy-on-write cloning on Windows 11 Dev Drive ReFS
-//! using low-level NT kernel FSCTL_DUPLICATE_EXTENTS_TO_FILE via windows-sys 0.59.
-//! Prevents SSD write amplification on NVMe drives.
+//! Provides zero-copy copy-on-write cloning on Windows 11 ReFS volumes using
+//! `FSCTL_DUPLICATE_EXTENTS_TO_FILE` via `windows-sys 0.59`, with automatic NTFS
+//! volume detection and canonical workspace/data-dir path confinement (`ADR-038`).
 
 use std::path::{Path, PathBuf};
 use crate::error::CoreError;
@@ -15,9 +15,9 @@ use windows_sys::Win32::Foundation::{
 };
 #[cfg(windows)]
 use windows_sys::Win32::Storage::FileSystem::{
-    CreateFileW, GetDiskFreeSpaceW, GetFileSizeEx, SetEndOfFile, SetFilePointerEx,
-    CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, FILE_BEGIN, FILE_SHARE_DELETE, FILE_SHARE_READ,
-    FILE_SHARE_WRITE, OPEN_EXISTING,
+    CreateFileW, GetDiskFreeSpaceW, GetFileSizeEx, GetVolumeInformationW, SetEndOfFile,
+    SetFilePointerEx, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, FILE_BEGIN, FILE_SHARE_DELETE,
+    FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
 };
 #[cfg(windows)]
 use windows_sys::Win32::System::IO::DeviceIoControl;
@@ -31,76 +31,9 @@ const GENERIC_READ: u32 = 0x80000000;
 #[cfg(windows)]
 const GENERIC_WRITE: u32 = 0x40000000;
 
-/// Retorna a raiz configurada ou detectada do Workspace do Souls Engine.
-///
-/// Hierarquia de resolução (aprovada no RFC-007 e protocolo /grill-me):
-/// 1. Variável de ambiente `SOULS_WORKSPACE_ROOT`
-/// 2. Chave `[workspace] root` em `souls_config.toml` (em `Z:\souls_engine\.souls_data\config` ou `%LOCALAPPDATA%\SoulsEngine\config`)
-/// 3. Diretório de trabalho atual (`std::env::current_dir()`) se contiver `Cargo.toml` ou `.git`
-/// 4. Fallback padrão canônico para Dev Drive ReFS: `Z:\souls_engine`
+/// Returns the configured or detected Souls Engine workspace root (`crate::paths::workspace_root`).
 pub fn get_workspace_root() -> PathBuf {
-    // 1. Variável de ambiente explícita
-    if let Ok(env_root) = std::env::var("SOULS_WORKSPACE_ROOT") {
-        let trimmed = env_root.trim();
-        if !trimmed.is_empty() {
-            return PathBuf::from(trimmed);
-        }
-    }
-
-    // 2. Configuração centralizada souls_config.toml
-    let candidate_configs = [
-        PathBuf::from("Z:/souls_engine/.souls_data/config/souls_config.toml"),
-        dirs_local_config_path(),
-    ];
-    for cfg_path in &candidate_configs {
-        if cfg_path.exists() {
-            if let Ok(content) = std::fs::read_to_string(cfg_path) {
-                for line in content.lines() {
-                    let line_trimmed = line.trim();
-                    if line_trimmed.starts_with("root =") || line_trimmed.starts_with("root=") {
-                        let parts: Vec<&str> = line_trimmed.split('=').collect();
-                        if parts.len() >= 2 {
-                            let raw_val = parts[1].trim().trim_matches('"').trim_matches('\'');
-                            if !raw_val.is_empty() {
-                                return PathBuf::from(raw_val);
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    // 3. Diretório atual ou ancestral que seja raiz de workspace/repositório Git
-    if let Ok(cwd) = std::env::current_dir() {
-        for ancestor in cwd.ancestors() {
-            if ancestor.join(".git").exists() {
-                return ancestor.to_path_buf();
-            }
-            let cargo_toml = ancestor.join("Cargo.toml");
-            if cargo_toml.exists() {
-                if let Ok(txt) = std::fs::read_to_string(&cargo_toml) {
-                    if txt.contains("[workspace]") {
-                        return ancestor.to_path_buf();
-                    }
-                }
-            }
-        }
-        if cwd.join("Cargo.toml").exists() {
-            return cwd;
-        }
-    }
-
-    // 4. Fallback canônico Dev Drive ReFS
-    PathBuf::from("Z:\\souls_engine")
-}
-
-fn dirs_local_config_path() -> PathBuf {
-    if let Ok(local_app_data) = std::env::var("LOCALAPPDATA") {
-        PathBuf::from(local_app_data).join("SoulsEngine\\config\\souls_config.toml")
-    } else {
-        PathBuf::from("C:\\Users\\Default\\AppData\\Local\\SoulsEngine\\config\\souls_config.toml")
-    }
+    crate::paths::workspace_root()
 }
 
 #[derive(Debug, Clone)]
@@ -241,25 +174,40 @@ pub fn resolve_workspace_path<P: AsRef<Path>>(candidate: P) -> Result<PathBuf, C
     Ok(resolved_lex.normalized)
 }
 
-/// Validates that a path is anchored within the canonical Dev Drive partition (`Z:\`)
-/// or contained component-wise within the configured workspace root boundary.
-/// Prevents path leaks into the host system partition (`C:\`) and traversal escapes.
-pub fn validate_refs_path(path: &Path) -> Result<(), CoreError> {
+fn validate_against_canonical_roots(
+    path: &Path,
+    workspace_root: &Path,
+    data_dir: &Path,
+) -> Result<(), CoreError> {
     let lex = normalize_lexical_path(path)?;
-
-    if lex.prefix_upper == "Z:" {
+    let ws_root_lex = normalize_lexical_path(workspace_root)?;
+    if is_component_contained(&lex, &ws_root_lex) {
         return Ok(());
     }
 
-    let ws_root_lex = normalize_lexical_path(&get_workspace_root())?;
-    if ws_root_lex.prefix_upper != "Z:" && is_component_contained(&lex, &ws_root_lex) {
+    let data_dir_lex = normalize_lexical_path(data_dir)?;
+    if is_component_contained(&lex, &data_dir_lex) {
         return Ok(());
     }
 
     Err(CoreError::RefsPathLeakViolation(format!(
-        "Access violation: path '{}' escapes canonical Dev Drive ReFS partition (Z:\\)",
-        path.display()
+        "Access violation: path '{}' escapes canonical workspace ('{}') and data ('{}') boundaries",
+        path.display(),
+        ws_root_lex.normalized.display(),
+        data_dir_lex.normalized.display()
     )))
+}
+
+/// Validates that a path is contained component-wise within the active workspace root
+/// or canonical Souls Engine data directory (`ADR-038`).
+pub fn validate_canonical_path(path: &Path) -> Result<(), CoreError> {
+    validate_against_canonical_roots(path, &crate::paths::workspace_root(), &crate::paths::data_dir())
+}
+
+/// Validates that a path stays within the canonical workspace root or data directory boundary.
+/// Prevents path leaks outside controlled storage and traversal escapes.
+pub fn validate_refs_path(path: &Path) -> Result<(), CoreError> {
+    validate_canonical_path(path)
 }
 
 /// Ensures a directory exists within the ReFS Dev Drive partition.
@@ -287,14 +235,85 @@ impl Drop for AutoHandle {
     }
 }
 
+#[cfg(windows)]
+fn extract_drive_root(path: &Path) -> Option<String> {
+    let raw = path.to_string_lossy();
+    let unified = raw.replace('/', "\\");
+    let stripped = unified.strip_prefix("\\\\?\\").unwrap_or(&unified);
+    if let Some(std::path::Component::Prefix(p)) = Path::new(stripped).components().next() {
+        let prefix = p.as_os_str().to_string_lossy();
+        if !prefix.is_empty() {
+            return Some(format!("{prefix}\\"));
+        }
+    }
+    if let Ok(canon) = std::fs::canonicalize(path) {
+        let c_raw = canon.to_string_lossy();
+        let c_stripped = c_raw.strip_prefix("\\\\?\\").unwrap_or(&c_raw);
+        if let Some(std::path::Component::Prefix(p)) = Path::new(c_stripped).components().next() {
+            let prefix = p.as_os_str().to_string_lossy();
+            if !prefix.is_empty() {
+                return Some(format!("{prefix}\\"));
+            }
+        }
+    }
+    if let Ok(cwd) = std::env::current_dir() {
+        if let Some(std::path::Component::Prefix(p)) = cwd.components().next() {
+            let prefix = p.as_os_str().to_string_lossy();
+            if !prefix.is_empty() {
+                return Some(format!("{prefix}\\"));
+            }
+        }
+    }
+    None
+}
+
+/// Detects whether the volume hosting `path` uses ReFS (supporting `FSCTL_DUPLICATE_EXTENTS_TO_FILE`).
+#[cfg(windows)]
+pub fn is_refs_volume(path: &Path) -> bool {
+    let Some(root) = extract_drive_root(path) else {
+        return false;
+    };
+    let root_wide: Vec<u16> = root.encode_utf16().chain(std::iter::once(0)).collect();
+    let mut fs_name = [0u16; 64];
+
+    // SAFETY: `root_wide` is a valid null-terminated UTF-16 drive root string and `fs_name`
+    // is a writable stack buffer whose capacity is passed via `fs_name.len() as u32`.
+    let ok = unsafe {
+        GetVolumeInformationW(
+            root_wide.as_ptr(),
+            std::ptr::null_mut(),
+            0,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            fs_name.as_mut_ptr(),
+            fs_name.len() as u32,
+        )
+    };
+    if ok == 0 {
+        return false;
+    }
+
+    let nul_pos = fs_name
+        .iter()
+        .position(|&c| c == 0)
+        .unwrap_or(fs_name.len());
+    let fs_str = String::from_utf16_lossy(&fs_name[..nul_pos]);
+    fs_str.eq_ignore_ascii_case("ReFS")
+}
+
+/// Detects whether the volume hosting `path` uses ReFS.
+#[cfg(not(windows))]
+pub fn is_refs_volume(_path: &Path) -> bool {
+    false
+}
+
 /// Queries the filesystem cluster size in bytes for the given drive path.
 #[cfg(windows)]
 fn get_cluster_size(path: &Path) -> u32 {
-    let root = path
-        .components()
-        .next()
-        .map(|c| format!("{}\\", c.as_os_str().to_string_lossy()))
-        .unwrap_or_else(|| "Z:\\".to_string());
+    let Some(root) = extract_drive_root(path) else {
+        return 4096;
+    };
 
     let root_wide: Vec<u16> = root.encode_utf16().chain(std::iter::once(0)).collect();
 
@@ -486,6 +505,14 @@ pub async fn clone_file_refs(src: &Path, dest: &Path) -> Result<(), CoreError> {
 /// transparently falls back to `tokio::fs::copy` to ensure seamless bare-metal reliability.
 #[cfg(windows)]
 pub async fn clone_file_refs(src: &Path, dest: &Path) -> Result<(), CoreError> {
+    if paths_refer_to_same_target(src, dest) {
+        return Ok(());
+    }
+    if !is_refs_volume(src) || !is_refs_volume(dest) {
+        tokio::fs::copy(src, dest).await.map_err(CoreError::Io)?;
+        return Ok(());
+    }
+
     let src_buf = src.to_path_buf();
     let dest_buf = dest.to_path_buf();
     let clone_result = tokio::task::spawn_blocking(move || clone_file_refs_sync(&src_buf, &dest_buf))
@@ -671,6 +698,56 @@ mod tests {
 
         let _ = std::fs::remove_file(&file_path);
         let _ = std::fs::remove_dir(test_dir);
+    }
+
+    #[test]
+    fn test_validate_against_canonical_roots_allows_ntfs_data_dir_and_blocks_escapes() {
+        let ws = Path::new("C:\\Users\\Alice\\Proj");
+        let data = Path::new("C:\\SoulsTest");
+
+        assert!(validate_against_canonical_roots(
+            Path::new("C:\\SoulsTest\\db\\souls_memory.db"),
+            ws,
+            data,
+        )
+        .is_ok());
+        assert!(validate_against_canonical_roots(
+            Path::new("C:\\Users\\Alice\\Proj\\Cargo.toml"),
+            ws,
+            data,
+        )
+        .is_ok());
+        assert!(validate_against_canonical_roots(
+            Path::new("C:\\SoulsTest_evil\\secret.db"),
+            ws,
+            data,
+        )
+        .is_err());
+        assert!(validate_against_canonical_roots(
+            Path::new("C:\\Windows\\notepad.exe"),
+            ws,
+            data,
+        )
+        .is_err());
+        assert!(
+            validate_against_canonical_roots(Path::new("D:\\other\\file.txt"), ws, data).is_err()
+        );
+    }
+
+    #[tokio::test]
+    async fn test_clone_file_refs_works_on_ntfs_tempdir() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let src = tmp.path().join("ntfs_src.bin");
+        let dest = tmp.path().join("ntfs_dest.bin");
+        let payload = b"NTFS_ADAPTIVE_COPY_PAYLOAD_123456";
+        std::fs::write(&src, payload).expect("write src");
+
+        clone_file_refs(&src, &dest)
+            .await
+            .expect("clone_file_refs must work seamlessly on NTFS tempdir");
+
+        let copied = std::fs::read(&dest).expect("read dest");
+        assert_eq!(copied, payload);
     }
 }
 

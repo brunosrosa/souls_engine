@@ -17,6 +17,7 @@ pub mod file_locker;
 pub mod fs;
 pub mod logging;
 pub mod panic;
+pub mod paths;
 pub mod pii_redactor;
 pub mod research;
 pub mod google_bridge;
@@ -40,7 +41,15 @@ pub use file_locker::{
     atomic_write_file_locked, snapsafe_create_snapshot, snapsafe_restore,
     validate_balanced_delimiters,
 };
-pub use fs::{clone_file_refs, ensure_refs_directory, validate_refs_path};
+pub use fs::{
+    clone_file_refs, ensure_refs_directory, is_refs_volume, validate_canonical_path,
+    validate_refs_path,
+};
+pub use paths::{
+    config_dir, config_path, data_dir, db_dir, default_log_file_path, google_dir,
+    google_vault_path, logs_dir, memory_db_path, models_dir, runtime_dir, spool_dir,
+    workspace_root,
+};
 pub use logging::{
     init_tracing, init_tracing_with_mpsc, sanitize_terminal_buffer, LogCommand, MpscBatchLogConfig,
     MpscBatchLogWriter, MpscTracingLayer, RawLogEvent,
