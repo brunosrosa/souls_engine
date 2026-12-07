@@ -195,15 +195,16 @@ impl OrtClassifierEngine {
             candidates.push(user_models.join("gliclass_multilang.onnx"));
             candidates.push(user_models.join("modernbert_embed.onnx"));
         }
+        let models_dir = souls_core::paths::models_dir();
         for dev_path in [
-            "Z:/souls_engine/.souls_data/models/gliclass_multilang.onnx",
-            "Z:/souls_engine/.souls_data/models/modernbert_embed.onnx",
-            ".souls_data/models/gliclass_multilang.onnx",
-            "models/gliclass_multilang.onnx",
-            "../models/gliclass_multilang.onnx",
-            "resources/models/gliclass_multilang.onnx",
+            models_dir.join("gliclass_multilang.onnx"),
+            models_dir.join("modernbert_embed.onnx"),
+            PathBuf::from(".souls_data/models/gliclass_multilang.onnx"),
+            PathBuf::from("models/gliclass_multilang.onnx"),
+            PathBuf::from("../models/gliclass_multilang.onnx"),
+            PathBuf::from("resources/models/gliclass_multilang.onnx"),
         ] {
-            candidates.push(PathBuf::from(dev_path));
+            candidates.push(dev_path);
         }
 
         candidates.into_iter().find(|p| p.exists())

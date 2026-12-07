@@ -114,7 +114,7 @@ impl EphemeralVisionRunner {
             }
         }
 
-        search_roots.push(PathBuf::from(r"Z:\souls_engine\.souls_data\models"));
+        search_roots.push(souls_core::paths::models_dir());
         search_roots.push(PathBuf::from(".souls_data/models"));
 
         if let Ok(local_app_data) = std::env::var("LOCALAPPDATA") {
@@ -511,7 +511,7 @@ impl EphemeralVisionRunner {
             let prompt_dir = image_path
                 .parent()
                 .map(Path::to_path_buf)
-                .unwrap_or_else(|| PathBuf::from(r"Z:\souls_engine\.souls_data\vision_snapshots"));
+                .unwrap_or_else(|| souls_core::paths::data_dir().join("vision_snapshots"));
             let _ = std::fs::create_dir_all(&prompt_dir);
             let p = prompt_dir.join(format!(
                 "souls_vlm_p_{}_{}.txt",

@@ -409,12 +409,12 @@ impl Tier1GenerativeEngine {
             }
         }
         for dev_path in [
-            "Z:/souls_engine/.souls_data/models/qwen2.5-coder-3b-instruct-q4_k_m.gguf",
-            ".souls_data/models/qwen2.5-coder-3b-instruct-q4_k_m.gguf",
-            "models/qwen2.5-coder-3b-instruct-q4_k_m.gguf",
-            "../models/qwen2.5-coder-3b-instruct-q4_k_m.gguf",
+            souls_core::paths::models_dir().join("qwen2.5-coder-3b-instruct-q4_k_m.gguf"),
+            PathBuf::from(".souls_data/models/qwen2.5-coder-3b-instruct-q4_k_m.gguf"),
+            PathBuf::from("models/qwen2.5-coder-3b-instruct-q4_k_m.gguf"),
+            PathBuf::from("../models/qwen2.5-coder-3b-instruct-q4_k_m.gguf"),
         ] {
-            candidates.push(PathBuf::from(dev_path));
+            candidates.push(dev_path);
         }
 
         candidates
@@ -593,10 +593,7 @@ impl Tier1GenerativeEngine {
                 .duration_since(std::time::UNIX_EPOCH)
                 .unwrap_or_default()
                 .as_micros();
-            let scratch_dir = std::env::var("SOULS_DATA_DIR")
-                .map(PathBuf::from)
-                .unwrap_or_else(|_| PathBuf::from(r"Z:\souls_engine\.souls_data"))
-                .join("tmp_prompts");
+            let scratch_dir = souls_core::paths::data_dir().join("tmp_prompts");
             let target_dir = if std::fs::create_dir_all(&scratch_dir).is_ok() {
                 scratch_dir
             } else {

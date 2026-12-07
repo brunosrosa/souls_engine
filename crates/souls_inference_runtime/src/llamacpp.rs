@@ -174,15 +174,16 @@ impl LlamaLogitProber {
                 candidates.push(user_models.join(rel));
             }
         }
+        let models_dir = souls_core::paths::models_dir();
         for dev_path in [
-            "Z:/souls_engine/.souls_data/models/smollm2-135m-q4_k_m.gguf",
-            "Z:/souls_engine/.souls_data/models/gemma-2b-it-q4_k_m.gguf",
-            "Z:/souls_engine/.souls_data/models/phi-4-mini-q4_k_m.gguf",
-            ".souls_data/models/gemma-2b-it-q4_k_m.gguf",
-            "models/gemma-2b-it-q4_k_m.gguf",
-            "../models/gemma-2b-it-q4_k_m.gguf",
+            models_dir.join("smollm2-135m-q4_k_m.gguf"),
+            models_dir.join("gemma-2b-it-q4_k_m.gguf"),
+            models_dir.join("phi-4-mini-q4_k_m.gguf"),
+            PathBuf::from(".souls_data/models/gemma-2b-it-q4_k_m.gguf"),
+            PathBuf::from("models/gemma-2b-it-q4_k_m.gguf"),
+            PathBuf::from("../models/gemma-2b-it-q4_k_m.gguf"),
         ] {
-            candidates.push(PathBuf::from(dev_path));
+            candidates.push(dev_path);
         }
 
         candidates
