@@ -504,13 +504,13 @@ async fn main() -> ExitCode {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use axum::body::{to_bytes, Body};
     use axum::http::{Request, StatusCode};
     use tower::ServiceExt;
 
-    async fn create_test_state() -> AppState {
+    pub(crate) async fn create_test_state() -> AppState {
         std::env::set_var("SOULS_TEST_MODE", "1");
         let memory = SoulsMemoryStore::new_in_memory()
             .await

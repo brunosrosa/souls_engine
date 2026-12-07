@@ -77,6 +77,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/v1/skills/delete", post(dashboard::skills_hub_delete_handler))
         // Milestone v0.6.0 (Delivery 2): Hermes Personas & Governance Inspector Endpoints
         .route("/api/v1/personas/list", get(dashboard::personas_hub_list_handler))
+        .route("/api/v1/personas/templates", get(dashboard::personas_hub_templates_handler))
         .route("/api/v1/personas/detail", get(dashboard::personas_hub_detail_handler))
         .route("/api/v1/personas/avatar", get(dashboard::personas_hub_avatar_handler))
         .route("/api/v1/personas/update", post(dashboard::personas_hub_update_handler))

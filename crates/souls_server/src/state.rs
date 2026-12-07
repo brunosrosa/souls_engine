@@ -7,7 +7,7 @@
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -157,6 +157,9 @@ pub struct AppState {
     shutdown_rx: tokio::sync::watch::Receiver<bool>,
     active_connections: Arc<AtomicUsize>,
     start_time: Instant,
+    telemetry_tx: tokio::sync::broadcast::Sender<String>,
+    telemetry_last_json: Arc<std::sync::RwLock<Option<String>>>,
+    telemetry_collector_started: Arc<AtomicBool>,
 }
 
 impl AppState {
@@ -172,6 +175,7 @@ impl AppState {
             .join("config")
             .join("mcp_governance.json");
         let (shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
+        let (telemetry_tx, _) = tokio::sync::broadcast::channel(32);
         Self {
             memory,
             runtime,
@@ -191,6 +195,9 @@ impl AppState {
             shutdown_rx,
             active_connections: Arc::new(AtomicUsize::new(0)),
             start_time: Instant::now(),
+            telemetry_tx,
+            telemetry_last_json: Arc::new(std::sync::RwLock::new(None)),
+            telemetry_collector_started: Arc::new(AtomicBool::new(false)),
         }
     }
 
@@ -300,5 +307,45 @@ impl AppState {
     #[inline]
     pub fn uptime_secs(&self) -> u64 {
         self.start_time.elapsed().as_secs()
+    }
+
+    /// Subscribes to the shared Whisper-Quiet telemetry broadcast channel.
+    /// Returns `(receiver, cached_last_json, should_spawn_central_collector)`.
+    pub fn subscribe_telemetry(
+        &self,
+    ) -> (
+        tokio::sync::broadcast::Receiver<String>,
+        Option<String>,
+        bool,
+    ) {
+        let rx = self.telemetry_tx.subscribe();
+        let cached = self
+            .telemetry_last_json
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
+        let should_spawn = self
+            .telemetry_collector_started
+            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .is_ok();
+        (rx, cached, should_spawn)
+    }
+
+    /// Caches and broadcasts a serialized telemetry snapshot to all active SSE subscribers.
+    pub fn publish_telemetry_snapshot(&self, payload: String) {
+        {
+            let mut guard = self
+                .telemetry_last_json
+                .write()
+                .unwrap_or_else(|e| e.into_inner());
+            *guard = Some(payload.clone());
+        }
+        let _ = self.telemetry_tx.send(payload);
+    }
+
+    /// Returns the number of currently active SSE telemetry subscribers (0 triggers Whisper-Quiet idle).
+    #[inline]
+    pub fn telemetry_subscriber_count(&self) -> usize {
+        self.telemetry_tx.receiver_count()
     }
 }

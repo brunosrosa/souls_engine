@@ -237,6 +237,84 @@ pub struct ArchivedPersonaItem {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PublicPersonaTemplate {
+    pub id: String,
+    pub slug: String,
+    pub name: String,
+    pub tagline: String,
+    pub template_kind: String,
+    pub is_default: bool,
+    pub accent_color: String,
+    pub description: String,
+}
+
+/// Returns the generic, user-friendly public persona gallery shipped with `v1.0.0` (`ADR-038`).
+pub fn public_persona_templates() -> Vec<PublicPersonaTemplate> {
+    vec![
+        PublicPersonaTemplate {
+            id: "assistente_pessoal".to_string(),
+            slug: "default".to_string(),
+            name: "Assistente Pessoal".to_string(),
+            tagline: "Equilibrado, acolhedor e pronto para o dia a dia".to_string(),
+            template_kind: "personal".to_string(),
+            is_default: true,
+            accent_color: "#8b5cf6".to_string(),
+            description: "Organiza sua rotina, resume textos, responde dúvidas e acompanha tarefas e lembretes com clareza.".to_string(),
+        },
+        PublicPersonaTemplate {
+            id: "estudos".to_string(),
+            slug: "estudos".to_string(),
+            name: "Estudos & Aprendizado".to_string(),
+            tagline: "Aulas claras, resumos enxutos e revisão ativa".to_string(),
+            template_kind: "studies".to_string(),
+            is_default: false,
+            accent_color: "#06b6d4".to_string(),
+            description: "Ajuda a aprender temas novos passo a passo, criar planos de estudo e testar seu entendimento com perguntas.".to_string(),
+        },
+        PublicPersonaTemplate {
+            id: "trabalho".to_string(),
+            slug: "trabalho".to_string(),
+            name: "Trabalho & Projetos".to_string(),
+            tagline: "Reuniões, e-mails, prioridades e planos de ação".to_string(),
+            template_kind: "work".to_string(),
+            is_default: false,
+            accent_color: "#38bdf8".to_string(),
+            description: "Estrutura entregas, redige mensagens profissionais e transforma ideias soltas em planos executáveis.".to_string(),
+        },
+        PublicPersonaTemplate {
+            id: "escrita".to_string(),
+            slug: "escrita".to_string(),
+            name: "Escrita & Criatividade".to_string(),
+            tagline: "Textos autênticos, roteiros e revisão de estilo".to_string(),
+            template_kind: "creative".to_string(),
+            is_default: false,
+            accent_color: "#ec4899".to_string(),
+            description: "Desenvolve ideias originais, aprimora clareza e tom de voz e organiza rascunhos sem perder o seu estilo.".to_string(),
+        },
+        PublicPersonaTemplate {
+            id: "foco".to_string(),
+            slug: "foco".to_string(),
+            name: "Foco & Organização".to_string(),
+            tagline: "Passos pequenos, zero sobrecarga e ritmo gentil".to_string(),
+            template_kind: "focus".to_string(),
+            is_default: false,
+            accent_color: "#f59e0b".to_string(),
+            description: "Quebra tarefas grandes em blocos curtos e realizáveis, evitando dispersão e excesso de estímulos.".to_string(),
+        },
+        PublicPersonaTemplate {
+            id: "programacao".to_string(),
+            slug: "programacao".to_string(),
+            name: "Programação".to_string(),
+            tagline: "Código limpo, leitura cirúrgica e verificação rigorosa".to_string(),
+            template_kind: "coding".to_string(),
+            is_default: false,
+            accent_color: "#10b981".to_string(),
+            description: "Analisa repositórios com precisão, propõe mudanças mínimas e valida tudo com testes automatizados.".to_string(),
+        },
+    ]
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PersonasEcosystemOverview {
     pub hermes_installed: bool,
     pub hermes_root_dir: String,
@@ -251,6 +329,8 @@ pub struct PersonasEcosystemOverview {
     pub recommended_private_provider: String,
     pub personas: Vec<PersonaSummaryRecord>,
     pub archived_personas: Vec<ArchivedPersonaItem>,
+    #[serde(default)]
+    pub public_templates: Vec<PublicPersonaTemplate>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1394,13 +1474,16 @@ fn pick_default_accent_color(slug: &str, configured: Option<String>) -> String {
             return trimmed.to_string();
         }
     }
-    match slug {
-        "default" => "#8b5cf6".to_string(),
-        "financas" => "#10b981".to_string(),
-        "saude" => "#06b6d4".to_string(),
-        "hiperfocos" => "#f59e0b".to_string(),
-        _ => "#38bdf8".to_string(),
+    if slug == "default" {
+        return "#8b5cf6".to_string();
     }
+    const PALETTE: [&str; 6] = [
+        "#38bdf8", "#10b981", "#06b6d4", "#f59e0b", "#ec4899", "#6366f1",
+    ];
+    let hash = slug
+        .bytes()
+        .fold(0usize, |acc, b| acc.wrapping_mul(31).wrapping_add(b as usize));
+    PALETTE[hash % PALETTE.len()].to_string()
 }
 
 fn count_persona_skills(skills_dir: &Path) -> (usize, usize, Vec<PersonaSkillBrief>) {
@@ -1672,6 +1755,7 @@ pub fn scan_personas_ecosystem(roots: &PersonasHubRoots) -> PersonasEcosystemOve
         recommended_private_provider: rec_provider,
         personas,
         archived_personas,
+        public_templates: public_persona_templates(),
     }
 }
 
@@ -2256,6 +2340,9 @@ pub fn build_deterministic_soul_markdown(
     };
 
     let domain_bullets = match template_kind {
+        "personal" => "- Atuar como parceiro confiável do dia a dia, equilibrando acolhimento, clareza e objetividade.\n- Ajudar a organizar rotina, notas, compromissos e dúvidas cotidianas sem jargão técnico.",
+        "work" => "- Estruturar prioridades, pautas de reunião, mensagens profissionais e planos de ação verificáveis.\n- Transformar solicitações amplas em entregas objetivas com próximos passos claros.",
+        "focus" => "- Dividir demandas complexas em passos pequenos e realizáveis, reduzindo sobrecarga cognitiva.\n- Sugerir um único próximo passo concreto de cada vez e celebrar avanços reais.",
         "finance" => "- Auditar receitas, despesas fixas, assinaturas recorrentes e metas de reserva/investimento.\n- Classificar valores confirmados como **FACTO** e projeções futuras como **ESTIMATIVA**.",
         "health" => "- Acompanhar indicadores de sono, energia, exames e hábitos preventivos sem alarmismo.\n- Propor micro-ajustes práticos baseados em evidências e histórico pessoal.",
         "studies" => "- Estruturar planos de estudo em ciclos claros, resumos enxutos e conexões entre conceitos.\n- Testar compreensão com perguntas práticas e registrar sínteses limpas.",

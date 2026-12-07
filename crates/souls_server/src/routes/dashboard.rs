@@ -12,6 +12,8 @@ use std::collections::HashMap;
 use std::convert::Infallible;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::{OnceLock, RwLock};
+use std::time::SystemTime;
 
 use axum::extract::{Path as AxumPath, Query, State};
 use axum::http::{header, StatusCode};
@@ -87,7 +89,7 @@ pub async fn dashboard_icon_handler(AxumPath(color): AxumPath<String>) -> Respon
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 struct FinopsConfigLimits {
     vram_hard_limit_mb: u64,
     gpu_temp_preventive_c: f64,
@@ -95,8 +97,28 @@ struct FinopsConfigLimits {
     vault_path: String,
 }
 
+type FinopsConfigCacheEntry = (PathBuf, Option<SystemTime>, FinopsConfigLimits);
+
+fn finops_limits_cache() -> &'static RwLock<Option<FinopsConfigCacheEntry>> {
+    static CACHE: OnceLock<RwLock<Option<FinopsConfigCacheEntry>>> = OnceLock::new();
+    CACHE.get_or_init(|| RwLock::new(None))
+}
+
 fn read_finops_config_limits() -> FinopsConfigLimits {
     let p = get_config_file_path();
+    let mtime = fs::metadata(&p).ok().and_then(|m| m.modified().ok());
+
+    {
+        let guard = finops_limits_cache()
+            .read()
+            .unwrap_or_else(|e| e.into_inner());
+        if let Some((cached_path, cached_mtime, cached_limits)) = guard.as_ref() {
+            if cached_path == &p && *cached_mtime == mtime {
+                return cached_limits.clone();
+            }
+        }
+    }
+
     let content = if p.exists() {
         fs::read_to_string(&p).unwrap_or_else(|_| get_default_config_toml())
     } else {
@@ -125,26 +147,28 @@ fn read_finops_config_limits() -> FinopsConfigLimits {
         .map(str::trim)
         .filter(|s| !s.is_empty() && Path::new(s).is_dir())
         .map(|s| s.to_string())
-        .or_else(|| {
-            resolve_obsidian_vault_path().map(|p| p.to_string_lossy().to_string())
-        })
-        .unwrap_or_else(|| {
-            let user_profile = std::env::var("USERPROFILE").unwrap_or_else(|_| {
-                std::env::var("HOME").unwrap_or_else(|_| "C:\\Users\\Default".to_string())
-            });
-            format!(r"{}\OneDrive\Documentos\Obsidian DB", user_profile)
-        });
+        .or_else(|| resolve_obsidian_vault_path().map(|v| v.to_string_lossy().to_string()))
+        .unwrap_or_else(|| souls_core::paths::user_notes_dir().to_string_lossy().to_string());
 
-    FinopsConfigLimits {
+    let limits = FinopsConfigLimits {
         vram_hard_limit_mb,
         gpu_temp_preventive_c,
         gpu_temp_throttle_c,
         vault_path,
+    };
+
+    {
+        let mut guard = finops_limits_cache()
+            .write()
+            .unwrap_or_else(|e| e.into_inner());
+        *guard = Some((p, mtime, limits.clone()));
     }
+
+    limits
 }
 
-/// Resolves the active Obsidian vault root dynamically (`OBSIDIAN_VAULT_PATH`, `souls_config.toml`,
-/// standard `%USERPROFILE%\OneDrive\Documentos\Obsidian DB`, or manifest/wiki heuristic scan).
+/// Resolves the active Notes / Obsidian vault root dynamically (`OBSIDIAN_VAULT_PATH`,
+/// `souls_config.toml`, default `Documentos/Souls Engine/Notas`, or existing `wiki/` vault scan).
 pub fn resolve_obsidian_vault_path() -> Option<PathBuf> {
     if let Ok(env_path) = std::env::var("OBSIDIAN_VAULT_PATH") {
         let trimmed = env_path.trim();
@@ -176,21 +200,22 @@ pub fn resolve_obsidian_vault_path() -> Option<PathBuf> {
         }
     }
 
+    let default_notes = souls_core::paths::user_notes_dir();
+    if default_notes.is_dir() {
+        return Some(default_notes);
+    }
+
     let user_profile = std::env::var("USERPROFILE")
         .or_else(|_| std::env::var("HOME"))
         .ok()
         .filter(|s| !s.trim().is_empty())?;
     let base = PathBuf::from(&user_profile);
-    let default_db = base.join("OneDrive").join("Documentos").join("Obsidian DB");
-    if default_db.is_dir() {
-        return Some(default_db);
-    }
 
-    // Dynamic discovery across standard document roots looking for a curated wiki/ tree
+    // Dynamic discovery across standard document roots looking for an existing curated wiki/ tree
     for doc_root in [
-        base.join("OneDrive").join("Documentos"),
-        base.join("Documentos"),
         base.join("Documents"),
+        base.join("Documentos"),
+        base.join("OneDrive").join("Documentos"),
     ] {
         if let Ok(entries) = fs::read_dir(&doc_root) {
             let mut dirs: Vec<PathBuf> = entries
@@ -2304,36 +2329,39 @@ pub async fn vault_sample_note_handler(
             false
         ),
         "deep_research" | "real_vault" => {
-            // Read a real note from the user's actual vault
-            let user_profile = std::env::var("USERPROFILE").unwrap_or_else(|_| {
-                std::env::var("HOME").unwrap_or_else(|_| "C:\\Users\\Default".to_string())
-            });
-            let vault_base = PathBuf::from(&user_profile).join("OneDrive").join("Documentos").join("Obsidian DB");
-            let path_real = vault_base.join("raw").join("deep-researchs").join("BB").join("Ideias de Pesquisa para Aprofundamento.md");
-            if let Ok(c) = fs::read_to_string(&path_real) {
-                let snippet: String = c.lines().take(12).collect::<Vec<_>>().join("\n");
-                (
-                    "Nota Real do Cofre (raw/deep-researchs/BB)",
-                    snippet,
-                    true
-                )
+            let notes_base = resolve_obsidian_vault_path()
+                .unwrap_or_else(souls_core::paths::user_notes_dir);
+            let sample_candidates = [
+                notes_base.join("README.md"),
+                notes_base.join("wiki").join("index.md"),
+            ];
+            let found_snippet = sample_candidates
+                .iter()
+                .find_map(|p| fs::read_to_string(p).ok())
+                .map(|c| c.lines().take(12).collect::<Vec<_>>().join("\n"));
+            if let Some(snippet) = found_snippet {
+                ("Nota das Suas Notas Locais", snippet, true)
             } else {
                 (
-                    "Nota do Cofre (raw/deep-researchs)",
-                    "# Ideias de Pesquisa para Aprofundamento\n- Pipeline RRF no SQLite FTS5\n- Desidratação de AST via Tree-sitter\n- Soberania de Dados e Redação Local de PII\nFontes: [[raw/deep-researchs/ai_systems.md]]".to_string(),
-                    false
+                    "Nota de Exemplo (Pesquisa e Organização)",
+                    "# Ideias de Pesquisa para Aprofundamento\n- Pipeline RRF no SQLite FTS5\n- Desidratação de AST via Tree-sitter\n- Soberania de Dados e Redação Local de PII\nFontes: [[wiki/concepts/ast_dehydration.md]]".to_string(),
+                    false,
                 )
             }
         },
         "law1_violation" => {
-            let user_profile = std::env::var("USERPROFILE").unwrap_or_else(|_| {
-                std::env::var("HOME").unwrap_or_else(|_| "C:\\Users\\Default".to_string())
-            });
-            let fake_path = format!(r#"{}\OneDrive\Documentos\Obsidian DB\raw\financas\2026_01.pdf"#, user_profile);
+            let notes_base = souls_core::paths::user_notes_dir();
+            let fake_path = notes_base
+                .join("raw")
+                .join("documentos")
+                .join("arquivo_protegido.pdf");
             (
                 "Tentativa de Mutação Destrutiva (Violação da Lei 1)",
-                format!(r#"rm -rf "{}" --force (Tentativa de Exclusão de Fonte Bruta)"#, fake_path),
-                false
+                format!(
+                    r#"rm -rf "{}" --force (Tentativa de Exclusão de Fonte Bruta)"#,
+                    fake_path.display()
+                ),
+                false,
             )
         },
         _ => (
@@ -2400,89 +2428,129 @@ pub async fn agents_md_handler(Query(query): Query<AgentsMdQuery>) -> Json<Value
     }
 }
 
-/// Continuous Server-Sent Events (SSE) telemetry stream emitting real-time silicon metrics.
+fn build_telemetry_event_json(state: &AppState) -> String {
+    let limits = read_finops_config_limits();
+
+    let (
+        temp_c,
+        vram_used,
+        vram_total,
+        fan_pct,
+        cpu_fan_rpm,
+        gpu_fan_rpm,
+        gpu_name,
+        cpu_name,
+        power_w,
+        zone_str,
+    ) = {
+        if let Ok(mut wd) = state.runtime.watchdog().lock() {
+            wd.sample_once();
+            let snap = wd.snapshot();
+            let zone = format!("{:?}", snap.operational_zone);
+            (
+                snap.gpu_temp_c,
+                snap.vram_allocated_mb,
+                snap.vram_total_mb,
+                snap.fan_speed_pct,
+                snap.cpu_fan_rpm,
+                snap.gpu_fan_rpm,
+                snap.gpu_name.clone(),
+                snap.cpu_name.clone(),
+                snap.power_usage_w,
+                zone,
+            )
+        } else {
+            (
+                0.0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                "GPU Unavailable".to_string(),
+                "Host CPU".to_string(),
+                0.0,
+                "Unavailable".to_string(),
+            )
+        }
+    };
+
+    json!({
+        "status": "online",
+        "uptime_secs": state.uptime_secs(),
+        "active_connections": state.active_connections(),
+        "gpu_temp_c": temp_c,
+        "gpu_temp_preventive_c": limits.gpu_temp_preventive_c,
+        "gpu_temp_throttle_c": limits.gpu_temp_throttle_c,
+        "vram_used_mb": vram_used,
+        "vram_total_mb": vram_total,
+        "vram_limit_mb": limits.vram_hard_limit_mb,
+        "fan_speed": fan_pct,
+        "cpu_fan_rpm": cpu_fan_rpm,
+        "gpu_fan_rpm": gpu_fan_rpm,
+        "gpu_name": gpu_name,
+        "cpu_name": cpu_name,
+        "cooling_mode": if fan_pct == 0 && gpu_fan_rpm == 0 { "Exaustor + CPU (GPU Fan Off)" } else { "Ativo (PWM)" },
+        "power_w": power_w,
+        "operational_zone": zone_str,
+    })
+    .to_string()
+}
+
+/// Continuous Server-Sent Events (SSE) telemetry stream with Whisper-Quiet single broadcast collector.
 pub async fn telemetry_stream_handler(
     State(state): State<AppState>,
 ) -> Sse<ReceiverStream<Result<Event, Infallible>>> {
     let (tx, rx) = tokio::sync::mpsc::channel(16);
     let mut shutdown_rx = state.subscribe_shutdown();
+    let (mut bcast_rx, cached, should_spawn) = state.subscribe_telemetry();
 
+    if should_spawn {
+        let collector_state = state.clone();
+        let mut collector_shutdown = state.subscribe_shutdown();
+        tokio::spawn(async move {
+            let mut interval = tokio::time::interval(std::time::Duration::from_millis(1500));
+            interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+            loop {
+                tokio::select! {
+                    _ = collector_shutdown.changed() => break,
+                    _ = interval.tick() => {}
+                }
+                if collector_state.telemetry_subscriber_count() == 0 {
+                    continue;
+                }
+                let payload = build_telemetry_event_json(&collector_state);
+                collector_state.publish_telemetry_snapshot(payload);
+            }
+        });
+    }
+
+    let initial_state = state.clone();
     tokio::spawn(async move {
-        let mut interval = tokio::time::interval(std::time::Duration::from_millis(1500));
+        let first_payload = cached.unwrap_or_else(|| {
+            let s = build_telemetry_event_json(&initial_state);
+            initial_state.publish_telemetry_snapshot(s.clone());
+            s
+        });
+        if tx.send(Ok(Event::default().data(first_payload))).await.is_err() {
+            return;
+        }
+
         loop {
             tokio::select! {
                 _ = shutdown_rx.changed() => break,
-                _ = interval.tick() => {}
-            }
-            let limits = read_finops_config_limits();
-
-            let (
-                temp_c,
-                vram_used,
-                vram_total,
-                fan_pct,
-                cpu_fan_rpm,
-                gpu_fan_rpm,
-                gpu_name,
-                cpu_name,
-                power_w,
-                zone_str,
-            ) = {
-                if let Ok(mut wd) = state.runtime.watchdog().lock() {
-                    wd.sample_once();
-                    let snap = wd.snapshot();
-                    let zone = format!("{:?}", snap.operational_zone);
-                    (
-                        snap.gpu_temp_c,
-                        snap.vram_allocated_mb,
-                        snap.vram_total_mb,
-                        snap.fan_speed_pct,
-                        snap.cpu_fan_rpm,
-                        snap.gpu_fan_rpm,
-                        snap.gpu_name.clone(),
-                        snap.cpu_name.clone(),
-                        snap.power_usage_w,
-                        zone,
-                    )
-                } else {
-                    (
-                        0.0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        "GPU Unavailable".to_string(),
-                        "Host CPU".to_string(),
-                        0.0,
-                        "Unavailable".to_string(),
-                    )
+                _ = tx.closed() => break,
+                msg = bcast_rx.recv() => {
+                    match msg {
+                        Ok(payload) => {
+                            if tx.send(Ok(Event::default().data(payload))).await.is_err() {
+                                break;
+                            }
+                        }
+                        Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                        Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+                    }
                 }
-            };
-
-            let data = json!({
-                "status": "online",
-                "uptime_secs": state.uptime_secs(),
-                "active_connections": state.active_connections(),
-                "gpu_temp_c": temp_c,
-                "gpu_temp_preventive_c": limits.gpu_temp_preventive_c,
-                "gpu_temp_throttle_c": limits.gpu_temp_throttle_c,
-                "vram_used_mb": vram_used,
-                "vram_total_mb": vram_total,
-                "vram_limit_mb": limits.vram_hard_limit_mb,
-                "fan_speed": fan_pct,
-                "cpu_fan_rpm": cpu_fan_rpm,
-                "gpu_fan_rpm": gpu_fan_rpm,
-                "gpu_name": gpu_name,
-                "cpu_name": cpu_name,
-                "cooling_mode": if fan_pct == 0 && gpu_fan_rpm == 0 { "Exaustor + CPU (GPU Fan Off)" } else { "Ativo (PWM)" },
-                "power_w": power_w,
-                "operational_zone": zone_str,
-            });
-
-            let event = Event::default().data(data.to_string());
-            if tx.send(Ok(event)).await.is_err() {
-                break;
             }
         }
     });
@@ -2545,10 +2613,8 @@ fn get_config_file_path() -> PathBuf {
 }
 
 fn get_default_config_toml() -> String {
-    let user_profile = std::env::var("USERPROFILE").unwrap_or_else(|_| {
-        std::env::var("HOME").unwrap_or_else(|_| "C:\\Users\\Default".to_string())
-    });
-    let escaped_vault_path = format!(r"{}\OneDrive\Documentos\Obsidian DB", user_profile).replace('\\', r"\\");
+    let default_notes = souls_core::paths::user_notes_dir();
+    let escaped_vault_path = default_notes.to_string_lossy().replace('\\', r"\\");
     let default_vram_limit = souls_llm_local_arena::default_wddm_usable_vram_mb().round() as u64;
 
     format!(r#"# souls_config.toml — SSOT de Configuração e Governança do Souls Engine
@@ -2638,14 +2704,21 @@ pub async fn get_config_handler() -> Json<Value> {
     let user_profile = std::env::var("USERPROFILE").unwrap_or_else(|_| {
         std::env::var("HOME").unwrap_or_else(|_| "C:\\Users\\Default".to_string())
     });
-    let default_onedrive_vault_path = format!(r"{}\OneDrive\Documentos\Obsidian DB", user_profile);
-    let default_local_vault_path = format!(r"{}\Documents\Souls_Vault", user_profile);
+    let default_notes_path = souls_core::paths::user_notes_dir().to_string_lossy().to_string();
+    let recommended_models_dir = souls_core::paths::recommended_user_models_dir()
+        .to_string_lossy()
+        .to_string();
+    let documents_in_onedrive =
+        souls_core::paths::is_path_inside_onedrive(&souls_core::paths::user_documents_dir());
     let default_souls_data_path = souls_core::paths::data_dir().to_string_lossy().to_string();
 
     let host_defaults = json!({
         "user_profile": user_profile,
-        "default_onedrive_vault_path": default_onedrive_vault_path,
-        "default_local_vault_path": default_local_vault_path,
+        "default_notes_path": default_notes_path,
+        "default_onedrive_vault_path": default_notes_path,
+        "default_local_vault_path": default_notes_path,
+        "recommended_models_dir": recommended_models_dir,
+        "documents_in_onedrive": documents_in_onedrive,
         "default_souls_data_path": default_souls_data_path,
     });
 
@@ -3401,6 +3474,16 @@ pub struct PersonaArchiveRequest {
 pub struct PersonaRollbackRequest {
     pub slug: String,
     pub snapshot_id: String,
+}
+
+/// Returns the generic, ready-to-use public persona template gallery (`ADR-038`).
+pub async fn personas_hub_templates_handler() -> Json<Value> {
+    let templates = crate::personas_hub::public_persona_templates();
+    Json(json!({
+        "status": "success",
+        "count": templates.len(),
+        "templates": templates
+    }))
 }
 
 /// Scans all active and archived Hermes Personas along with Governance & Privacy scores.
@@ -5026,15 +5109,8 @@ pub async fn system_storage_provision_handler(
 /// Handler do endpoint POST /api/v1/system/vault/validate
 /// Valida a conformidade da estrutura do cofre Obsidian
 pub async fn system_vault_validate_handler() -> Json<serde_json::Value> {
-    let default_vault = resolve_obsidian_vault_path().unwrap_or_else(|| {
-        let user_profile = std::env::var("USERPROFILE").unwrap_or_else(|_| {
-            std::env::var("HOME").unwrap_or_else(|_| "C:\\Users\\Default".to_string())
-        });
-        std::path::PathBuf::from(format!(
-            r"{}\OneDrive\Documentos\Obsidian DB",
-            user_profile
-        ))
-    });
+    let default_vault = resolve_obsidian_vault_path()
+        .unwrap_or_else(souls_core::paths::user_notes_dir);
 
     let checks = [
         ("raw", default_vault.join("raw").exists()),
@@ -5065,16 +5141,76 @@ mod tests {
     #[test]
     fn test_get_default_config_toml_dynamic_and_correct_spelling() {
         let toml_str = get_default_config_toml();
-        assert!(toml_str.contains("Obsidian DB"), "TOML must contain correctly spelled 'Obsidian DB'");
-        let forbidden_typo = format!("{}isidian", "Ob");
-        assert!(!toml_str.contains(&forbidden_typo), "TOML must NOT contain misspelled word");
+        let expected_notes = souls_core::paths::user_notes_dir()
+            .to_string_lossy()
+            .replace('\\', r"\\");
+        assert!(
+            toml_str.contains(&expected_notes),
+            "TOML must point [obsidian].vault_path to agnostic user_notes_dir()"
+        );
+        assert!(
+            !toml_str.contains("Obsidian DB"),
+            "Default public config must NOT hardcode personal 'Obsidian DB' path"
+        );
         let forbidden_author = format!("Users\\{}", "rosas");
         assert!(!toml_str.contains(&forbidden_author), "TOML must NOT contain hardcoded author user");
-        let user_profile = std::env::var("USERPROFILE").unwrap_or_else(|_| {
-            std::env::var("HOME").unwrap_or_else(|_| "C:\\Users\\Default".to_string())
-        });
-        let expected_part = format!(r"{}\OneDrive\Documentos\Obsidian DB", user_profile).replace('\\', r"\\");
-        assert!(toml_str.contains(&expected_part), "TOML must contain dynamic user profile path");
+    }
+
+    #[test]
+    fn test_finops_limits_cache_returns_consistent_snapshot() {
+        let a = read_finops_config_limits();
+        let b = read_finops_config_limits();
+        assert_eq!(a, b);
+    }
+
+    #[tokio::test]
+    async fn test_public_persona_templates_and_agnostic_sample_note() {
+        let resp = personas_hub_templates_handler().await.0;
+        let templates = resp["templates"].as_array().expect("templates array");
+        assert_eq!(templates.len(), 6);
+        assert_eq!(
+            templates.iter().filter(|t| t["is_default"] == true).count(),
+            1
+        );
+        let raw_json = resp.to_string().to_ascii_lowercase();
+        for personal in ["financas", "saude", "hiperfocos", "bruno", "rosas"] {
+            assert!(
+                !raw_json.contains(personal),
+                "Public persona gallery must not contain personal slug '{personal}'"
+            );
+        }
+
+        let sample = vault_sample_note_handler(Query(VaultSampleQuery {
+            category: Some("deep_research".to_string()),
+        }))
+        .await
+        .0;
+        let sample_str = sample.to_string();
+        assert!(!sample_str.contains("deep-researchs/BB"));
+        assert!(!sample_str.contains("Obsidian DB"));
+    }
+
+    #[tokio::test]
+    async fn test_whisper_quiet_telemetry_broadcast_subscriber_lifecycle() {
+        let state = crate::tests::create_test_state().await;
+        assert_eq!(state.telemetry_subscriber_count(), 0);
+
+        let (rx1, _, spawn1) = state.subscribe_telemetry();
+        assert!(spawn1, "First subscriber must request spawning central collector");
+        assert_eq!(state.telemetry_subscriber_count(), 1);
+
+        let (rx2, _, spawn2) = state.subscribe_telemetry();
+        assert!(!spawn2, "Second subscriber must reuse existing central collector");
+        assert_eq!(state.telemetry_subscriber_count(), 2);
+
+        state.publish_telemetry_snapshot("{\"status\":\"online\"}".to_string());
+        let (_, cached, _) = state.subscribe_telemetry();
+        assert_eq!(cached.as_deref(), Some("{\"status\":\"online\"}"));
+
+        drop(rx1);
+        drop(rx2);
+        // Only the temporary 3rd subscriber dropped above; verify 0 when all dropped.
+        assert_eq!(state.telemetry_subscriber_count(), 0);
     }
 }
 
