@@ -665,6 +665,61 @@ pub struct PseudonymizeResponseDto {
     pub dry_run: bool,
 }
 
+// ============================================================================
+// 7. Host Resource Governor & Backpressure Telemetry (`v0.9.7+1`)
+// ============================================================================
+
+/// Sustained resource pressure tier across host CPU, GPU, thermals, and RAM.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum HostPressureState {
+    /// Host resources are genuinely idle below all thresholds (drains deferred work cleanly).
+    #[default]
+    Quiet,
+    /// Interactive or moderate background load: permits lightweight checks only.
+    Active,
+    /// Sustained CPU/GPU/thermal/RAM pressure: defers non-urgent background loops.
+    HeavyLoad,
+}
+
+impl HostPressureState {
+    #[must_use]
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Quiet => "quiet",
+            Self::Active => "active",
+            Self::HeavyLoad => "heavy_load",
+        }
+    }
+}
+
+/// Summary of a coalesced background task currently deferred until host `Quiet`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeferredTaskSummaryDto {
+    pub task_key: String,
+    pub priority: u8,
+    pub defer_count: u32,
+    pub reason_pt: String,
+    pub deferred_since_epoch: i64,
+}
+
+/// Live telemetry snapshot exposed by `HostResourceGovernor`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ResourceGovernorSnapshotDto {
+    pub pressure_state: HostPressureState,
+    pub host_cpu_load_pct: f32,
+    pub host_cpu_ema_pct: f32,
+    pub gpu_util_pct: f32,
+    pub gpu_temp_c: f32,
+    pub ram_free_pct: f32,
+    pub ram_available_mb: u64,
+    pub ram_total_mb: u64,
+    pub quiet_streak_secs: u64,
+    pub hysteresis_secs: u64,
+    pub deferred_tasks: Vec<DeferredTaskSummaryDto>,
+    pub reason_pt: String,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -737,5 +792,31 @@ mod tests {
         let encoded = serde_json::to_string(&resp).expect("serialize");
         let decoded: PseudonymizeResponseDto = serde_json::from_str(&encoded).expect("deserialize");
         assert_eq!(decoded, resp);
+
+        let gov = ResourceGovernorSnapshotDto {
+            pressure_state: HostPressureState::HeavyLoad,
+            host_cpu_load_pct: 62.5,
+            host_cpu_ema_pct: 54.0,
+            gpu_util_pct: 71.0,
+            gpu_temp_c: 69.5,
+            ram_free_pct: 28.0,
+            ram_available_mb: 9100,
+            ram_total_mb: 32574,
+            quiet_streak_secs: 0,
+            hysteresis_secs: 20,
+            deferred_tasks: vec![DeferredTaskSummaryDto {
+                task_key: "catnap_micro_slice".to_string(),
+                priority: 3,
+                defer_count: 2,
+                reason_pt: "CPU EMA em 54.0%".to_string(),
+                deferred_since_epoch: 1_765_000_000,
+            }],
+            reason_pt: "CPU ou GPU sob carga contínua".to_string(),
+        };
+        let gov_json = serde_json::to_string(&gov).expect("serialize gov");
+        let gov_dec: ResourceGovernorSnapshotDto =
+            serde_json::from_str(&gov_json).expect("deserialize gov");
+        assert_eq!(gov_dec, gov);
+        assert_eq!(gov_dec.pressure_state.as_str(), "heavy_load");
     }
 }
