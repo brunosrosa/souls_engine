@@ -10,6 +10,8 @@
 
 pub mod cohomology;
 pub mod constrained;
+pub mod dxgi_probe;
+pub mod embeddings;
 pub mod error;
 pub mod gguf_mmap;
 pub mod healing;
@@ -30,6 +32,14 @@ pub use cohomology::{
 pub use constrained::{
     ByteMask, GbnfGrammarGenerator, JsonParserState, StreamConstraintDecoder,
 };
+pub use dxgi_probe::{
+    classify_gpu_kind, classify_hardware_tier, detect_npu_info, enumerate_gpu_adapters,
+    query_disk_space_info, recommend_backend_for_adapter,
+};
+pub use embeddings::{
+    discover_local_embedding_model, infer_pooling_for_model, truncate_mrl_and_l2_normalize,
+    EmbeddingServerConfig, LocalEmbeddingProvider, ManagedEmbeddingServer,
+};
 pub use error::InferenceError;
 pub use gguf_mmap::{
     inspect_gguf_metadata_o1, parse_gguf_slice, BoundedGgufPool, GgufMappedReader,
@@ -37,10 +47,11 @@ pub use gguf_mmap::{
 };
 pub use healing::heal_json_response;
 pub use inference::{
-    get_or_compile_grammar, gpu_execution_lock, grammar_cache, resolve_llama_bench_binary,
-    resolve_llama_cli_binary, resolve_llama_completion_binary, CompiledGrammar,
-    GenOutput, GenParams, HardwareProfileMetrics, KvCacheConfig, KvCacheType,
-    Tier1GenerativeEngine,
+    get_or_compile_grammar, gpu_execution_lock, grammar_cache, is_auxiliary_gguf_artifact_public,
+    resolve_llama_bench_binary, resolve_llama_cli_binary, resolve_llama_completion_binary,
+    resolve_llama_server_binary, resolve_llamacpp_binary_for_backend, resolve_latest_llamacpp_binary,
+    runtime_dir, CompiledGrammar, GenOutput, GenParams, HardwareProfileMetrics, KvCacheConfig,
+    KvCacheType, Tier1GenerativeEngine,
 };
 pub use llamacpp::{
     LlamaBatchLayout, LlamaLogitProber, LogitProbingOutput,
@@ -52,8 +63,9 @@ pub use minions::{
 };
 pub use nvml::{
     compute_thermodynamic_barrier, current_process_ram_mb, evaluate_operational_zone,
-    get_idle_seconds, query_system_ram_mb, GpuTelemetrySnapshot, HardwareSnapshot, HardwareWatchdog,
-    OperationalZone, RTX_2060M_VRAM_TOTAL_MB, simulated_rtx2060m_snapshot,
+    evaluate_operational_zone_agnostic, get_idle_seconds, query_system_ram_mb,
+    GpuTelemetrySnapshot, HardwareSnapshot, HardwareWatchdog, OperationalZone,
+    RTX_2060M_VRAM_TOTAL_MB, simulated_rtx2060m_snapshot,
 };
 pub use onnx::{
     ClassificationLabel, ClassificationOutput, OrtClassifierEngine, OrtSessionBuilder,
@@ -70,8 +82,9 @@ pub use vision_ephemeral::{
 };
 pub use warm_server::{
     compute_warm_server_plan, compute_warm_server_plan_with_alias,
-    probe_local_llama_server_health, strip_windows_unc_prefix, ManagedLlamaServer,
-    WarmServerConfig, WarmServerLaunchPlan, WarmServerStatus,
+    compute_warm_server_plan_with_config, parse_kv_cache_type, probe_local_llama_server_health,
+    strip_windows_unc_prefix, ManagedLlamaServer, WarmServerConfig, WarmServerLaunchPlan,
+    WarmServerStatus,
 };
 pub use souls_protocol::{
     DynamicReasoningRecommendation, ProviderReasoningPayloads, ReasoningEffortLevel,

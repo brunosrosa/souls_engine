@@ -467,7 +467,40 @@ pub fn evaluate_operational_zone(
     }
 }
 
-/// Hardware Watchdog managing NVML telemetry and EWMA smoothing.
+/// Evaluates operational zone scaling thresholds proportionally to `vram_total_mb`
+/// so GPUs of any capacity (or iGPUs) are governed accurately without RTX 2060m constants.
+pub fn evaluate_operational_zone_agnostic(
+    gpu_temp_c: f32,
+    projected_temp_c: f32,
+    vram_free_mb: u32,
+    vram_total_mb: u32,
+) -> OperationalZone {
+    if vram_total_mb == 0 {
+        return if gpu_temp_c >= THERMAL_CRITICAL_C {
+            OperationalZone::Critical
+        } else if gpu_temp_c >= THERMAL_NOMINAL_MAX_C || projected_temp_c >= THERMAL_CRITICAL_C {
+            OperationalZone::Preventive
+        } else {
+            OperationalZone::Nominal
+        };
+    }
+
+    let critical_floor = (vram_total_mb / 8).clamp(400, VRAM_FREE_CRITICAL_MB);
+    let nominal_floor = (vram_total_mb / 4).clamp(700, VRAM_FREE_NOMINAL_MIN_MB);
+
+    if vram_free_mb <= critical_floor || gpu_temp_c >= THERMAL_CRITICAL_C {
+        OperationalZone::Critical
+    } else if vram_free_mb <= nominal_floor
+        || gpu_temp_c >= THERMAL_NOMINAL_MAX_C
+        || projected_temp_c >= THERMAL_CRITICAL_C
+    {
+        OperationalZone::Preventive
+    } else {
+        OperationalZone::Nominal
+    }
+}
+
+/// Hardware Watchdog managing NVML/DXGI telemetry and EWMA smoothing.
 #[derive(Debug)]
 pub struct HardwareWatchdog {
     last_temp_c: f32,
@@ -476,13 +509,14 @@ pub struct HardwareWatchdog {
     vram_ewma_mb: f32,
     current_snapshot: GpuTelemetrySnapshot,
     nvml_available: bool,
+    dxgi_gpu_active: bool,
     packed_state: Arc<AtomicU64>,
 }
 
 impl HardwareWatchdog {
-    /// Creates a new watchdog instance, safely probing NVML via Windows API.
+    /// Creates a new watchdog instance, safely probing NVML and DXGI fallback.
     pub fn new() -> Self {
-        let (nvml_available, initial_snapshot) = Self::probe_nvml_safe();
+        let (nvml_available, dxgi_gpu_active, initial_snapshot) = Self::probe_universal_safe();
         let packed = Arc::new(AtomicU64::new(Self::pack_state(
             initial_snapshot.vram_allocated_mb,
             initial_snapshot.gpu_temp_c,
@@ -496,6 +530,7 @@ impl HardwareWatchdog {
             vram_ewma_mb: initial_snapshot.vram_allocated_mb as f32,
             current_snapshot: initial_snapshot,
             nvml_available,
+            dxgi_gpu_active,
             packed_state: packed,
         }
     }
@@ -538,8 +573,69 @@ impl HardwareWatchdog {
             vram_ewma_mb: initial_vram_allocated_mb as f32,
             current_snapshot: snapshot,
             nvml_available: false,
+            dxgi_gpu_active: false,
             packed_state: packed,
         }
+    }
+
+    /// Probes NVML first (for NVIDIA thermal/power/VRAM), then falls back to universal DXGI (AMD/Intel).
+    fn probe_universal_safe() -> (bool, bool, GpuTelemetrySnapshot) {
+        let (nvml_ok, snap) = Self::probe_nvml_safe();
+        if nvml_ok {
+            return (true, false, snap);
+        }
+        let gpus = crate::dxgi_probe::enumerate_gpu_adapters();
+        let chosen = gpus
+            .iter()
+            .filter(|g| g.kind == souls_protocol::GpuKind::Dedicated)
+            .max_by_key(|g| g.dedicated_vram_mb)
+            .or_else(|| {
+                gpus.iter()
+                    .filter(|g| g.kind == souls_protocol::GpuKind::Integrated)
+                    .max_by_key(|g| g.budget_mb.max(g.shared_memory_mb))
+            });
+        if let Some(gpu) = chosen {
+            let total_mb = if gpu.kind == souls_protocol::GpuKind::Dedicated {
+                gpu.dedicated_vram_mb as u32
+            } else {
+                gpu.budget_mb.max(gpu.shared_memory_mb) as u32
+            };
+            let used_mb = if gpu.kind == souls_protocol::GpuKind::Dedicated {
+                gpu.dedicated_used_mb as u32
+            } else {
+                gpu.shared_used_mb as u32
+            };
+            let free_mb = total_mb.saturating_sub(used_mb);
+            let zone = evaluate_operational_zone_agnostic(45.0, 45.0, free_mb, total_mb);
+            info!(
+                gpu = %gpu.name,
+                total_mb,
+                free_mb,
+                "DXGI Universal Hardware Watchdog initialized on non-NVML GPU."
+            );
+            return (
+                false,
+                true,
+                GpuTelemetrySnapshot {
+                    gpu_name: gpu.name.clone(),
+                    cpu_name: query_host_cpu_name(),
+                    gpu_temp_c: 0.0,
+                    projected_temp_c: 0.0,
+                    vram_allocated_mb: used_mb,
+                    vram_free_mb: free_mb,
+                    vram_total_mb: total_mb,
+                    fan_speed_pct: 0,
+                    cpu_fan_rpm: 0,
+                    gpu_fan_rpm: 0,
+                    power_usage_w: 0.0,
+                    temp_ewma_rate: 0.0,
+                    vram_ewma_mb: used_mb as f32,
+                    operational_zone: zone,
+                    barrier_phi: 0.0,
+                },
+            );
+        }
+        (false, false, snap)
     }
 
     /// Safely attempts to probe NVML without crashing if DLL or device is absent.
@@ -652,7 +748,12 @@ impl HardwareWatchdog {
         let (zone, barrier) = if vram_total_mb == 0 {
             (OperationalZone::Nominal, 0.0)
         } else {
-            let z = evaluate_operational_zone(gpu_temp_c, projected_temp_c, vram_free_mb);
+            let z = evaluate_operational_zone_agnostic(
+                gpu_temp_c,
+                projected_temp_c,
+                vram_free_mb,
+                vram_total_mb,
+            );
             let b = compute_thermodynamic_barrier(gpu_temp_c, vram_free_mb, "Tier 1");
             (z, b)
         };
@@ -723,6 +824,28 @@ impl HardwareWatchdog {
                     let dt = self.last_sample_time.elapsed().as_secs_f32();
                     return self.record_sample(temp, vram_allocated_mb, vram_total_mb, dt);
                 }
+            }
+        }
+
+        if self.dxgi_gpu_active {
+            let gpus = crate::dxgi_probe::enumerate_gpu_adapters();
+            if let Some(gpu) = gpus
+                .iter()
+                .find(|g| g.name == self.current_snapshot.gpu_name)
+                .or_else(|| gpus.first())
+            {
+                let total_mb = if gpu.kind == souls_protocol::GpuKind::Dedicated {
+                    gpu.dedicated_vram_mb as u32
+                } else {
+                    gpu.budget_mb.max(gpu.shared_memory_mb) as u32
+                };
+                let used_mb = if gpu.kind == souls_protocol::GpuKind::Dedicated {
+                    gpu.dedicated_used_mb as u32
+                } else {
+                    gpu.shared_used_mb as u32
+                };
+                let dt = self.last_sample_time.elapsed().as_secs_f32();
+                return self.record_sample(0.0, used_mb, total_mb, dt);
             }
         }
 
@@ -850,6 +973,7 @@ mod tests {
         let mut watchdog = HardwareWatchdog::new();
         // Force fail-soft
         watchdog.nvml_available = false;
+        watchdog.dxgi_gpu_active = false;
         watchdog.current_snapshot = GpuTelemetrySnapshot::default();
 
         let snapshot = watchdog.sample_once();

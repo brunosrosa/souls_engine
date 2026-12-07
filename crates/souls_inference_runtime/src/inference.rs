@@ -183,21 +183,124 @@ pub(crate) fn is_auxiliary_gguf_artifact(path: &Path) -> bool {
     false
 }
 
-/// Discovers official native llama.cpp executables in host system, prioritizing the newest build version.
-pub fn resolve_latest_llamacpp_binary(bin_name: &str) -> Option<PathBuf> {
+/// Returns the canonical managed runtime directory (`<data_dir>/runtime/`).
+#[must_use]
+pub fn runtime_dir() -> PathBuf {
+    souls_core::paths::runtime_dir()
+}
+
+/// Public re-export of the GGUF auxiliary artifact classifier (`A5`: encoders, projectors, translation/audio utilities).
+#[must_use]
+pub fn is_auxiliary_gguf_artifact_public(path: &Path) -> bool {
+    is_auxiliary_gguf_artifact(path)
+}
+
+fn find_bin_in_dir(dir: &Path, bin_name: &str) -> Option<PathBuf> {
+    let exact = dir.join(bin_name);
+    if exact.is_file() {
+        return Some(exact);
+    }
+    let with_exe = dir.join(format!("{bin_name}.exe"));
+    if with_exe.is_file() {
+        return Some(with_exe);
+    }
+    None
+}
+
+fn parse_llamacpp_build_num(folder_name: &str) -> u64 {
+    folder_name
+        .split('-')
+        .find_map(|seg| {
+            let trimmed = seg.strip_prefix('b').unwrap_or(seg);
+            if trimmed.chars().all(|c| c.is_ascii_digit()) && !trimmed.is_empty() {
+                trimmed.parse::<u64>().ok()
+            } else {
+                None
+            }
+        })
+        .unwrap_or(0)
+}
+
+fn backend_matches_folder(folder_lower: &str, preferred: souls_protocol::ComputeBackend) -> bool {
+    match preferred {
+        souls_protocol::ComputeBackend::Cuda => folder_lower.contains("cuda"),
+        souls_protocol::ComputeBackend::Vulkan => folder_lower.contains("vulkan"),
+        souls_protocol::ComputeBackend::CpuAvx2 | souls_protocol::ComputeBackend::CpuScalar => {
+            folder_lower.contains("cpu")
+        }
+        souls_protocol::ComputeBackend::Rocm => folder_lower.contains("rocm"),
+        souls_protocol::ComputeBackend::OpenVino => folder_lower.contains("openvino"),
+        souls_protocol::ComputeBackend::Sycl => folder_lower.contains("sycl"),
+    }
+}
+
+/// Discovers native `llama.cpp` executables, optionally preferring a specific `ComputeBackend`
+/// (`<data_dir>/runtime/` -> `%LOCALAPPDATA%\hermes\tools\` -> `PATH`).
+pub fn resolve_llamacpp_binary_for_backend(
+    bin_name: &str,
+    preferred_backend: Option<souls_protocol::ComputeBackend>,
+) -> Option<PathBuf> {
     // 1. Explicit environment override
     if let Ok(env_path) = std::env::var("SOULS_LLAMACPP_BIN_DIR") {
-        let p = PathBuf::from(env_path).join(bin_name);
-        if p.exists() {
+        if let Some(p) = find_bin_in_dir(Path::new(&env_path), bin_name) {
             return Some(p);
-        }
-        let p_exe = p.with_extension("exe");
-        if p_exe.exists() {
-            return Some(p_exe);
         }
     }
 
-    // 2. Dynamic discovery in LocalAppData Hermes tools directory (sorting builds descending)
+    // 2. Managed Souls Runtime directory (<data_dir>/runtime/)
+    let managed_root = runtime_dir();
+    if managed_root.exists() {
+        // 2a. Check active_runtime.json pointer when matching backend (or any if preferred is None)
+        let active_manifest = managed_root.join("active_runtime.json");
+        if let Ok(raw) = std::fs::read_to_string(&active_manifest) {
+            if let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw) {
+                let backend_ok = preferred_backend.is_none_or(|pref| {
+                    val.get("backend")
+                        .and_then(|b| b.as_str())
+                        .and_then(souls_protocol::ComputeBackend::parse)
+                        .is_some_and(|b| b == pref)
+                });
+                if backend_ok {
+                    if let Some(dir_str) = val.get("dir").and_then(|d| d.as_str()) {
+                        if let Some(p) = find_bin_in_dir(Path::new(dir_str), bin_name) {
+                            return Some(p);
+                        }
+                    }
+                }
+            }
+        }
+
+        // 2b. Scan managed subdirectories llamacpp-<backend>-b*
+        if let Ok(entries) = std::fs::read_dir(&managed_root) {
+            let mut candidates: Vec<(u8, u64, PathBuf)> = Vec::new();
+            for entry in entries.flatten() {
+                let name = entry.file_name().to_string_lossy().to_string();
+                let lower = name.to_ascii_lowercase();
+                if lower.starts_with("llamacpp-") && entry.path().is_dir() {
+                    if let Some(bin_path) = find_bin_in_dir(&entry.path(), bin_name) {
+                        let backend_rank = match preferred_backend {
+                            Some(pref) if backend_matches_folder(&lower, pref) => 2,
+                            Some(_) => 0,
+                            None => 1,
+                        };
+                        if preferred_backend.is_none() || backend_rank > 0 {
+                            candidates.push((
+                                backend_rank,
+                                parse_llamacpp_build_num(&lower),
+                                bin_path,
+                            ));
+                        }
+                    }
+                }
+            }
+            candidates.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| b.1.cmp(&a.1)));
+            if let Some((_, _, best)) = candidates.into_iter().next() {
+                return Some(best);
+            }
+        }
+    }
+
+    // 3. Dynamic discovery in LocalAppData Hermes tools directory (fallback)
     let local_app_data = std::env::var("LOCALAPPDATA").ok().or_else(|| {
         std::env::var("USERPROFILE")
             .ok()
@@ -207,58 +310,62 @@ pub fn resolve_latest_llamacpp_binary(bin_name: &str) -> Option<PathBuf> {
         let tools_dir = PathBuf::from(local_dir).join("hermes").join("tools");
         if tools_dir.exists() {
             if let Ok(entries) = std::fs::read_dir(&tools_dir) {
-                let mut candidates: Vec<(u64, PathBuf)> = Vec::new();
+                let mut candidates: Vec<(u8, u64, PathBuf)> = Vec::new();
                 for entry in entries.flatten() {
                     let name = entry.file_name().to_string_lossy().to_string();
-                    if name.starts_with("llamacpp-cuda-") {
-                        let build_num: u64 = name
-                            .strip_prefix("llamacpp-cuda-")
-                            .and_then(|s| s.split('-').next())
-                            .and_then(|num| num.parse().ok())
-                            .unwrap_or(0);
-
-                        let exe_path = entry.path().join(bin_name);
-                        if exe_path.exists() {
-                            candidates.push((build_num, exe_path));
-                        } else {
-                            let exe_ext = entry.path().join(format!("{bin_name}.exe"));
-                            if exe_ext.exists() {
-                                candidates.push((build_num, exe_ext));
-                            }
+                    let lower = name.to_ascii_lowercase();
+                    if lower.starts_with("llamacpp-") {
+                        let matches_pref = preferred_backend
+                            .is_none_or(|pref| backend_matches_folder(&lower, pref));
+                        if !matches_pref {
+                            continue;
+                        }
+                        if let Some(bin_path) = find_bin_in_dir(&entry.path(), bin_name) {
+                            let rank = if lower.contains("cuda") { 2 } else { 1 };
+                            candidates.push((rank, parse_llamacpp_build_num(&lower), bin_path));
                         }
                     }
                 }
-                candidates.sort_by_key(|a| std::cmp::Reverse(a.0));
-                if let Some((_, best_path)) = candidates.into_iter().next() {
+                candidates.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| b.1.cmp(&a.1)));
+                if let Some((_, _, best_path)) = candidates.into_iter().next() {
                     return Some(best_path);
                 }
             }
         }
 
-        // 3. Known legacy folder names relative to discovered LocalAppData tools directory
-        for folder in [
-            "llamacpp-cuda-11370-win32-x64",
-            "llamacpp-cuda-10679-win32-x64",
-            "llamacpp-cuda-10362-win32-x64",
-        ] {
-            let p = tools_dir.join(folder).join(format!("{bin_name}.exe"));
-            if p.exists() {
-                return Some(p);
+        // Known legacy folder names relative to discovered LocalAppData tools directory
+        if preferred_backend.is_none_or(|b| b == souls_protocol::ComputeBackend::Cuda) {
+            for folder in [
+                "llamacpp-cuda-11370-win32-x64",
+                "llamacpp-cuda-10679-win32-x64",
+                "llamacpp-cuda-10362-win32-x64",
+            ] {
+                let p = tools_dir.join(folder).join(format!("{bin_name}.exe"));
+                if p.exists() {
+                    return Some(p);
+                }
             }
         }
     }
 
-    // 4. System PATH fallback
-    let direct = PathBuf::from(bin_name);
-    if direct.exists() {
-        return Some(direct);
-    }
-    let direct_exe = PathBuf::from(format!("{bin_name}.exe"));
-    if direct_exe.exists() {
-        return Some(direct_exe);
+    // 4. System PATH fallback (only when no specific non-PATH backend was strictly requested, or as last resort)
+    if preferred_backend.is_none() {
+        let direct = PathBuf::from(bin_name);
+        if direct.exists() {
+            return Some(direct);
+        }
+        let direct_exe = PathBuf::from(format!("{bin_name}.exe"));
+        if direct_exe.exists() {
+            return Some(direct_exe);
+        }
     }
 
     None
+}
+
+/// Discovers official native llama.cpp executables in host system, prioritizing managed `<data_dir>/runtime/` and newest build version.
+pub fn resolve_latest_llamacpp_binary(bin_name: &str) -> Option<PathBuf> {
+    resolve_llamacpp_binary_for_backend(bin_name, None)
 }
 
 /// Discovers official native llama-server executables in host system (prioritizing newest build).

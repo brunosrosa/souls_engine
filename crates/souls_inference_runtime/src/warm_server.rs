@@ -19,7 +19,7 @@ use serde::{Deserialize, Serialize};
 use tracing::{info, warn};
 
 use crate::error::InferenceError;
-use crate::inference::resolve_llama_server_binary;
+use crate::inference::{resolve_llama_server_binary, KvCacheType};
 use crate::nvml::{HardwareSnapshot, HardwareWatchdog, OperationalZone};
 
 const DEFAULT_WARM_PORT: u16 = 8080;
@@ -31,6 +31,17 @@ const MAX_CPU_FALLBACK_CTX: u32 = 8_192;
 const KV_AND_RUNTIME_OVERHEAD_MB: u32 = 450;
 const STDERR_RING_CAP: usize = 32;
 
+/// Parses a KV cache quantization label (`f16`, `q8_0`, `q4_0`).
+#[must_use]
+pub fn parse_kv_cache_type(raw: &str) -> Option<KvCacheType> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "f16" | "fp16" => Some(KvCacheType::F16),
+        "q8_0" | "q8" => Some(KvCacheType::Q8_0),
+        "q4_0" | "q4" => Some(KvCacheType::Q4_0),
+        _ => None,
+    }
+}
+
 /// Configuration for `ManagedLlamaServer`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct WarmServerConfig {
@@ -39,6 +50,12 @@ pub struct WarmServerConfig {
     pub idle_timeout_secs: u64,
     pub parallel_slots: u32,
     pub startup_timeout_secs: u64,
+    #[serde(default)]
+    pub kv_type_k: Option<KvCacheType>,
+    #[serde(default)]
+    pub kv_type_v: Option<KvCacheType>,
+    #[serde(default)]
+    pub gpu_layers_override: Option<u32>,
 }
 
 impl Default for WarmServerConfig {
@@ -56,12 +73,25 @@ impl Default for WarmServerConfig {
             .filter(|&s| s >= 10)
             .unwrap_or(DEFAULT_IDLE_TIMEOUT_SECS);
 
+        let kv_type_k = std::env::var("SOULS_LLAMA_KV_TYPE_K")
+            .ok()
+            .and_then(|v| parse_kv_cache_type(&v));
+        let kv_type_v = std::env::var("SOULS_LLAMA_KV_TYPE_V")
+            .ok()
+            .and_then(|v| parse_kv_cache_type(&v));
+        let gpu_layers_override = std::env::var("SOULS_LLAMA_GPU_LAYERS")
+            .ok()
+            .and_then(|v| v.trim().parse::<u32>().ok());
+
         Self {
             host: "127.0.0.1".to_string(),
             port,
             idle_timeout_secs,
             parallel_slots: DEFAULT_PARALLEL_SLOTS,
             startup_timeout_secs: DEFAULT_STARTUP_TIMEOUT_SECS,
+            kv_type_k,
+            kv_type_v,
+            gpu_layers_override,
         }
     }
 }
@@ -130,26 +160,50 @@ pub fn compute_warm_server_plan_with_alias(
     port: u16,
     parallel_slots: u32,
 ) -> WarmServerLaunchPlan {
+    let mut cfg = WarmServerConfig::default();
+    cfg.port = port;
+    cfg.parallel_slots = parallel_slots;
+    compute_warm_server_plan_with_config(model_path, model_alias, snap, requested_ctx, &cfg)
+}
+
+/// Computes a hardware-aware launch plan honoring explicit `WarmServerConfig` options
+/// (including `--cache-type-k`, `--cache-type-v` for A7, and adaptive `--n-gpu-layers`).
+#[must_use]
+pub fn compute_warm_server_plan_with_config(
+    model_path: &Path,
+    model_alias: Option<&str>,
+    snap: &HardwareSnapshot,
+    requested_ctx: Option<u32>,
+    config: &WarmServerConfig,
+) -> WarmServerLaunchPlan {
     let clean_model_path = strip_windows_unc_prefix(model_path);
     let gguf_mb = std::fs::metadata(model_path)
         .map(|m| (m.len() / (1024 * 1024)) as u32)
         .unwrap_or(0);
     let estimated_vram_mb = gguf_mb.saturating_add(KV_AND_RUNTIME_OVERHEAD_MB);
 
-    let cpu_fallback_active = snap.operational_zone != OperationalZone::Nominal
+    let cpu_fallback_active = config.gpu_layers_override == Some(0)
+        || snap.vram_total_mb == 0
+        || snap.operational_zone != OperationalZone::Nominal
         || snap.gpu_temp_c >= 75.0
         || snap.vram_free_mb < estimated_vram_mb;
 
-    let slots = parallel_slots.max(1);
+    let slots = config.parallel_slots.max(1);
+    let tokens_per_mb: u32 = match (config.kv_type_k, config.kv_type_v) {
+        (Some(KvCacheType::Q4_0), Some(KvCacheType::Q4_0)) => 128,
+        (Some(KvCacheType::Q8_0), Some(KvCacheType::Q8_0)) => 86,
+        (Some(KvCacheType::F16) | None, Some(KvCacheType::Q4_0)) => 72,
+        _ => 48,
+    };
+
     let (gpu_layers, context_size) = if cpu_fallback_active {
         (0, requested_ctx.unwrap_or(MAX_CPU_FALLBACK_CTX).clamp(512, MAX_CPU_FALLBACK_CTX))
     } else {
-        // Compute safe WDDM context cap from remaining free VRAM after weights + runtime overhead (~20 KB/token => ~48 tok/MB divided across parallel slots)
         let headroom_mb = snap
             .vram_free_mb
             .saturating_sub(gguf_mb.saturating_add(KV_AND_RUNTIME_OVERHEAD_MB));
         let vram_derived_max = if headroom_mb > 0 {
-            headroom_mb.saturating_mul(48) / slots
+            headroom_mb.saturating_mul(tokens_per_mb) / slots
         } else {
             MAX_LOCAL_GPU_CTX.min(8_192)
         };
@@ -158,7 +212,7 @@ pub fn compute_warm_server_plan_with_alias(
         let target = requested_ctx
             .unwrap_or(default_target)
             .clamp(512, cap);
-        (99, target)
+        (config.gpu_layers_override.unwrap_or(99), target)
     };
 
     let cache_reuse: u32 = std::env::var("SOULS_LLAMA_CACHE_REUSE")
@@ -166,14 +220,14 @@ pub fn compute_warm_server_plan_with_alias(
         .and_then(|v| v.trim().parse().ok())
         .unwrap_or(256);
 
-    let host = "127.0.0.1".to_string();
+    let host = config.host.clone();
     let mut args = vec![
         "--model".to_string(),
         clean_model_path,
         "--host".to_string(),
         host.clone(),
         "--port".to_string(),
-        port.to_string(),
+        config.port.to_string(),
         "--jinja".to_string(),
         "--ctx-size".to_string(),
         context_size.to_string(),
@@ -185,6 +239,14 @@ pub fn compute_warm_server_plan_with_alias(
         "auto".to_string(),
         "--cache-prompt".to_string(),
     ];
+    if let Some(tk) = config.kv_type_k {
+        args.push("--cache-type-k".to_string());
+        args.push(tk.as_str().to_string());
+    }
+    if let Some(tv) = config.kv_type_v {
+        args.push("--cache-type-v".to_string());
+        args.push(tv.as_str().to_string());
+    }
     if cache_reuse > 0 {
         args.push("--cache-reuse".to_string());
         args.push(cache_reuse.to_string());
@@ -197,7 +259,7 @@ pub fn compute_warm_server_plan_with_alias(
     WarmServerLaunchPlan {
         model_path: model_path.to_path_buf(),
         host,
-        port,
+        port: config.port,
         context_size,
         parallel_slots: slots,
         gpu_layers,
@@ -239,6 +301,7 @@ struct WarmServerInner {
     job_guard: Option<souls_core::subprocess_guard::WindowsJobGuard>,
     active_model_path: Option<PathBuf>,
     active_model_slug: Option<String>,
+    active_kv_signature: Option<String>,
     gpu_layers: u32,
     context_size: u32,
     cpu_fallback_active: bool,
@@ -253,6 +316,7 @@ impl WarmServerInner {
             job_guard: None,
             active_model_path: None,
             active_model_slug: None,
+            active_kv_signature: None,
             gpu_layers: 0,
             context_size: 0,
             cpu_fallback_active: false,
@@ -266,6 +330,7 @@ impl WarmServerInner {
             self.job_guard = None;
             self.active_model_path = None;
             self.active_model_slug = None;
+            self.active_kv_signature = None;
             return false;
         };
         let pid = child.id();
@@ -274,6 +339,7 @@ impl WarmServerInner {
         self.job_guard = None;
         self.active_model_path = None;
         self.active_model_slug = None;
+        self.active_kv_signature = None;
         self.gpu_layers = 0;
         self.context_size = 0;
         self.cpu_fallback_active = false;
@@ -330,13 +396,41 @@ impl ManagedLlamaServer {
         model_slug: &str,
         requested_ctx: Option<u32>,
     ) -> Result<WarmServerStatus, InferenceError> {
+        self.ensure_model_ready_with_kv(
+            model_path,
+            model_slug,
+            requested_ctx,
+            self.config.kv_type_k,
+            self.config.kv_type_v,
+        )
+        .await
+    }
+
+    /// Ensures a warm `llama-server --jinja` serving `model_path` with explicit KV cache types.
+    pub async fn ensure_model_ready_with_kv(
+        &self,
+        model_path: &Path,
+        model_slug: &str,
+        requested_ctx: Option<u32>,
+        kv_type_k: Option<KvCacheType>,
+        kv_type_v: Option<KvCacheType>,
+    ) -> Result<WarmServerStatus, InferenceError> {
         let canonical_target = std::fs::canonicalize(model_path).unwrap_or_else(|_| model_path.to_path_buf());
         let host = self.config.host.clone();
         let port = self.config.port;
 
+        let mut effective_cfg = self.config.clone();
+        effective_cfg.kv_type_k = kv_type_k;
+        effective_cfg.kv_type_v = kv_type_v;
+        let requested_kv_sig = format!(
+            "{}:{}",
+            kv_type_k.map_or("auto", |k| k.as_str()),
+            kv_type_v.map_or("auto", |v| v.as_str())
+        );
+
         let mut guard = self.inner.lock().await;
 
-        // 1. Check if our own managed child is alive and serving the exact same model
+        // 1. Check if our own managed child is alive and serving the exact same model + KV sig
         if let Some(child) = guard.child.as_mut() {
             match child.try_wait() {
                 Ok(None) => {
@@ -344,7 +438,11 @@ impl ManagedLlamaServer {
                         .active_model_path
                         .as_ref()
                         .is_some_and(|p| p == &canonical_target);
-                    if same_model {
+                    let same_kv = guard
+                        .active_kv_signature
+                        .as_deref()
+                        .is_some_and(|sig| sig == requested_kv_sig);
+                    if same_model && same_kv {
                         let h = host.clone();
                         let healthy = tokio::task::spawn_blocking(move || probe_local_llama_server_health(&h, port))
                             .await
@@ -387,20 +485,19 @@ impl ManagedLlamaServer {
             InferenceError::LlamaCppError("llama-server binary not found on host".to_string())
         })?;
 
-        // 3. Capture NVML snapshot and compute WDDM-safe plan
+        // 3. Capture NVML/DXGI snapshot and compute WDDM-safe plan
         let snap = {
             let wd = self.watchdog.lock().map_err(|_| {
                 InferenceError::OnnxError("Watchdog lock poisoned".to_string())
             })?;
             wd.snapshot()
         };
-        let plan = compute_warm_server_plan_with_alias(
+        let plan = compute_warm_server_plan_with_config(
             &canonical_target,
             Some(model_slug),
             &snap,
             requested_ctx,
-            port,
-            self.config.parallel_slots,
+            &effective_cfg,
         );
 
         if plan.cpu_fallback_active {
@@ -455,6 +552,7 @@ impl ManagedLlamaServer {
         guard.job_guard = job_guard;
         guard.active_model_path = Some(canonical_target);
         guard.active_model_slug = Some(model_slug.to_string());
+        guard.active_kv_signature = Some(requested_kv_sig);
         guard.gpu_layers = plan.gpu_layers;
         guard.context_size = plan.context_size;
         guard.cpu_fallback_active = plan.cpu_fallback_active;
@@ -667,5 +765,29 @@ mod tests {
             2,
         );
         assert!(plan.context_size <= 16_384, "expected tight VRAM headroom clamp <= 16384, got {}", plan.context_size);
+    }
+
+    #[test]
+    fn test_compute_warm_server_plan_emits_kv_cache_flags_and_gpu_layers_override() {
+        let mut snap = simulated_rtx2060m_snapshot();
+        snap.gpu_temp_c = 45.0;
+        snap.vram_free_mb = 4_600;
+        snap.operational_zone = OperationalZone::Nominal;
+
+        let mut cfg = WarmServerConfig::default();
+        cfg.kv_type_k = Some(KvCacheType::Q8_0);
+        cfg.kv_type_v = Some(KvCacheType::Q8_0);
+        cfg.gpu_layers_override = Some(24);
+
+        let plan = compute_warm_server_plan_with_config(
+            Path::new("Z:/models/missing_placeholder.gguf"),
+            Some("test-model"),
+            &snap,
+            Some(8_192),
+            &cfg,
+        );
+        assert_eq!(plan.gpu_layers, 24);
+        assert!(plan.args.windows(2).any(|w| w == ["--cache-type-k", "q8_0"]));
+        assert!(plan.args.windows(2).any(|w| w == ["--cache-type-v", "q8_0"]));
     }
 }
