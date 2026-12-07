@@ -88,6 +88,8 @@ struct ParsedWikiNote {
     privacy_tier: String,
     summary: String,
     raw_sources_count: usize,
+    source_hint: Option<String>,
+    data_only_provenance: bool,
     links: Vec<(String, String)>, // (target_key, relationship)
 }
 
@@ -97,6 +99,7 @@ struct FrontmatterFields {
     tags: Vec<String>,
     temporal_status: Option<String>,
     privacy: Option<String>,
+    source_hint: Option<String>,
 }
 
 fn should_skip_filename(file_name: &str, subdir: &str) -> bool {
@@ -161,6 +164,11 @@ fn parse_frontmatter_and_body(text: &str) -> (FrontmatterFields, &str) {
             "privacy" | "privacy_tier" => {
                 if !val.is_empty() {
                     fields.privacy = Some(val.to_string());
+                }
+            }
+            "source_hint" | "source" | "provenance" => {
+                if !val.is_empty() {
+                    fields.source_hint = Some(val.to_string());
                 }
             }
             "tags" => {
@@ -327,12 +335,27 @@ fn default_node_type_for_subdir(subdir: &str, frontmatter_type: Option<&str>) ->
 fn classify_privacy_tier(stem: &str, frontmatter_privacy: Option<&str>) -> String {
     if let Some(p) = frontmatter_privacy {
         let up = p.trim().to_ascii_uppercase();
-        if up.contains("LOCAL") || up.contains("STRICT") || up.contains("SENSITIV") {
+        if up.contains("LOCAL")
+            || up.contains("STRICT")
+            || up.contains("SENSITIV")
+            || up.contains("CONFIDENTIAL")
+            || up.contains("PRIVATE")
+        {
             return "LOCAL_ONLY".to_string();
         }
     }
     let stem_lower = stem.to_ascii_lowercase();
-    if stem_lower == "bruno" || stem_lower.contains("financas") || stem_lower.contains("saude") {
+    if stem_lower.contains("financas")
+        || stem_lower.contains("finance")
+        || stem_lower.contains("saude")
+        || stem_lower.contains("health")
+        || stem_lower.contains("medical")
+        || stem_lower.contains("medico")
+        || stem_lower.contains("imposto")
+        || stem_lower.contains("tax")
+        || stem_lower.contains("pessoal_sensivel")
+        || stem_lower.contains("private")
+    {
         "LOCAL_ONLY".to_string()
     } else {
         "STANDARD".to_string()
@@ -356,6 +379,14 @@ fn parse_wiki_note(subdir: &str, path: &Path, raw_bytes: &[u8]) -> ParsedWikiNot
     let summary = build_compact_summary(body);
     let (raw_sources_count, links) = extract_wikilinks(body);
     let privacy_tier = classify_privacy_tier(&stem, fm.privacy.as_deref());
+    let data_only_provenance = raw_sources_count > 0
+        || fm.source_hint.as_deref().is_some_and(|hint| {
+            let norm = hint.replace('\\', "/").to_ascii_lowercase();
+            norm.starts_with("raw/")
+                || norm.contains("/raw/")
+                || norm.starts_with("staging/")
+                || norm.contains("/staging/")
+        });
 
     ParsedWikiNote {
         subdir: subdir.to_string(),
@@ -370,6 +401,8 @@ fn parse_wiki_note(subdir: &str, path: &Path, raw_bytes: &[u8]) -> ParsedWikiNot
         privacy_tier,
         summary,
         raw_sources_count,
+        source_hint: fm.source_hint,
+        data_only_provenance,
         links,
     }
 }
@@ -408,11 +441,19 @@ pub async fn sync_obsidian_wiki_to_l3(
         if !dir.is_dir() {
             continue;
         }
+        let canon_dir = std::fs::canonicalize(&dir).ok();
         let mut paths_in_subdir = Vec::new();
         if let Ok(entries) = std::fs::read_dir(&dir) {
             for entry in entries.flatten() {
                 let p = entry.path();
                 if p.is_file() {
+                    // Symlink / escape guard: ensure canonical target stays strictly inside wiki/<subdir>.
+                    if let (Some(ref c_dir), Ok(c_file)) = (&canon_dir, std::fs::canonicalize(&p)) {
+                        if !c_file.starts_with(c_dir) {
+                            report.notes_skipped += 1;
+                            continue;
+                        }
+                    }
                     let fname = p.file_name().and_then(|s| s.to_str()).unwrap_or("");
                     if !should_skip_filename(fname, subdir) {
                         paths_in_subdir.push(p);
@@ -519,6 +560,8 @@ pub async fn sync_obsidian_wiki_to_l3(
             "temporal_status": parsed.temporal_status,
             "privacy_tier": parsed.privacy_tier,
             "raw_sources_count": parsed.raw_sources_count,
+            "source_hint": parsed.source_hint,
+            "data_only_provenance": parsed.data_only_provenance,
             "wiki_links_count": parsed.links.len(),
         })
         .to_string();

@@ -264,3 +264,53 @@ async fn test_wiki_sync_prunes_deleted_evolving_notes_and_preserves_stable() {
         .unwrap();
     assert_eq!(beta_mem.partition, EpistemicPartition::Stable);
 }
+
+#[tokio::test]
+async fn test_wiki_sync_a9_provenance_source_hint_staging_guard_and_generic_privacy() {
+    let store = SoulsMemoryStore::new_in_memory().await.unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let vault = tmp.path();
+
+    // raw/ and staging/inbox/ must remain immutable data sources, never scanned as graph nodes
+    write_lf(&vault.join("raw/extrato.md"), "# Raw Statement\nData only\n");
+    write_lf(&vault.join("staging/inbox/nota_bruta.md"), "# Staging Note\nUnreviewed\n");
+    write_lf(
+        &vault.join("wiki/concepts/planejamento_pessoal.md"),
+        "---\ntype: concept\nsource_hint: \"staging/inbox/nota_bruta.md\"\n---\n\n# Planejamento Pessoal\n\nBaseado em [[raw/extrato]] e [[staging/inbox/nota_bruta]].\n",
+    );
+    write_lf(
+        &vault.join("wiki/entities/finance_budget.md"),
+        "---\ntype: entity\n---\n\n# Finance Budget\n\nControle mensal de despesas.\n",
+    );
+
+    let report = sync_obsidian_wiki_to_l3(&store, vault, WikiSyncOptions::default(), None)
+        .await
+        .unwrap();
+    assert_eq!(report.notes_ingested, 2);
+
+    let pool = store.pool();
+    let plan_meta: String = sqlx::query_scalar(
+        "SELECT metadata_json FROM ladybug_nodes WHERE id = 'wiki:concepts:planejamento_pessoal'",
+    )
+    .fetch_one(&*pool)
+    .await
+    .unwrap();
+    assert!(plan_meta.contains("\"source_hint\":\"staging/inbox/nota_bruta.md\""));
+    assert!(plan_meta.contains("\"data_only_provenance\":true"));
+
+    let fin_meta: String = sqlx::query_scalar(
+        "SELECT metadata_json FROM ladybug_nodes WHERE id = 'wiki:entities:finance_budget'",
+    )
+    .fetch_one(&*pool)
+    .await
+    .unwrap();
+    assert!(fin_meta.contains("\"privacy_tier\":\"LOCAL_ONLY\""));
+
+    let raw_or_staging_nodes: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM ladybug_nodes WHERE canonical_name IN ('extrato', 'nota_bruta')",
+    )
+    .fetch_one(&*pool)
+    .await
+    .unwrap();
+    assert_eq!(raw_or_staging_nodes, 0);
+}
