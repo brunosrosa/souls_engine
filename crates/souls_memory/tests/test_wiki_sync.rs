@@ -314,3 +314,63 @@ async fn test_wiki_sync_a9_provenance_source_hint_staging_guard_and_generic_priv
     .unwrap();
     assert_eq!(raw_or_staging_nodes, 0);
 }
+
+#[tokio::test]
+async fn test_llm_wiki_syntheses_daily_human_lock_sources_and_schema_isolation() {
+    let store = SoulsMemoryStore::new_in_memory().await.unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let vault = tmp.path();
+
+    // Infrastructure/schema/obsidian files must NEVER enter L3 graph
+    write_lf(&vault.join("SCHEMA.md"), "# Schema\nRoot constitution\n");
+    write_lf(&vault.join("index.md"), "# Index\nRoot map\n");
+    write_lf(&vault.join("_schema/templates/tpl-synthesis.md"), "# Template\n");
+    write_lf(&vault.join(".obsidian/app.md"), "# Obsidian Config\n");
+    write_lf(&vault.join("raw/articles/doc.md"), "# Raw Article\nSource\n");
+
+    // Curated LLM Wiki notes under syntheses/ and daily/
+    write_lf(
+        &vault.join("wiki/syntheses/orcamento_anual.md"),
+        "---\nid: \"orcamento-anual\"\ntype: synthesis\nstatus: evergreen\ncurated_by: human\naliases:\n  - Planejamento Financeiro\nsources:\n  - \"raw/articles/doc.md\"\ntags:\n  - financas\n  - metas\n---\n\n# Orcamento Anual\n\n<!-- human-lock -->\nRevisado manualmente com foco em reserva.\n",
+    );
+    write_lf(
+        &vault.join("wiki/daily/2026-12-06.md"),
+        "---\ntype: daily\nstatus: growing\ncurated_by: hermes\n---\n\n# Registro 2026-12-06\n\nConectado a [[wiki/syntheses/orcamento_anual]].\n",
+    );
+
+    let report = sync_obsidian_wiki_to_l3(&store, vault, WikiSyncOptions::default(), None)
+        .await
+        .unwrap();
+    assert_eq!(report.notes_ingested, 2);
+    assert!(report.edges_upserted >= 1);
+
+    let pool = store.pool();
+    let syn_meta: String = sqlx::query_scalar(
+        "SELECT metadata_json FROM ladybug_nodes WHERE id = 'wiki:syntheses:orcamento_anual'",
+    )
+    .fetch_one(&*pool)
+    .await
+    .unwrap();
+    assert!(syn_meta.contains("\"temporal_status\":\"evergreen\""));
+    assert!(syn_meta.contains("\"curated_by\":\"human\""));
+    assert!(syn_meta.contains("\"human_locked\":true"));
+    assert!(syn_meta.contains("\"data_only_provenance\":true"));
+    assert!(syn_meta.contains("Planejamento Financeiro"));
+    assert!(syn_meta.contains("raw/articles/doc.md"));
+
+    let daily_type: String = sqlx::query_scalar(
+        "SELECT node_type FROM ladybug_nodes WHERE id = 'wiki:daily:2026-12-06'",
+    )
+    .fetch_one(&*pool)
+    .await
+    .unwrap();
+    assert_eq!(daily_type, "wiki_daily");
+
+    let infra_nodes: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM ladybug_nodes WHERE canonical_name IN ('SCHEMA', 'index', 'tpl-synthesis', 'app', 'doc')",
+    )
+    .fetch_one(&*pool)
+    .await
+    .unwrap();
+    assert_eq!(infra_nodes, 0);
+}

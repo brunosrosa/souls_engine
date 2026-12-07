@@ -1,9 +1,9 @@
 //! Deterministic, zero-VRAM incremental ingestion from Obsidian curated `wiki/`
 //! notes into Hipocampo L3 (`ladybug_nodes`, `ladybug_edges`, `epistemic_memories` + FTS5).
 //!
-//! Governance invariants (`wiki/SCHEMA.md` & `AGENTS.md`):
-//! - Reads **only** `<vault>/wiki/{entities,concepts,summaries,queries}/*.md` (1 level).
-//! - **Never** reads or writes `raw/`, `wiki/audit/`, `wiki/archive/`, `.trash/`.
+//! Governance invariants (`SCHEMA.md` / `wiki/SCHEMA.md` & `AGENTS.md`):
+//! - Reads **only** `<vault>/wiki/{entities,concepts,syntheses,daily,summaries,queries,comparisons}/*.md` (1 level).
+//! - **Never** reads or writes `raw/`, `staging/`, `_schema/`, `.obsidian/`, `wiki/audit/`, `wiki/archive/`, `.trash/`.
 //! - Preserves `EpistemicPartition::Stable` immutability (wiki notes map to `EVOLVING`).
 //! - Supports `< 1 ms` cooperative preemption via `AtomicBool` and SHA-256 idempotency.
 
@@ -25,12 +25,23 @@ use crate::snapshot::sha256_hex;
 use crate::sqlite::{delete_epistemic_memory, get_epistemic_memory, upsert_epistemic_memory};
 use crate::{EpistemicMemoryRecord, EpistemicPartition, SoulsMemoryStore};
 
-const ALLOWED_WIKI_SUBDIRS: [&str; 4] = ["entities", "concepts", "summaries", "queries"];
-const INFRA_FILE_STEMS: [&str; 9] = [
+const ALLOWED_WIKI_SUBDIRS: [&str; 7] = [
     "entities",
     "concepts",
+    "syntheses",
+    "daily",
     "summaries",
     "queries",
+    "comparisons",
+];
+const INFRA_FILE_STEMS: [&str; 12] = [
+    "entities",
+    "concepts",
+    "syntheses",
+    "daily",
+    "summaries",
+    "queries",
+    "comparisons",
     "index",
     "log",
     "state",
@@ -89,6 +100,10 @@ struct ParsedWikiNote {
     summary: String,
     raw_sources_count: usize,
     source_hint: Option<String>,
+    curated_by: Option<String>,
+    human_locked: bool,
+    aliases: Vec<String>,
+    sources: Vec<String>,
     data_only_provenance: bool,
     links: Vec<(String, String)>, // (target_key, relationship)
 }
@@ -100,6 +115,35 @@ struct FrontmatterFields {
     temporal_status: Option<String>,
     privacy: Option<String>,
     source_hint: Option<String>,
+    curated_by: Option<String>,
+    aliases: Vec<String>,
+    sources: Vec<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ActiveYamlList {
+    None,
+    Tags,
+    Aliases,
+    Sources,
+}
+
+fn parse_inline_yaml_list(val: &str, strip_hash: bool) -> Vec<String> {
+    let inner = val.trim_start_matches('[').trim_end_matches(']');
+    let mut out = Vec::new();
+    for part in inner.split(',') {
+        let mut item = part
+            .trim()
+            .trim_matches(|c| matches!(c, '"' | '\''))
+            .trim();
+        if strip_hash {
+            item = item.trim_start_matches('#');
+        }
+        if !item.is_empty() {
+            out.push(item.to_string());
+        }
+    }
+    out
 }
 
 fn should_skip_filename(file_name: &str, subdir: &str) -> bool {
@@ -128,22 +172,32 @@ fn parse_frontmatter_and_body(text: &str) -> (FrontmatterFields, &str) {
     let after = &rest[end_idx + 4..];
     let body = after.strip_prefix('\n').unwrap_or(after);
 
-    let mut in_tags_list = false;
+    let mut active_list = ActiveYamlList::None;
     for raw_line in yaml_block.lines() {
         let trimmed = raw_line.trim();
         if trimmed.is_empty() || trimmed.starts_with('#') {
             continue;
         }
-        if in_tags_list && (raw_line.starts_with(' ') || raw_line.starts_with('\t') || trimmed.starts_with('-')) {
+        if active_list != ActiveYamlList::None
+            && (raw_line.starts_with(' ') || raw_line.starts_with('\t') || trimmed.starts_with('-'))
+        {
             if let Some(item) = trimmed.strip_prefix('-') {
-                let tag = item.trim().trim_matches(|c| matches!(c, '"' | '\'')).to_string();
-                if !tag.is_empty() {
-                    fields.tags.push(tag);
+                let mut clean = item.trim().trim_matches(|c| matches!(c, '"' | '\'')).trim();
+                if active_list == ActiveYamlList::Tags {
+                    clean = clean.trim_start_matches('#');
+                }
+                if !clean.is_empty() {
+                    match active_list {
+                        ActiveYamlList::Tags => fields.tags.push(clean.to_string()),
+                        ActiveYamlList::Aliases => fields.aliases.push(clean.to_string()),
+                        ActiveYamlList::Sources => fields.sources.push(clean.to_string()),
+                        ActiveYamlList::None => {}
+                    }
                 }
             }
             continue;
         }
-        in_tags_list = false;
+        active_list = ActiveYamlList::None;
 
         let Some((k, v)) = trimmed.split_once(':') else {
             continue;
@@ -161,6 +215,16 @@ fn parse_frontmatter_and_body(text: &str) -> (FrontmatterFields, &str) {
                     fields.temporal_status = Some(val.to_string());
                 }
             }
+            "status" => {
+                if !val.is_empty() && fields.temporal_status.is_none() {
+                    fields.temporal_status = Some(val.to_string());
+                }
+            }
+            "curated_by" => {
+                if !val.is_empty() {
+                    fields.curated_by = Some(val.to_string());
+                }
+            }
             "privacy" | "privacy_tier" => {
                 if !val.is_empty() {
                     fields.privacy = Some(val.to_string());
@@ -173,19 +237,23 @@ fn parse_frontmatter_and_body(text: &str) -> (FrontmatterFields, &str) {
             }
             "tags" => {
                 if val.is_empty() {
-                    in_tags_list = true;
+                    active_list = ActiveYamlList::Tags;
                 } else {
-                    let inner = val.trim_start_matches('[').trim_end_matches(']');
-                    for part in inner.split(',') {
-                        let tag = part
-                            .trim()
-                            .trim_matches(|c| matches!(c, '"' | '\''))
-                            .trim_start_matches('#')
-                            .to_string();
-                        if !tag.is_empty() {
-                            fields.tags.push(tag);
-                        }
-                    }
+                    fields.tags.extend(parse_inline_yaml_list(val, true));
+                }
+            }
+            "aliases" => {
+                if val.is_empty() {
+                    active_list = ActiveYamlList::Aliases;
+                } else {
+                    fields.aliases.extend(parse_inline_yaml_list(val, false));
+                }
+            }
+            "sources" => {
+                if val.is_empty() {
+                    active_list = ActiveYamlList::Sources;
+                } else {
+                    fields.sources.extend(parse_inline_yaml_list(val, false));
                 }
             }
             _ => {}
@@ -325,8 +393,11 @@ fn default_node_type_for_subdir(subdir: &str, frontmatter_type: Option<&str>) ->
     let singular = match subdir {
         "entities" => "entity",
         "concepts" => "concept",
+        "syntheses" => "synthesis",
+        "daily" => "daily",
         "summaries" => "summary",
         "queries" => "query",
+        "comparisons" => "comparison",
         other => other,
     };
     format!("wiki_{singular}")
@@ -379,7 +450,20 @@ fn parse_wiki_note(subdir: &str, path: &Path, raw_bytes: &[u8]) -> ParsedWikiNot
     let summary = build_compact_summary(body);
     let (raw_sources_count, links) = extract_wikilinks(body);
     let privacy_tier = classify_privacy_tier(&stem, fm.privacy.as_deref());
+    let human_locked = fm
+        .curated_by
+        .as_deref()
+        .is_some_and(|c| c.eq_ignore_ascii_case("human"))
+        || body.contains("<!-- human-lock -->");
+    let has_raw_frontmatter_source = fm.sources.iter().any(|s| {
+        let norm = s.replace('\\', "/").to_ascii_lowercase();
+        norm.starts_with("raw/")
+            || norm.contains("/raw/")
+            || norm.starts_with("staging/")
+            || norm.contains("/staging/")
+    });
     let data_only_provenance = raw_sources_count > 0
+        || has_raw_frontmatter_source
         || fm.source_hint.as_deref().is_some_and(|hint| {
             let norm = hint.replace('\\', "/").to_ascii_lowercase();
             norm.starts_with("raw/")
@@ -402,6 +486,10 @@ fn parse_wiki_note(subdir: &str, path: &Path, raw_bytes: &[u8]) -> ParsedWikiNot
         summary,
         raw_sources_count,
         source_hint: fm.source_hint,
+        curated_by: fm.curated_by,
+        human_locked,
+        aliases: fm.aliases,
+        sources: fm.sources,
         data_only_provenance,
         links,
     }
@@ -561,6 +649,10 @@ pub async fn sync_obsidian_wiki_to_l3(
             "privacy_tier": parsed.privacy_tier,
             "raw_sources_count": parsed.raw_sources_count,
             "source_hint": parsed.source_hint,
+            "curated_by": parsed.curated_by,
+            "human_locked": parsed.human_locked,
+            "aliases": parsed.aliases,
+            "sources": parsed.sources,
             "data_only_provenance": parsed.data_only_provenance,
             "wiki_links_count": parsed.links.len(),
         })
