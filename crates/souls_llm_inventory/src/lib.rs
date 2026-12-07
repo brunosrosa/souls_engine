@@ -19,6 +19,8 @@ pub mod error;
 pub mod hf_client;
 pub mod profiler;
 pub mod registry;
+pub mod runtime_manager;
+pub mod starter_packs;
 
 // Re-export canonical types and functions
 pub use catalog::{
@@ -31,11 +33,18 @@ pub use error::InventoryError;
 pub use hf_client::{extract_quant_tag, HfModelFile, HfSearchResult, HuggingFaceClient};
 pub use profiler::{
     detect_cpu_brand_string, estimate_kv_cache_mb, estimate_throughput_tps,
-    estimate_variant_throughput_tps, evaluate_model_fit, probe_hardware, HardwareDiagnostic,
-    HardwareFit,
+    estimate_variant_throughput_tps, evaluate_model_fit, probe_hardware, probe_hardware_v2,
+    HardwareDiagnostic, HardwareDiagnosticV2, HardwareFit,
 };
 pub use registry::{
-    build_dynamic_hf_catalog_item, get_curated_catalog, get_curated_catalog_from_models,
+    build_dynamic_hf_catalog_item, build_utility_hf_catalog_item, classify_hf_repo_role,
+    get_curated_catalog, get_curated_catalog_from_models, get_curated_utility_catalog,
     get_recommended_triad, get_recommended_triad_from_models, BenchmarkExpectation,
-    HuggingFaceModelItem, QuantizationVariant, RecommendedTriad,
+    HuggingFaceModelItem, ModelRoleCategory, QuantizationVariant, RecommendedTriad,
 };
+pub use runtime_manager::{
+    check_latest_runtime_release, extract_zip_safe, get_runtime_status,
+    install_runtime_with_fallback, run_runtime_smoke_test, select_release_assets_for_backend,
+    GitHubReleaseAsset, GitHubReleaseEntry, LlamaCppReleasePlan, SelectedRuntimeAsset,
+};
+pub use starter_packs::build_starter_pack;

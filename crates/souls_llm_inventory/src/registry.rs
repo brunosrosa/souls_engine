@@ -1496,6 +1496,265 @@ pub fn get_recommended_triad(
     get_recommended_triad_from_models(diag, &installed_models)
 }
 
+/// Functional role category separating conversational LLMs from utility encoders/rerankers (`A5`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ModelRoleCategory {
+    ConversationalLlm,
+    EmbeddingEncoder,
+    Reranker,
+    VisionProjector,
+    AudioUtility,
+    TranslationUtility,
+}
+
+/// Classifies a Hugging Face repository by functional role (`A5`).
+#[must_use]
+pub fn classify_hf_repo_role(
+    repo_id: &str,
+    pipeline_tag: Option<&str>,
+    tags: &[String],
+) -> ModelRoleCategory {
+    let repo_lower = repo_id.to_ascii_lowercase();
+    let pipeline = pipeline_tag.unwrap_or("").to_ascii_lowercase();
+    let tags_lower: Vec<String> = tags.iter().map(|t| t.to_ascii_lowercase()).collect();
+
+    if repo_lower.contains("mmproj") {
+        return ModelRoleCategory::VisionProjector;
+    }
+    if matches!(
+        pipeline.as_str(),
+        "automatic-speech-recognition" | "text-to-speech" | "audio-to-audio"
+    ) || ["whisper", "kokoro", "piper", "sensevoice"]
+        .iter()
+        .any(|kw| repo_lower.contains(kw))
+    {
+        return ModelRoleCategory::AudioUtility;
+    }
+    if repo_lower.contains("rerank") || tags_lower.iter().any(|t| t.contains("rerank")) {
+        return ModelRoleCategory::Reranker;
+    }
+    if matches!(pipeline.as_str(), "feature-extraction" | "sentence-similarity")
+        || ["embed", "bge-", "minilm", "multilingual-e5"]
+            .iter()
+            .any(|kw| repo_lower.contains(kw))
+    {
+        return ModelRoleCategory::EmbeddingEncoder;
+    }
+    if pipeline == "translation"
+        || repo_lower.contains("hy-mt")
+        || repo_lower.contains("hy_mt")
+    {
+        return ModelRoleCategory::TranslationUtility;
+    }
+    ModelRoleCategory::ConversationalLlm
+}
+
+/// Returns curated utility models (PT-BR embedding encoders, rerankers, audio) separated from chat/routing (`A5`).
+#[must_use]
+pub fn get_curated_utility_catalog(
+    diag: &HardwareDiagnostic,
+    installed_filenames: &[String],
+) -> Vec<HuggingFaceModelItem> {
+    let utility_specs = [
+        (
+            "Qwen/Qwen3-Embedding-0.6B-GGUF",
+            "Qwen 3 Embedding 0.6B (MRL 384d)",
+            "Qwen",
+            600_000_000u64,
+            "embedding",
+            "Encoder multilíngue Apache-2.0 com Matryoshka (MRL 384d) para busca semântica local PT-BR (0 MB VRAM).",
+            "Qwen3-Embedding-0.6B-Q8_0.gguf",
+            "Q8_0",
+            639u64,
+        ),
+        (
+            "keisuke-miyako/multilingual-e5-small-gguf-q8_0",
+            "Multilingual E5 Small (384d)",
+            "intfloat",
+            118_000_000u64,
+            "embedding",
+            "Encoder multilíngue compacto MIT (384d nativo) para busca semântica leve em CPU (0 MB VRAM).",
+            "multilingual-e5-small-q8_0.gguf",
+            "Q8_0",
+            135u64,
+        ),
+    ];
+
+    let installed_lower: Vec<String> = installed_filenames
+        .iter()
+        .map(|s| s.to_ascii_lowercase())
+        .collect();
+
+    utility_specs
+        .into_iter()
+        .map(
+            |(repo_id, model_name, author, params, profile, why, file_name, quant_tag, size_mb)| {
+                let size_bytes = size_mb * 1024 * 1024;
+                let fit = HardwareFit::PartialCpuOffload;
+                let tps = estimate_variant_throughput_tps(diag, fit, size_bytes, params);
+                let is_inst = installed_lower
+                    .iter()
+                    .any(|f| f == &file_name.to_ascii_lowercase() || f.contains(&model_name.to_ascii_lowercase()));
+
+                HuggingFaceModelItem {
+                    repo_id: repo_id.to_string(),
+                    model_name: model_name.to_string(),
+                    author: author.to_string(),
+                    parameter_count: params,
+                    active_parameter_count: None,
+                    is_moe: false,
+                    default_context_length: 8192,
+                    cognitive_profile: profile.to_string(),
+                    assigned_tier: "utility_cpu".to_string(),
+                    category_role: "UtilityEncoder".to_string(),
+                    why_recommended: why.to_string(),
+                    highlights: vec![
+                        "0 MB VRAM (CPU AVX2)".to_string(),
+                        format!("{size_mb} MB ({quant_tag})"),
+                        "Busca Semântica L3".to_string(),
+                    ],
+                    benchmark_scores: BenchmarkExpectation {
+                        coding_score: None,
+                        ifeval_score: None,
+                        mmlu_score: None,
+                        speed_tokens_sec_estimate: tps,
+                    },
+                    variants: vec![QuantizationVariant {
+                        quant_tag: quant_tag.to_string(),
+                        file_name: file_name.to_string(),
+                        download_url: format!(
+                            "https://huggingface.co/{repo_id}/resolve/main/{file_name}"
+                        ),
+                        size_bytes,
+                        size_gb: size_mb as f64 / 1024.0,
+                        sha256: None,
+                        hardware_fit: fit,
+                        is_recommended_fit: true,
+                        is_installed: is_inst,
+                        installed_file_name: is_inst.then(|| file_name.to_string()),
+                        estimated_tps: tps,
+                        projector_file: None,
+                        projector_url: None,
+                        projector_size_mb: None,
+                    }],
+                    is_downloaded: is_inst,
+                    is_installed: is_inst,
+                    local_file_path: is_inst.then(|| file_name.to_string()),
+                    is_multimodal_vlm: false,
+                    upgrade_recommendation: None,
+                    upgrade_candidate: None,
+                    downloads: None,
+                    likes: None,
+                    is_trending: false,
+                }
+            },
+        )
+        .collect()
+}
+
+/// Builds a utility catalog item (embedding encoder, reranker, audio/translation) when excluded from chat (`A5`).
+pub fn build_utility_hf_catalog_item(
+    diag: &HardwareDiagnostic,
+    hf: &HfSearchResult,
+    installed_filenames: &[String],
+    real_files: Option<&[HfModelFile]>,
+) -> Option<(ModelRoleCategory, HuggingFaceModelItem)> {
+    let role = classify_hf_repo_role(&hf.repo_id, hf.pipeline_tag.as_deref(), &hf.tags);
+    if role == ModelRoleCategory::ConversationalLlm {
+        return None;
+    }
+
+    let (parameter_count, _, _) = parse_model_params_from_name(&hf.repo_id, None);
+    let repo_short = hf
+        .repo_id
+        .split('/')
+        .next_back()
+        .unwrap_or(&hf.repo_id)
+        .to_string();
+    let author = hf
+        .author
+        .clone()
+        .filter(|a| !a.is_empty())
+        .or_else(|| hf.repo_id.split('/').next().map(String::from))
+        .unwrap_or_else(|| "HuggingFace".to_string());
+
+    let variants: Vec<QuantizationVariant> = real_files
+        .unwrap_or(&[])
+        .iter()
+        .take(4)
+        .map(|f| {
+            let is_inst = installed_filenames
+                .iter()
+                .any(|inst| inst.eq_ignore_ascii_case(&f.file_name));
+            QuantizationVariant {
+                quant_tag: f.quant_tag.clone(),
+                file_name: f.file_name.clone(),
+                download_url: f.download_url.clone(),
+                size_bytes: f.size_bytes,
+                size_gb: f.size_gb,
+                sha256: f.sha256.clone(),
+                hardware_fit: HardwareFit::PartialCpuOffload,
+                is_recommended_fit: f.quant_tag == "Q8_0" || f.quant_tag == "Q4_K_M",
+                is_installed: is_inst,
+                installed_file_name: is_inst.then(|| f.file_name.clone()),
+                estimated_tps: estimate_variant_throughput_tps(
+                    diag,
+                    HardwareFit::PartialCpuOffload,
+                    f.size_bytes,
+                    parameter_count,
+                ),
+                projector_file: None,
+                projector_url: None,
+                projector_size_mb: None,
+            }
+        })
+        .collect();
+
+    let is_installed = variants.iter().any(|v| v.is_installed);
+    let item = HuggingFaceModelItem {
+        repo_id: hf.repo_id.clone(),
+        model_name: repo_short,
+        author,
+        parameter_count,
+        active_parameter_count: None,
+        is_moe: false,
+        default_context_length: 8192,
+        cognitive_profile: match role {
+            ModelRoleCategory::EmbeddingEncoder => "embedding",
+            ModelRoleCategory::Reranker => "reranker",
+            ModelRoleCategory::AudioUtility => "audio",
+            ModelRoleCategory::TranslationUtility => "translation",
+            ModelRoleCategory::VisionProjector => "projector",
+            ModelRoleCategory::ConversationalLlm => "utility",
+        }
+        .to_string(),
+        assigned_tier: "utility_cpu".to_string(),
+        category_role: "UtilityEncoder".to_string(),
+        why_recommended: "Modelo utilitário separado do catálogo de chat e roteamento (A5)."
+            .to_string(),
+        highlights: vec!["0 MB VRAM (CPU)".to_string(), "Utilitário Especializado".to_string()],
+        benchmark_scores: BenchmarkExpectation {
+            coding_score: None,
+            ifeval_score: None,
+            mmlu_score: None,
+            speed_tokens_sec_estimate: 60.0,
+        },
+        variants,
+        is_downloaded: is_installed,
+        is_installed,
+        local_file_path: None,
+        is_multimodal_vlm: false,
+        upgrade_recommendation: None,
+        upgrade_candidate: None,
+        downloads: Some(hf.downloads),
+        likes: Some(hf.likes),
+        is_trending: false,
+    };
+
+    Some((role, item))
+}
+
 /// Builds a rich dynamic catalog item from a live Hugging Face repository metadata entry.
 ///
 /// When `real_files` is provided, variants use exact GGUF sizes, SHA-256 checksums, and download URLs;
@@ -1511,16 +1770,14 @@ pub fn build_dynamic_hf_catalog_item(
     let tags_lower: Vec<String> = hf.tags.iter().map(|t| t.to_ascii_lowercase()).collect();
     let pipeline = hf.pipeline_tag.as_deref().unwrap_or("").to_ascii_lowercase();
 
-    // Filter out non-conversational/embedding/audio utility repos
-    if matches!(
-        pipeline.as_str(),
-        "feature-extraction"
-            | "sentence-similarity"
-            | "automatic-speech-recognition"
-            | "text-to-speech"
-            | "text-to-image"
-            | "image-classification"
-    ) {
+    // Filter out non-conversational/embedding/audio utility repos (A5)
+    if classify_hf_repo_role(&hf.repo_id, hf.pipeline_tag.as_deref(), &hf.tags)
+        != ModelRoleCategory::ConversationalLlm
+        || matches!(
+            pipeline.as_str(),
+            "text-to-image" | "image-classification"
+        )
+    {
         return None;
     }
 
@@ -1536,7 +1793,7 @@ pub fn build_dynamic_hf_catalog_item(
         || repo_lower.contains("internvl");
 
     if !is_multimodal_vlm
-        && ["embed", "bge-", "rerank", "whisper", "kokoro", "piper", "minilm", "sdxl", "flux"]
+        && ["embed", "bge-", "rerank", "whisper", "kokoro", "piper", "minilm", "sdxl", "flux", "hy-mt"]
             .iter()
             .any(|kw| repo_lower.contains(kw))
     {
@@ -2215,5 +2472,11 @@ mod tests {
             tags: vec!["gguf".to_string()],
         };
         assert!(build_dynamic_hf_catalog_item(&diag, &hf_embed, &[], true, None).is_none());
+
+        let (role, util_item) = build_utility_hf_catalog_item(&diag, &hf_embed, &[], None)
+            .expect("embedding encoder must route to utility catalog (A5)");
+        assert_eq!(role, ModelRoleCategory::EmbeddingEncoder);
+        assert_eq!(util_item.category_role, "UtilityEncoder");
+        assert!(!get_curated_utility_catalog(&diag, &[]).is_empty());
     }
 }

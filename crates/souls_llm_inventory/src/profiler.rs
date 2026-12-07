@@ -5,6 +5,10 @@
 //! or IncompatibleSpillover.
 
 use serde::{Deserialize, Serialize};
+use souls_protocol::{
+    ComputeBackend, DiskSpaceInfoDto, GpuAdapterInfoDto, GpuKind, HardwareTier,
+    HardwareTierPolicyDto, NpuInfoDto,
+};
 use tracing::info;
 
 /// Complete diagnostic snapshot of the host hardware.
@@ -45,6 +49,25 @@ impl Default for HardwareDiagnostic {
     }
 }
 
+/// Extended Universal Silicon 2.0 diagnostic snapshot (`v0.9.7` / `ADR-038`).
+///
+/// Flattens `legacy` (`HardwareDiagnostic`) so JSON responses preserve full backward
+/// compatibility with existing consumers while exposing multi-GPU, shared memory,
+/// NPU, disk capacity, and `HardwareTier` policy fields.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct HardwareDiagnosticV2 {
+    #[serde(flatten)]
+    pub legacy: HardwareDiagnostic,
+    pub gpus: Vec<GpuAdapterInfoDto>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub primary_gpu: Option<GpuAdapterInfoDto>,
+    pub shared_memory_mb: u64,
+    pub npu: NpuInfoDto,
+    pub disk: DiskSpaceInfoDto,
+    pub hardware_tier: HardwareTier,
+    pub tier_policy: HardwareTierPolicyDto,
+    pub recommended_backend: ComputeBackend,
+}
 /// Classification of physical model viability on the detected hardware.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum HardwareFit {
@@ -175,6 +198,11 @@ pub fn detect_cpu_brand_string(
 
 /// Probes the host system and builds an agnostic hardware diagnostic.
 pub fn probe_hardware() -> HardwareDiagnostic {
+    probe_hardware_v2().legacy
+}
+
+/// Probes the full Universal Silicon 2.0 hardware diagnostic ("Raio-X do PC").
+pub fn probe_hardware_v2() -> HardwareDiagnosticV2 {
     let (host_ram_total_mb, host_ram_available_mb) = query_system_ram_mb();
     // Reserve at least 3.0 GB for OS, background services and IDE
     let host_ram_safe_usable_mb = host_ram_available_mb.saturating_sub(3_072);
@@ -195,30 +223,80 @@ pub fn probe_hardware() -> HardwareDiagnostic {
     #[cfg(not(target_arch = "x86_64"))]
     let has_avx512 = false;
 
-    // Probe dedicated GPU via HardwareWatchdog (NVML)
+    // Enumerate all physical GPUs via DXGI + Registry fallback, NPU, and disk free capacity
+    let mut gpus = souls_inference_runtime::enumerate_gpu_adapters();
     let watchdog = souls_inference_runtime::HardwareWatchdog::new();
     let snap = watchdog.snapshot();
 
-    let has_dedicated_gpu = snap.vram_total_mb > 0;
+    // Enrich NVIDIA primary adapter with live NVML telemetry when DXGI matched or was empty
+    if snap.vram_total_mb > 0 && gpus.is_empty() {
+        gpus.push(GpuAdapterInfoDto {
+            name: snap.gpu_name.clone(),
+            vendor: souls_protocol::GpuVendor::Nvidia,
+            vendor_id: 0x10DE,
+            device_id: 0,
+            kind: GpuKind::Dedicated,
+            dedicated_vram_mb: snap.vram_total_mb as u64,
+            shared_memory_mb: 0,
+            dedicated_used_mb: snap.vram_allocated_mb as u64,
+            shared_used_mb: 0,
+            budget_mb: snap.vram_total_mb as u64,
+            luid_low: 0,
+            luid_high: 0,
+            recommended_backend: ComputeBackend::Cuda,
+            detection_source: "nvml".to_string(),
+        });
+    }
+
+    let primary_gpu = gpus
+        .iter()
+        .filter(|g| g.kind == GpuKind::Dedicated)
+        .max_by_key(|g| g.dedicated_vram_mb)
+        .or_else(|| {
+            gpus.iter()
+                .filter(|g| g.kind == GpuKind::Integrated)
+                .max_by_key(|g| g.budget_mb.max(g.shared_memory_mb))
+        })
+        .cloned();
+
+    let npu = souls_inference_runtime::detect_npu_info();
+    let disk = souls_inference_runtime::query_disk_space_info(&souls_inference_runtime::runtime_dir());
+    let tier_policy = souls_inference_runtime::classify_hardware_tier(
+        &gpus,
+        host_ram_total_mb,
+        has_avx2,
+        disk.free_bytes,
+    );
+
+    let has_dedicated_gpu = primary_gpu
+        .as_ref()
+        .is_some_and(|g| g.kind == GpuKind::Dedicated && g.dedicated_vram_mb > 0);
+    let shared_memory_mb = primary_gpu
+        .as_ref()
+        .map(|g| g.shared_memory_mb)
+        .unwrap_or(0);
+
     let (gpu_name, vram_total_mb, vram_free_mb, vram_safe_usable_mb) = if has_dedicated_gpu {
-        let total = snap.vram_total_mb as u64;
-        let free = snap.vram_free_mb as u64;
-        // On Windows with WDDM, OS reserves ~850MB, or ~12% of VRAM
+        let p = primary_gpu.as_ref().expect("checked dedicated gpu");
+        let total = if snap.vram_total_mb > 0 && p.vendor == souls_protocol::GpuVendor::Nvidia {
+            snap.vram_total_mb as u64
+        } else {
+            p.dedicated_vram_mb
+        };
+        let free = if snap.vram_total_mb > 0 && p.vendor == souls_protocol::GpuVendor::Nvidia {
+            snap.vram_free_mb as u64
+        } else {
+            p.budget_mb
+                .min(total)
+                .saturating_sub(p.dedicated_used_mb)
+        };
         let reserved = 850.max((total as f64 * 0.12) as u64);
         let safe = total.saturating_sub(reserved);
-        let name = if !snap.gpu_name.trim().is_empty() {
-            snap.gpu_name.clone()
-        } else {
-            "NVIDIA Dedicated GPU".to_string()
-        };
-        (name, total, free, safe)
+        (p.name.clone(), total, free, safe)
+    } else if let Some(igpu) = primary_gpu.as_ref().filter(|g| g.kind == GpuKind::Integrated) {
+        (igpu.name.clone(), 0, 0, 0)
     } else {
-        let name = if !snap.gpu_name.trim().is_empty() && snap.gpu_name != "None (CPU Execution)" {
-            snap.gpu_name.clone()
-        } else {
-            "CPU Host Mode (Sem dGPU NVIDIA)".to_string()
-        };
-        (name, 0, 0, 0)
+        ("CPU Host Mode (Sem GPU Dedicada)".to_string(), 0, 0, 0)
     };
 
     let cpu_name = detect_cpu_brand_string(
@@ -231,15 +309,18 @@ pub fn probe_hardware() -> HardwareDiagnostic {
     info!(
         gpu = %gpu_name,
         cpu = %cpu_name,
+        tier = ?tier_policy.tier,
+        backend = %tier_policy.recommended_backend,
         vram_total = vram_total_mb,
         vram_safe = vram_safe_usable_mb,
+        shared_mem = shared_memory_mb,
         host_ram_total = host_ram_total_mb,
-        host_ram_safe = host_ram_safe_usable_mb,
-        avx2 = has_avx2,
-        "Agnostic hardware probe completed"
+        disk_free_gb = disk.free_gb,
+        npu_detected = npu.detected,
+        "Universal hardware probe 2.0 completed"
     );
 
-    HardwareDiagnostic {
+    let legacy = HardwareDiagnostic {
         has_dedicated_gpu,
         gpu_name,
         cpu_name,
@@ -253,6 +334,18 @@ pub fn probe_hardware() -> HardwareDiagnostic {
         cpu_cores_logical,
         has_avx2,
         has_avx512,
+    };
+
+    HardwareDiagnosticV2 {
+        legacy,
+        gpus,
+        primary_gpu,
+        shared_memory_mb,
+        npu,
+        disk,
+        hardware_tier: tier_policy.tier,
+        recommended_backend: tier_policy.recommended_backend,
+        tier_policy,
     }
 }
 
@@ -359,10 +452,12 @@ pub fn estimate_variant_throughput_tps(
             let gpu_upper = diag.gpu_name.to_ascii_uppercase();
             let effective_bw = if gpu_upper.contains("RTX 50") || gpu_upper.contains("BLACKWELL") {
                 520.0
-            } else if gpu_upper.contains("RTX 40") || gpu_upper.contains("ADA") {
+            } else if gpu_upper.contains("RTX 40") || gpu_upper.contains("ADA") || gpu_upper.contains("RX 7900") {
                 380.0
-            } else if gpu_upper.contains("RTX 30") || gpu_upper.contains("AMPERE") {
+            } else if gpu_upper.contains("RTX 30") || gpu_upper.contains("AMPERE") || gpu_upper.contains("RX 7") || gpu_upper.contains("ARC A7") {
                 320.0
+            } else if gpu_upper.contains("RADEON") || gpu_upper.contains("ARC") {
+                230.0
             } else {
                 // RTX 20 / Turing and general dedicated GPUs
                 245.0
@@ -457,6 +552,15 @@ mod tests {
             diag.gpu_name, "NVIDIA GeForce Dedicated",
             "Must preserve real GPU name instead of discarded static placeholder"
         );
+    }
+
+    #[test]
+    fn test_probe_hardware_v2_populates_universal_fields() {
+        let v2 = probe_hardware_v2();
+        assert!(v2.disk.total_bytes > 0);
+        assert!(v2.tier_policy.safe_memory_ceiling_mb > 0);
+        #[cfg(windows)]
+        assert!(!v2.gpus.is_empty(), "expected DXGI adapters in HardwareDiagnosticV2");
     }
 
     #[test]

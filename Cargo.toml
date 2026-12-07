@@ -51,6 +51,7 @@ tiktoken = "3.1.4"
 
 # Testes & Isolamento
 tempfile = "3.10"
+zip = { version = "2", default-features = false, features = ["deflate"] }
 
 [profile.dev]
 incremental = true
