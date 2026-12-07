@@ -101,14 +101,17 @@ sources: []
 created: \"YYYY-MM-DD\"
 updated: \"YYYY-MM-DD\"
 curated_by: hybrid # hermes | human | hybrid
-privacy: standard # standard | local_only
+privacy: standard # standard | pseudonymized | local_only
 ---
 ```
 
 ## Guardrails de Concorrência & Privacidade
 
 - **Trava Humana (`<!-- human-lock -->` / `curated_by: human`):** Notas marcadas assim pertencem à curadoria manual; o agente não deve reescrevê-las sem confirmação explícita.
-- **Privacidade Local (`privacy: local_only`):** Documentos sensíveis (finanças pessoais, saúde, patrimônio) devem permanecer estritamente locais e nunca sair para APIs gratuitas.
+- **3 Níveis de Privacidade (`privacy:`):**
+  - `standard`: roteamento normal com nuvem econômica.
+  - `pseudonymized`: passa pela **Alfândega Reversível** (`[TITULAR]`, `[CPF_1]`, `[BANCO_1]`) antes de ir apenas para provedores pagos (nunca `:free`).
+  - `local_only`: processamento 100% local no seu computador, sem envio externo.
 "
     )
 }

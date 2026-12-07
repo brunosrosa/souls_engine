@@ -57,7 +57,10 @@ pub use logging::{
     MpscBatchLogWriter, MpscTracingLayer, RawLogEvent,
 };
 pub use panic::{run_safe_sync, run_safe_task};
-pub use pii_redactor::PiiRedactor;
+pub use pii_redactor::{
+    is_valid_cnpj, is_valid_cpf, is_valid_luhn, load_local_privacy_aliases, PiiRedactor,
+    PseudonymSessionStore, PseudonymizerConfig, ReversiblePseudonymizer,
+};
 pub use sandbox::{
     run_sandboxed_command, run_sandboxed_shell, CommandSafetyFilter, OutputTruncationPolicy,
     SandboxedResult,
