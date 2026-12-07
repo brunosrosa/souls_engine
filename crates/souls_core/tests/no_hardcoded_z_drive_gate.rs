@@ -3,17 +3,19 @@
 
 use std::path::{Path, PathBuf};
 
-/// Crates already migrated to `souls_core::paths` (or inherently path-agnostic).
-/// Remaining crates (`souls_memory`, `souls_inference_runtime`, `souls_llm_local_arena`,
-/// `souls_llm_cloud_arena`, `souls_server`) will be added here one commit at a time
-/// as Transversal Wave 1 progresses.
+/// All 11 canonical workspace crates covered by the zero hardcoded `Z:` gate (`ADR-038`).
 const CLEAN_CRATES: &[&str] = &[
     "souls_core",
     "souls_protocol",
     "souls_ast",
+    "souls_memory",
+    "souls_inference_runtime",
     "souls_model_router",
+    "souls_llm_local_arena",
+    "souls_llm_cloud_arena",
     "souls_llm_inventory",
     "souls_anthropophagy",
+    "souls_server",
 ];
 
 fn locate_workspace_root() -> PathBuf {
@@ -78,6 +80,11 @@ fn strip_trailing_line_comment(line: &str) -> &str {
 
 #[test]
 fn gate_no_hardcoded_z_drive_in_clean_crates_production_code() {
+    assert_eq!(
+        CLEAN_CRATES.len(),
+        11,
+        "Gate must cover all 11 canonical crates"
+    );
     let ws_root = locate_workspace_root();
     let mut violations = Vec::new();
 
