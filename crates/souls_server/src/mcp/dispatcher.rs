@@ -381,6 +381,11 @@ pub async fn dispatch_jsonrpc(
                         .await
                         .map_err(|e| e.to_jsonrpc_error())
                 }
+                "privacy_customs" => {
+                    handlers::handle_privacy_customs(state, args)
+                        .await
+                        .map_err(|e| e.to_jsonrpc_error())
+                }
                 "outline" => handlers::handle_outline(state, args).map_err(|e| e.to_jsonrpc_error()),
                 "symbol" => handlers::handle_symbol(state, args).map_err(|e| e.to_jsonrpc_error()),
                 "callers" => handlers::handle_callers(state, args).map_err(|e| e.to_jsonrpc_error()),

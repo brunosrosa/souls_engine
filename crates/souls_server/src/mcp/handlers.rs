@@ -1111,7 +1111,7 @@ pub async fn handle_semantic_search(
     let query = args.get("query").and_then(Value::as_str).unwrap_or("");
     let limit = args.get("limit").and_then(Value::as_u64).unwrap_or(5) as usize;
 
-    let query_vector: Option<Vec<f32>> = args
+    let mut query_vector: Option<Vec<f32>> = args
         .get("vector")
         .or_else(|| args.get("query_vector"))
         .and_then(Value::as_array)
@@ -1120,6 +1120,26 @@ pub async fn handle_semantic_search(
                 .filter_map(|v| v.as_f64().map(|f| f as f32))
                 .collect()
         });
+
+    let mut embedding_mode = if query_vector.is_some() {
+        "caller_vector"
+    } else {
+        "fts5_bm25_fallback"
+    };
+
+    if query_vector.is_none() && !query.trim().is_empty() {
+        if let Ok(Ok(vec)) = tokio::time::timeout(
+            std::time::Duration::from_secs(12),
+            state.embedding_server.embed_single(query),
+        )
+        .await
+        {
+            if vec.len() == 384 {
+                query_vector = Some(vec);
+                embedding_mode = "local_384d";
+            }
+        }
+    }
 
     let matches = state
         .memory
@@ -1132,7 +1152,12 @@ pub async fn handle_semantic_search(
             "type": "text",
             "text": serde_json::to_string_pretty(&matches).unwrap_or_default()
         }],
-        "structuredContent": { "matches": matches, "query": query, "limit": limit },
+        "structuredContent": {
+            "matches": matches,
+            "query": query,
+            "limit": limit,
+            "embedding_mode": embedding_mode
+        },
         "isError": false
     }))
 }
@@ -2039,5 +2064,77 @@ pub async fn handle_hermes_kanban_audit(
         "structuredContent": audit,
         "isError": false
     }))
+}
+
+/// Handles `privacy_customs`: reversible pseudonymization, rehydration, and session purge (`v0.9.7`).
+pub async fn handle_privacy_customs(
+    state: &AppState,
+    args: &serde_json::Map<String, Value>,
+) -> Result<Value, McpDomainError> {
+    let action = args
+        .get("action")
+        .and_then(Value::as_str)
+        .unwrap_or("pseudonymize")
+        .trim()
+        .to_ascii_lowercase();
+
+    match action.as_str() {
+        "pseudonymize" => {
+            let text = args
+                .get("text")
+                .and_then(Value::as_str)
+                .ok_or(McpDomainError::InvalidInputParameters)?;
+            let session_id = args.get("session_id").and_then(Value::as_str);
+            let dry_run = args.get("dry_run").and_then(Value::as_bool).unwrap_or(false);
+            let cfg = souls_core::load_local_privacy_aliases(&souls_core::paths::config_dir());
+            let dto = state
+                .pseudonym_store
+                .pseudonymize(session_id, text, &cfg, dry_run);
+            Ok(json!({
+                "content": [{ "type": "text", "text": dto.sanitized_text.clone() }],
+                "structuredContent": dto,
+                "isError": false
+            }))
+        }
+        "rehydrate" => {
+            let session_id = args
+                .get("session_id")
+                .and_then(Value::as_str)
+                .ok_or(McpDomainError::InvalidInputParameters)?;
+            let text = args
+                .get("text")
+                .and_then(Value::as_str)
+                .ok_or(McpDomainError::InvalidInputParameters)?;
+            match state.pseudonym_store.rehydrate(session_id, text) {
+                Some(restored) => Ok(json!({
+                    "content": [{ "type": "text", "text": restored.clone() }],
+                    "structuredContent": {
+                        "status": "success",
+                        "session_id": session_id,
+                        "text": restored
+                    },
+                    "isError": false
+                })),
+                None => Err(McpDomainError::InvalidInputParameters),
+            }
+        }
+        "purge" => {
+            let session_id = args
+                .get("session_id")
+                .and_then(Value::as_str)
+                .ok_or(McpDomainError::InvalidInputParameters)?;
+            let purged = state.pseudonym_store.purge_session(session_id);
+            Ok(json!({
+                "content": [{ "type": "text", "text": format!("Sessão '{session_id}' removida: purged={purged}") }],
+                "structuredContent": {
+                    "status": "success",
+                    "session_id": session_id,
+                    "purged": purged
+                },
+                "isError": false
+            }))
+        }
+        _ => Err(McpDomainError::InvalidInputParameters),
+    }
 }
 

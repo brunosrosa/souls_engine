@@ -16,11 +16,14 @@ use tokio_stream::Stream;
 
 use crate::state::AppState;
 use souls_llm_inventory::{
-    build_dynamic_hf_catalog_item, delete_model_file, estimate_variant_throughput_tps,
-    get_curated_catalog_from_models, get_recommended_triad_from_models, probe_hardware,
+    build_dynamic_hf_catalog_item, build_starter_pack, check_latest_runtime_release,
+    delete_model_file, estimate_variant_throughput_tps, get_curated_catalog_from_models,
+    get_curated_utility_catalog, get_recommended_triad_from_models, get_runtime_status,
+    install_runtime_with_fallback, probe_hardware, probe_hardware_v2,
     resolve_canonical_models_dir, scan_local_models, HardwareDiagnostic, HardwareFit, HfModelFile,
     HfSearchResult, HuggingFaceClient, HuggingFaceModelItem,
 };
+use souls_protocol::{ComputeBackend, HardwareTier};
 
 fn derive_gpu_architecture(gpu_name: &str) -> &'static str {
     let upper = gpu_name.to_uppercase();
@@ -123,14 +126,250 @@ fn enrich_hardware_diagnostic(diag: souls_llm_inventory::HardwareDiagnostic) -> 
     val
 }
 
-/// Hardware diagnostic endpoint.
+fn parse_hardware_tier_str(raw: &str) -> Option<HardwareTier> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "cpu_only" | "cpu" => Some(HardwareTier::CpuOnly),
+        "integrated_gpu" | "integrated" | "igpu" => Some(HardwareTier::IntegratedGpu),
+        "dedicated_entry" | "entry" => Some(HardwareTier::DedicatedEntry),
+        "dedicated_mid" | "mid" => Some(HardwareTier::DedicatedMid),
+        "dedicated_high" | "high" => Some(HardwareTier::DedicatedHigh),
+        _ => None,
+    }
+}
+
+/// Hardware diagnostic 2.0 endpoint ("Raio-X do PC").
 pub async fn inventory_hardware_handler(State(state): State<AppState>) -> Json<Value> {
     let _guard = state.acquire_connection();
-    let diag = probe_hardware();
+    let v2 = probe_hardware_v2();
+    let mut hw = enrich_hardware_diagnostic(v2.legacy.clone());
+    if let Some(obj) = hw.as_object_mut() {
+        obj.insert("gpus".to_string(), json!(v2.gpus));
+        obj.insert("primary_gpu".to_string(), json!(v2.primary_gpu));
+        obj.insert("shared_memory_mb".to_string(), json!(v2.shared_memory_mb));
+        obj.insert("npu".to_string(), json!(v2.npu));
+        obj.insert("disk".to_string(), json!(v2.disk));
+        obj.insert("hardware_tier".to_string(), json!(v2.hardware_tier));
+        obj.insert("tier_policy".to_string(), json!(v2.tier_policy));
+        obj.insert("recommended_backend".to_string(), json!(v2.recommended_backend));
+        obj.insert("meets_minimum_spec".to_string(), json!(v2.tier_policy.meets_minimum_spec));
+        obj.insert("supports_moe_hybrid_offload".to_string(), json!(v2.tier_policy.supports_moe_hybrid_offload));
+        obj.insert("minimum_spec_warning_ptbr".to_string(), json!(v2.tier_policy.minimum_spec_warning_ptbr));
+    }
     Json(json!({
         "status": "success",
-        "hardware": enrich_hardware_diagnostic(diag)
+        "hardware": hw
     }))
+}
+
+#[derive(Debug, Default, Deserialize)]
+pub struct StarterPackQuery {
+    pub tier: Option<String>,
+}
+
+/// Curated Starter Pack tailored to the host's hardware tier (`v0.9.7`).
+pub async fn inventory_starter_pack_handler(
+    State(state): State<AppState>,
+    Query(query): Query<StarterPackQuery>,
+) -> Json<Value> {
+    let _guard = state.acquire_connection();
+    let v2 = probe_hardware_v2();
+    let root = resolve_canonical_models_dir();
+    let installed_models = scan_local_models(&root, &v2.legacy).unwrap_or_default();
+    let tier_override = query.tier.as_deref().and_then(parse_hardware_tier_str);
+    let pack = build_starter_pack(&v2, &installed_models, tier_override);
+    Json(json!({
+        "status": "success",
+        "pack": pack
+    }))
+}
+
+#[derive(Debug, Default, Deserialize)]
+pub struct InstallStarterPackPayload {
+    pub tier: Option<String>,
+    #[serde(default)]
+    pub include_optional: bool,
+}
+
+/// Enqueues missing Starter Pack components using the sequential HTTP-Range download queue.
+pub async fn inventory_starter_pack_install_handler(
+    State(state): State<AppState>,
+    Json(payload): Json<InstallStarterPackPayload>,
+) -> Json<Value> {
+    let _guard = state.acquire_connection();
+    let v2 = probe_hardware_v2();
+    let dest_dir = resolve_canonical_models_dir();
+    let installed_models = scan_local_models(&dest_dir, &v2.legacy).unwrap_or_default();
+    let tier_override = payload.tier.as_deref().and_then(parse_hardware_tier_str);
+    let pack = build_starter_pack(&v2, &installed_models, tier_override);
+
+    let mut queued = Vec::new();
+    let mut skipped_installed = Vec::new();
+    let mut skipped_optional = Vec::new();
+    let mut errors = Vec::new();
+
+    for comp in &pack.components {
+        if comp.is_installed {
+            skipped_installed.push(comp.file_name.clone());
+            continue;
+        }
+        if comp.optional && !payload.include_optional {
+            skipped_optional.push(comp.file_name.clone());
+            continue;
+        }
+        match state
+            .inventory_downloader
+            .enqueue_download(
+                &comp.repo_id,
+                &comp.file_name,
+                &comp.download_url,
+                comp.expected_sha256.clone(),
+                &dest_dir,
+            )
+            .await
+        {
+            Ok(item) => queued.push(item),
+            Err(err) => errors.push(json!({
+                "file_name": comp.file_name,
+                "error": err.to_string(),
+            })),
+        }
+    }
+
+    let status = if errors.is_empty() || !queued.is_empty() {
+        "enqueued"
+    } else {
+        "error"
+    };
+    Json(json!({
+        "status": status,
+        "tier": pack.tier,
+        "queued_count": queued.len(),
+        "items": queued,
+        "skipped_installed": skipped_installed,
+        "skipped_optional": skipped_optional,
+        "errors": errors,
+    }))
+}
+
+/// Curated non-generative utility/encoder models (`A5`: embeddings, whisper, rerankers).
+pub async fn inventory_utilities_handler(State(state): State<AppState>) -> Json<Value> {
+    let _guard = state.acquire_connection();
+    let v2 = probe_hardware_v2();
+    let root = resolve_canonical_models_dir();
+    let installed_filenames: Vec<String> = scan_local_models(&root, &v2.legacy)
+        .unwrap_or_default()
+        .into_iter()
+        .map(|m| m.file_name)
+        .collect();
+    let utilities = get_curated_utility_catalog(&v2.legacy, &installed_filenames);
+    Json(json!({
+        "status": "success",
+        "count": utilities.len(),
+        "utilities": utilities
+    }))
+}
+
+#[derive(Debug, Default, Deserialize)]
+pub struct RuntimeBackendQuery {
+    pub backend: Option<String>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+pub struct RuntimeInstallPayload {
+    pub backend: Option<String>,
+}
+
+fn build_runtime_http_client() -> reqwest::Client {
+    reqwest::Client::builder()
+        .timeout(Duration::from_secs(300))
+        .build()
+        .unwrap_or_default()
+}
+
+/// Current status of the managed `llama.cpp` binary runtime (`<data_dir>/runtime/`).
+pub async fn runtime_status_handler(State(state): State<AppState>) -> Json<Value> {
+    let _guard = state.acquire_connection();
+    let v2 = probe_hardware_v2();
+    let runtime_dir = souls_inference_runtime::runtime_dir();
+    let runtime = get_runtime_status(&runtime_dir, v2.recommended_backend);
+    Json(json!({
+        "status": "success",
+        "runtime_dir": runtime_dir.display().to_string(),
+        "runtime": runtime
+    }))
+}
+
+/// Checks GitHub Releases (`ggml-org/llama.cpp`) using ETag cache for the host backend.
+pub async fn runtime_check_update_handler(
+    State(state): State<AppState>,
+    Query(query): Query<RuntimeBackendQuery>,
+) -> Json<Value> {
+    let _guard = state.acquire_connection();
+    let v2 = probe_hardware_v2();
+    let backend = query
+        .backend
+        .as_deref()
+        .and_then(ComputeBackend::parse)
+        .unwrap_or(v2.recommended_backend);
+    let runtime_dir = souls_inference_runtime::runtime_dir();
+    let current = get_runtime_status(&runtime_dir, v2.recommended_backend);
+    let client = build_runtime_http_client();
+
+    match check_latest_runtime_release(&client, &runtime_dir, backend).await {
+        Ok(plan) => {
+            let update_available = current
+                .installed_tag
+                .as_deref()
+                .map(|tag| tag != plan.tag_name)
+                .unwrap_or(true);
+            Json(json!({
+                "status": "success",
+                "backend": backend,
+                "current": current,
+                "update_available": update_available,
+                "release": {
+                    "tag_name": plan.tag_name,
+                    "backend": plan.backend,
+                    "primary_asset": plan.primary_asset.name,
+                    "cudart_asset": plan.cudart_asset.as_ref().map(|c| c.name.clone()),
+                    "total_download_mb": (plan.total_download_bytes as f64 / (1024.0 * 1024.0)).round() as u64,
+                }
+            }))
+        }
+        Err(err) => Json(json!({
+            "status": "offline_or_error",
+            "backend": backend,
+            "current": current,
+            "message": err.to_string(),
+        })),
+    }
+}
+
+/// Downloads, SHA-256 verifies, extracts, smoke-tests, and activates `llama.cpp` with fallback.
+pub async fn runtime_install_handler(
+    State(state): State<AppState>,
+    Json(payload): Json<RuntimeInstallPayload>,
+) -> Json<Value> {
+    let _guard = state.acquire_connection();
+    let v2 = probe_hardware_v2();
+    let backend = payload
+        .backend
+        .as_deref()
+        .and_then(ComputeBackend::parse)
+        .unwrap_or(v2.recommended_backend);
+    let runtime_dir = souls_inference_runtime::runtime_dir();
+    let client = build_runtime_http_client();
+
+    match install_runtime_with_fallback(&client, &runtime_dir, backend).await {
+        Ok(runtime) => Json(json!({
+            "status": "success",
+            "runtime": runtime
+        })),
+        Err(err) => Json(json!({
+            "status": "error",
+            "message": err.to_string()
+        })),
+    }
 }
 
 #[derive(Debug, Default, Deserialize)]

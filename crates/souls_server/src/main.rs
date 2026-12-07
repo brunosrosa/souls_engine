@@ -445,6 +445,8 @@ async fn main() -> ExitCode {
                 _ = warm_shutdown.changed() => break,
                 _ = interval.tick() => {
                     let _ = state_for_warm.runtime.warm_server().reap_if_idle().await;
+                    let _ = state_for_warm.embedding_server.reap_if_idle().await;
+                    let _ = state_for_warm.pseudonym_store.evict_expired();
                 }
             }
         }
@@ -492,6 +494,7 @@ async fn main() -> ExitCode {
     state.trigger_shutdown();
 
     let _ = state.runtime.warm_server().evict("daemon_shutdown").await;
+    let _ = state.embedding_server.evict("daemon_shutdown").await;
 
     // Execute atomic 5-phase shutdown
     if let Err(err) = execute_graceful_shutdown(&state).await {
@@ -886,7 +889,7 @@ pub(crate) mod tests {
         let body_bytes_full = to_bytes(resp_full.into_body(), usize::MAX).await.unwrap();
         let val_full: serde_json::Value = serde_json::from_slice(&body_bytes_full).unwrap();
         let tools_full = val_full["result"]["tools"].as_array().unwrap();
-        assert_eq!(tools_full.len(), 104, "Full mode must expose all 104 canonical tools (64 baseline + 19 google.* + 3 inbox.* + 5 multimodal ui.* + 6 evolutive harness_* + mem_sync_wiki + hermes_kanban_audit + 5 anthropophagy.*)");
+        assert_eq!(tools_full.len(), 105, "Full mode must expose all 105 canonical tools (64 baseline + 19 google.* + 3 inbox.* + 5 multimodal ui.* + 6 evolutive harness_* + mem_sync_wiki + hermes_kanban_audit + 5 anthropophagy.* + privacy_customs)");
         assert!(tools_full.iter().any(|t| t["name"] == "mem_sync_wiki"));
         assert!(tools_full.iter().any(|t| t["name"] == "hermes_kanban_audit"));
     }
@@ -2281,7 +2284,7 @@ model:
         let json_h: serde_json::Value = serde_json::from_slice(&bytes_h).unwrap();
         assert_eq!(json_h["status"], "healthy");
         assert_eq!(json_h["total_skills"], 19);
-        assert_eq!(json_h["total_tools"], 104);
+        assert_eq!(json_h["total_tools"], 105);
 
         // 2. GET /api/v1/switchboard/skills
         let req_skills = Request::builder()
@@ -9833,6 +9836,206 @@ telegram:
         assert!(out.contains("[EMAIL_PROTEGIDO]"));
         assert!(out.contains("[CNPJ_PROTEGIDO]"));
         assert!(out.contains("[TELEFONE_PROTEGIDO]"));
+    }
+
+    #[tokio::test]
+    async fn test_v097_hardware_v2_runtime_starter_pack_privacy_customs_and_recall() {
+        let state = create_test_state().await;
+        let app = build_router(state);
+
+        // Seed one local memory with synthetic financial PII via HTTP /api/v1/memory/turn
+        let turn_resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/v1/memory/turn")
+                    .method("POST")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::to_vec(&serde_json::json!({
+                            "session_id": "sess_v097",
+                            "user_content": "Qual meu saldo ficticio?",
+                            "assistant_content": "Cliente ficticio CPF 529.982.247-25 recebeu saldo no Banco do Brasil Agencia 1234 Conta 56789-0.",
+                            "category": "finances",
+                            "salience": 0.95
+                        }))
+                        .unwrap(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(turn_resp.status(), StatusCode::OK);
+
+        // 1. Hardware 2.0 endpoint
+        let hw_resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/v1/inventory/hardware")
+                    .method("GET")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(hw_resp.status(), StatusCode::OK);
+        let hw_json: serde_json::Value = serde_json::from_slice(
+            &to_bytes(hw_resp.into_body(), usize::MAX).await.unwrap(),
+        )
+        .unwrap();
+        assert_eq!(hw_json["status"], "success");
+        assert!(hw_json["hardware"]["gpus"].is_array());
+        assert!(hw_json["hardware"]["npu"].is_object());
+        assert!(hw_json["hardware"]["disk"].is_object());
+        assert!(hw_json["hardware"]["hardware_tier"].is_string());
+        assert!(hw_json["hardware"]["tier_policy"].is_object());
+
+        // 2. Runtime status + Starter Pack + Utilities (A5)
+        for uri in [
+            "/api/v1/runtime/status",
+            "/api/v1/inventory/starter-pack",
+            "/api/v1/inventory/utilities",
+        ] {
+            let r = app
+                .clone()
+                .oneshot(
+                    Request::builder()
+                        .uri(uri)
+                        .method("GET")
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(r.status(), StatusCode::OK, "failed on {uri}");
+        }
+
+        // 3. Privacy Customs HTTP round-trip
+        let p_resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/v1/privacy/pseudonymize")
+                    .method("POST")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::to_vec(&serde_json::json!({
+                            "text": "Titular Demo CPF 529.982.247-25 usa Nubank.",
+                            "owner_names": ["Titular Demo"]
+                        }))
+                        .unwrap(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(p_resp.status(), StatusCode::OK);
+        let p_json: serde_json::Value = serde_json::from_slice(
+            &to_bytes(p_resp.into_body(), usize::MAX).await.unwrap(),
+        )
+        .unwrap();
+        let sid = p_json["session_id"].as_str().unwrap().to_string();
+        let sanitized = p_json["sanitized_text"].as_str().unwrap().to_string();
+        assert!(sanitized.contains("[TITULAR]"));
+        assert!(sanitized.contains("[CPF_1]"));
+        assert!(sanitized.contains("[BANCO_1]"));
+        assert!(!sanitized.contains("529.982.247-25"));
+
+        let r_resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/v1/privacy/rehydrate")
+                    .method("POST")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::to_vec(&serde_json::json!({
+                            "session_id": sid,
+                            "text": format!("Resumo para {sanitized}")
+                        }))
+                        .unwrap(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(r_resp.status(), StatusCode::OK);
+        let r_json: serde_json::Value = serde_json::from_slice(
+            &to_bytes(r_resp.into_body(), usize::MAX).await.unwrap(),
+        )
+        .unwrap();
+        let restored = r_json["text"].as_str().unwrap();
+        assert!(restored.contains("529.982.247-25"));
+        assert!(restored.contains("Nubank"));
+
+        // 4. Memory recall with privacy_mode = "pseudonymized"
+        let rec_resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/v1/memory/recall")
+                    .method("POST")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::to_vec(&serde_json::json!({
+                            "query": "saldo Banco do Brasil",
+                            "session_id": "sess_v097",
+                            "privacy_mode": "pseudonymized"
+                        }))
+                        .unwrap(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(rec_resp.status(), StatusCode::OK);
+        let rec_json: serde_json::Value = serde_json::from_slice(
+            &to_bytes(rec_resp.into_body(), usize::MAX).await.unwrap(),
+        )
+        .unwrap();
+        assert_eq!(rec_json["privacy_policy"], "pseudonymized");
+        let block = rec_json["formatted_block"].as_str().unwrap();
+        assert!(!block.contains("529.982.247-25"));
+        assert!(block.contains("[CPF_1]") || block.contains("[BANCO_1]"));
+
+        // 5. MCP tool `privacy_customs`
+        let mcp_resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/mcp")
+                    .method("POST")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::to_vec(&serde_json::json!({
+                            "jsonrpc": "2.0",
+                            "id": 9097,
+                            "method": "tools/call",
+                            "params": {
+                                "name": "privacy_customs",
+                                "arguments": {
+                                    "action": "pseudonymize",
+                                    "text": "Pix para Nubank CPF 529.982.247-25"
+                                }
+                            }
+                        }))
+                        .unwrap(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(mcp_resp.status(), StatusCode::OK);
+        let mcp_json: serde_json::Value = serde_json::from_slice(
+            &to_bytes(mcp_resp.into_body(), usize::MAX).await.unwrap(),
+        )
+        .unwrap();
+        let mcp_out = mcp_json["result"]["structuredContent"]["sanitized_text"]
+            .as_str()
+            .unwrap();
+        assert!(!mcp_out.contains("529.982.247-25"));
+        assert!(mcp_out.contains("[CPF_1]"));
     }
 
     #[test]

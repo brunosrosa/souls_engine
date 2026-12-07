@@ -14,6 +14,7 @@ pub mod inbox;
 pub mod inventory;
 pub mod memory;
 pub mod models;
+pub mod privacy;
 pub mod sessions;
 pub mod switchboard;
 pub mod vision;
@@ -315,6 +316,16 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/v1/inventory/download/:id/cancel", post(inventory::inventory_cancel_download_handler))
         .route("/api/v1/inventory/models/:filename", axum::routing::delete(inventory::inventory_delete_model_handler))
         .route("/api/v1/inventory/downloads/stream", get(inventory::inventory_download_stream_handler))
+        // Milestone v0.9.7: Silício Universal, Runtime Manager, Starter Packs & Alfândega de Privacidade
+        .route("/api/v1/inventory/starter-pack", get(inventory::inventory_starter_pack_handler))
+        .route("/api/v1/inventory/starter-pack/install", post(inventory::inventory_starter_pack_install_handler))
+        .route("/api/v1/inventory/utilities", get(inventory::inventory_utilities_handler))
+        .route("/api/v1/runtime/status", get(inventory::runtime_status_handler))
+        .route("/api/v1/runtime/check-update", get(inventory::runtime_check_update_handler))
+        .route("/api/v1/runtime/install", post(inventory::runtime_install_handler))
+        .route("/api/v1/privacy/pseudonymize", post(privacy::pseudonymize_handler))
+        .route("/api/v1/privacy/rehydrate", post(privacy::rehydrate_handler))
+        .route("/api/v1/privacy/session/:id", delete(privacy::purge_session_handler))
         // Modern Streamable HTTP endpoint (MCP 2025-03-26+)
         .route("/mcp", post(mcp_post_handler).get(mcp_get_handler))
         // Legacy HTTP+SSE endpoints (MCP 2024-11-05)

@@ -773,13 +773,81 @@
               <div class="u-text-cyan u-mt-3p u-s-20c02b" id="hw-cpu-sub">Host CPU AVX2</div>
             </div>
             <div class="hw-spec-card">
-              <div class="hw-spec-label">Teto de Contexto dGPU</div>
+              <div class="hw-spec-label">Teto de Contexto</div>
               <div class="u-d-flex u-flex-col u-justify-center u-s-ca0b52" id="hw-context-ceiling-container">
                 <div class="hw-spec-val u-text-emerald u-fw-700 u-s-7cc668" id="hw-context-ceiling">16.384 tokens</div>
-                <div class="u-text-cyan u-fw-600 u-mt-2p u-s-fdaec8" id="hw-context-ceiling-sub">(até 32k c/ KV Q4)</div>
+                <div class="u-text-cyan u-fw-600 u-mt-2p u-s-fdaec8" id="hw-context-ceiling-sub">(recomendado)</div>
               </div>
-              <div class="u-text-muted u-s-57e2ac" id="hw-context-sub">Calculado dinamicamente sobre a VRAM útil WDDM: garante 3B e 7B (KV Q4) sem spillover PCIe.</div>
+              <div class="u-text-muted u-s-57e2ac" id="hw-context-sub">Calculado dinamicamente de acordo com a memória disponível no seu computador.</div>
             </div>
+          </div>
+
+          <div class="hw-v2-summary" id="hw-v2-summary">
+            <span class="badge badge-cyan" id="hw-tier-badge">Perfil de Hardware: Detectando...</span>
+            <span class="badge" id="hw-disk-badge">Disco livre: --</span>
+            <span class="badge" id="hw-npu-badge">NPU: Verificando...</span>
+          </div>
+          <div class="hw-ultraleve-banner is-hidden" id="hw-ultraleve-banner"></div>
+          <details class="lab-drawer hw-lab-drawer">
+            <summary>Detalhes técnicos dos adaptadores gráficos, NPU e armazenamento</summary>
+            <div class="hw-v2-adapters-detail" id="hw-v2-adapters-detail">Carregando diagnóstico completo...</div>
+          </details>
+        </div>
+
+        <!-- CARD 1B: MOTOR LOCAL DE INFERÊNCIA (LLAMA.CPP) -->
+        <div class="card u-mb-5" id="card-runtime-manager">
+          <div class="card-header">
+            <div class="card-header-media">
+              <div class="card-icon icon-purple"><svg class="ui-icon icon-md" aria-hidden="true"><use href="#icon-zap"></use></svg></div>
+              <div class="card-header-text">
+                <div class="card-title">
+                  Motor de IA Local
+                </div>
+                <p class="u-text-muted u-mt-1 u-mb-0 u-s-c79ecd">
+                  Executa seus modelos direto no computador para respostas rápidas e privacidade total.
+                </p>
+              </div>
+            </div>
+            <div class="card-header-actions">
+              <button type="button" class="btn btn-secondary" id="btn-runtime-check-update" data-action="runtime-check-update">
+                <svg class="ui-icon icon-sm" aria-hidden="true"><use href="#icon-refresh"></use></svg> Verificar atualização
+              </button>
+              <button type="button" class="btn btn-cyan" id="btn-runtime-install" data-action="runtime-install">
+                <svg class="ui-icon icon-sm" aria-hidden="true"><use href="#icon-download"></use></svg> Instalar / Atualizar motor
+              </button>
+            </div>
+          </div>
+          <div id="runtime-manager-body" class="u-text-muted">
+            Verificando instalação do motor local...
+          </div>
+        </div>
+
+        <!-- CARD 1C: PACOTE INICIAL RECOMENDADO (STARTER PACK) -->
+        <div class="card u-mb-5" id="card-starter-pack">
+          <div class="card-header">
+            <div class="card-header-media">
+              <div class="card-icon icon-emerald"><svg class="ui-icon icon-md" aria-hidden="true"><use href="#icon-sparkles"></use></svg></div>
+              <div class="card-header-text">
+                <div class="card-title">
+                  Pacote Inicial Recomendado
+                </div>
+                <p class="u-text-muted u-mt-1 u-mb-0 u-s-c79ecd" id="starter-pack-subtitle">
+                  Conjunto curado de modelos abertos calibrado para o seu computador.
+                </p>
+              </div>
+            </div>
+            <div class="card-header-actions">
+              <label class="starter-optional-toggle">
+                <input type="checkbox" id="chk-starter-include-optional" />
+                <span>Incluir voz opcional</span>
+              </label>
+              <button type="button" class="btn btn-emerald" id="btn-starter-pack-install" data-action="starter-pack-install">
+                <svg class="ui-icon icon-sm" aria-hidden="true"><use href="#icon-download"></use></svg> Instalar Pacote
+              </button>
+            </div>
+          </div>
+          <div id="starter-pack-body" class="u-text-muted">
+            Calculando o pacote ideal para este computador...
           </div>
         </div>
 

@@ -3862,7 +3862,12 @@
       const btn = document.getElementById('btn-recalibrate-hw');
       if (btn) btn.innerHTML = `${uiIcon('clock', 'icon-sm')} Recalibrando...`;
       try {
-        const fetches = [fetch('/api/v1/inventory/recommendations')];
+        const fetches = [
+          fetch('/api/v1/inventory/recommendations'),
+          fetch('/api/v1/inventory/hardware'),
+          fetch('/api/v1/runtime/status'),
+          fetch('/api/v1/inventory/starter-pack'),
+        ];
         if (!arenaModelsData || arenaModelsData.length === 0) {
           fetches.push(fetch('/api/v1/arena/models'));
         }
@@ -3871,7 +3876,28 @@
         }
         const responses = await Promise.all(fetches);
         const res = responses[0];
-        let idx = 1;
+        const hwRes = responses[1];
+        const rtRes = responses[2];
+        const spRes = responses[3];
+        let idx = 4;
+        if (hwRes && hwRes.ok) {
+          const hwPayload = await hwRes.json();
+          if (hwPayload && hwPayload.hardware) {
+            renderHardwareV2Extras(hwPayload.hardware);
+          }
+        }
+        if (rtRes && rtRes.ok) {
+          const rtPayload = await rtRes.json();
+          if (rtPayload && rtPayload.runtime) {
+            renderRuntimeStatusCard(rtPayload.runtime);
+          }
+        }
+        if (spRes && spRes.ok) {
+          const spPayload = await spRes.json();
+          if (spPayload && spPayload.pack) {
+            renderStarterPackCard(spPayload.pack);
+          }
+        }
         if (!arenaModelsData || arenaModelsData.length === 0) {
           const aRes = responses[idx++];
           if (aRes && aRes.ok) {
@@ -11731,3 +11757,214 @@ interval_minutes = ${getNum('cfg-obsidian-interval-min', 30)}
     window.filterCommandPalette = filterCommandPalette;
     window.executeCommandPaletteIndex = executeCommandPaletteIndex;
     window.handleCommandPaletteKey = handleCommandPaletteKey;
+
+    function formatBackendLabelPt(backend) {
+      const b = String(backend || '').toLowerCase();
+      if (b === 'cuda') return 'Placa NVIDIA (CUDA)';
+      if (b === 'vulkan') return 'Placa Gráfica Universal (Vulkan)';
+      if (b === 'cpu_avx2') return 'Processador (AVX2)';
+      return b || 'Automático';
+    }
+
+    function renderHardwareV2Extras(hw) {
+      const tierBadge = document.getElementById('hw-tier-badge');
+      const diskBadge = document.getElementById('hw-disk-badge');
+      const npuBadge = document.getElementById('hw-npu-badge');
+      const banner = document.getElementById('hw-ultraleve-banner');
+      const detail = document.getElementById('hw-v2-adapters-detail');
+
+      if (tierBadge) {
+        const label = (hw.tier_policy && hw.tier_policy.tier_label_ptbr) || hw.hardware_tier || 'Detectado';
+        tierBadge.textContent = `Perfil: ${label}`;
+      }
+      if (diskBadge && hw.disk) {
+        const freeGb = Number(hw.disk.free_gb || 0).toFixed(1);
+        diskBadge.textContent = hw.disk.meets_minimum_15gb
+          ? `Disco livre: ${freeGb} GB`
+          : `Disco livre: ${freeGb} GB (abaixo de 15 GB)`;
+      }
+      if (npuBadge && hw.npu) {
+        npuBadge.textContent = hw.npu.detected && hw.npu.name
+          ? `NPU: ${hw.npu.name}`
+          : 'NPU: Não detectada';
+      }
+      if (banner) {
+        const warnText = hw.minimum_spec_warning_ptbr || (hw.tier_policy && hw.tier_policy.minimum_spec_warning_ptbr);
+        if (warnText) {
+          banner.textContent = warnText;
+          banner.classList.remove('is-hidden');
+        } else {
+          banner.textContent = '';
+          banner.classList.add('is-hidden');
+        }
+      }
+      if (detail) {
+        const gpus = Array.isArray(hw.gpus) ? hw.gpus : [];
+        const lines = gpus.map((g) => {
+          const vram = g.dedicated_vram_mb ? `${(g.dedicated_vram_mb / 1024).toFixed(1)} GB dedicada` : 'Sem VRAM dedicada';
+          const shared = g.shared_memory_mb ? `${(g.shared_memory_mb / 1024).toFixed(1)} GB compartilhada` : '0 GB compartilhada';
+          return `<div><strong>${escapeHtml(g.name)}</strong> (${escapeHtml(g.vendor)} • ${escapeHtml(g.kind)}) — ${escapeHtml(vram)} / ${escapeHtml(shared)}</div>`;
+        });
+        const npuNote = hw.npu && hw.npu.status_note ? `<div>${escapeHtml(hw.npu.status_note)}</div>` : '';
+        detail.innerHTML = (lines.join('') || '<div>Nenhum adaptador gráfico dedicado listado.</div>') + npuNote;
+      }
+    }
+
+    function renderRuntimeStatusCard(rt) {
+      const body = document.getElementById('runtime-manager-body');
+      if (!body || !rt) return;
+      const statusPill = rt.installed
+        ? `<span class="badge badge-champion">Instalado (${escapeHtml(rt.installed_tag || 'ativo')})</span>`
+        : '<span class="badge badge-warning">Não instalado ainda</span>';
+      const activeText = rt.active_backend ? formatBackendLabelPt(rt.active_backend) : 'Nenhum';
+      const recText = formatBackendLabelPt(rt.recommended_backend);
+      const latestNote = rt.update_available
+        ? `Nova versão disponível: <strong>${escapeHtml(rt.latest_tag || '')}</strong>`
+        : rt.latest_tag
+          ? `Mais recente verificado: ${escapeHtml(rt.latest_tag)}`
+          : 'Clique em "Verificar atualização" para conferir novas versões.';
+
+      body.innerHTML = `
+        <div class="hw-v2-summary">
+          ${statusPill}
+          <span class="badge">Ativo: ${escapeHtml(activeText)}</span>
+          <span class="badge">Recomendado: ${escapeHtml(recText)}</span>
+        </div>
+        <p class="u-mt-2 u-mb-0">${latestNote}</p>
+        <details class="lab-drawer hw-lab-drawer">
+          <summary>Detalhes técnicos da instalação</summary>
+          <div class="hw-v2-adapters-detail">
+            <div>Origem: ${escapeHtml(rt.source || '')}</div>
+            <div>Caminho: ${escapeHtml(rt.binary_path || 'Será instalado no diretório de runtime do Souls Engine')}</div>
+          </div>
+        </details>
+      `;
+    }
+
+    function renderStarterPackCard(pack) {
+      const body = document.getElementById('starter-pack-body');
+      const sub = document.getElementById('starter-pack-subtitle');
+      if (sub && pack.tier_label_ptbr) {
+        sub.textContent = `Conjunto recomendado para: ${pack.tier_label_ptbr} (${pack.total_required_mb} MB essenciais • ${pack.disk_free_mb} MB livres).`;
+      }
+      if (!body) return;
+      const comps = Array.isArray(pack.components) ? pack.components : [];
+      if (comps.length === 0) {
+        body.innerHTML = '<div class="u-text-muted">Nenhum componente listado no pacote atual.</div>';
+        return;
+      }
+      body.innerHTML = `<div class="starter-pack-grid">${comps.map((c) => {
+        const badge = c.is_installed
+          ? '<span class="badge badge-champion">Instalado</span>'
+          : (c.optional ? '<span class="badge">Opcional</span>' : '<span class="badge badge-cyan">Recomendado</span>');
+        const safeUrl = safeHttpUrl(c.download_url || '');
+        const linkPart = safeUrl ? `<a href="${escapeHtml(safeUrl)}" target="_blank" rel="noopener noreferrer">Origem</a>` : '';
+        return `
+          <div class="starter-pack-item">
+            <div class="starter-pack-item-head">
+              <strong>${escapeHtml(c.title_ptbr)}</strong>
+              ${badge}
+            </div>
+            <div class="u-text-muted">${escapeHtml(c.description_ptbr)}</div>
+            <div class="starter-pack-meta">
+              <span>${escapeHtml(c.quant_tag)}</span>
+              <span>${escapeHtml(String(c.size_mb))} MB</span>
+              <span>Licença ${escapeHtml(c.license_spdx)}</span>
+              ${linkPart}
+            </div>
+          </div>
+        `;
+      }).join('')}</div>`;
+    }
+
+    async function handleCheckRuntimeUpdate() {
+      const btn = document.getElementById('btn-runtime-check-update');
+      if (btn) btn.disabled = true;
+      try {
+        const res = await fetch('/api/v1/runtime/check-update');
+        const data = await res.json();
+        if (data && data.status === 'success' && data.current) {
+          const merged = Object.assign({}, data.current, {
+            update_available: Boolean(data.update_available),
+            latest_tag: data.release && data.release.tag_name,
+          });
+          renderRuntimeStatusCard(merged);
+          showToast(
+            data.update_available
+              ? `Atualização ${data.release.tag_name} disponível (${data.release.total_download_mb} MB).`
+              : 'Seu motor local já está atualizado.',
+            'info'
+          );
+        } else {
+          showToast(data.message || 'Não foi possível verificar atualizações agora.', 'error');
+        }
+      } catch (e) {
+        console.error('Erro check-update runtime:', e);
+        showToast('Erro de conexão ao verificar atualização do motor.', 'error');
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    }
+
+    async function handleInstallRuntime() {
+      const btn = document.getElementById('btn-runtime-install');
+      if (btn) btn.disabled = true;
+      showToast('Baixando e verificando o motor de IA local com fallback automático...', 'info');
+      try {
+        const res = await fetch('/api/v1/runtime/install', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({}),
+        });
+        const data = await res.json();
+        if (data && data.status === 'success' && data.runtime) {
+          renderRuntimeStatusCard(data.runtime);
+          showToast(`Motor local pronto (${data.runtime.installed_tag || 'ativo'}).`, 'success');
+        } else {
+          showToast(data.message || 'Falha ao instalar motor local.', 'error');
+        }
+      } catch (e) {
+        console.error('Erro instalar runtime:', e);
+        showToast('Falha ao instalar motor local.', 'error');
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    }
+
+    async function handleInstallStarterPack() {
+      const btn = document.getElementById('btn-starter-pack-install');
+      const chk = document.getElementById('chk-starter-include-optional');
+      if (btn) btn.disabled = true;
+      try {
+        const res = await fetch('/api/v1/inventory/starter-pack/install', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ include_optional: Boolean(chk && chk.checked) }),
+        });
+        const data = await res.json();
+        if (data && (data.status === 'enqueued' || data.status === 'success')) {
+          showToast(`${data.queued_count || 0} download(s) adicionados à fila.`, 'success');
+          if (typeof fetchDownloadsList === 'function') fetchDownloadsList();
+        } else {
+          showToast(data.message || 'Não foi possível iniciar o download do pacote.', 'error');
+        }
+      } catch (e) {
+        console.error('Erro instalar starter pack:', e);
+        showToast('Falha ao enfileirar o Pacote Inicial.', 'error');
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    }
+
+    document.addEventListener('click', (e) => {
+      const actionBtn = e.target.closest('[data-action]');
+      if (!actionBtn) return;
+      const action = actionBtn.getAttribute('data-action');
+      if (action === 'runtime-check-update') {
+        handleCheckRuntimeUpdate();
+      } else if (action === 'runtime-install') {
+        handleInstallRuntime();
+      } else if (action === 'starter-pack-install') {
+        handleInstallStarterPack();
+      }
+    });

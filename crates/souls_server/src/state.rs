@@ -11,7 +11,8 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Instant;
 
-use souls_inference_runtime::InferenceRuntime;
+use souls_core::PseudonymSessionStore;
+use souls_inference_runtime::{InferenceRuntime, ManagedEmbeddingServer};
 use souls_llm_cloud_arena::CloudArenaCoordinator;
 use souls_memory::SoulsMemoryStore;
 use souls_model_router::ParetoBanditRouter;
@@ -152,6 +153,8 @@ pub struct AppState {
     pub google_hub: Arc<crate::google_hub::GoogleHubService>,
     pub evolutive_harness: Arc<crate::routes::harness::EvolutiveHarnessService>,
     pub anthropophagy: Arc<crate::anthropophagy_hub::AnthropophagyService>,
+    pub pseudonym_store: Arc<PseudonymSessionStore>,
+    pub embedding_server: Arc<ManagedEmbeddingServer>,
     vault_ro_pool: Arc<tokio::sync::RwLock<Option<(PathBuf, sqlx::SqlitePool)>>>,
     shutdown_tx: Arc<tokio::sync::watch::Sender<bool>>,
     shutdown_rx: tokio::sync::watch::Receiver<bool>,
@@ -190,6 +193,8 @@ impl AppState {
             google_hub: Arc::new(crate::google_hub::GoogleHubService::from_system()),
             evolutive_harness: Arc::new(crate::routes::harness::EvolutiveHarnessService::from_system()),
             anthropophagy,
+            pseudonym_store: Arc::new(PseudonymSessionStore::new()),
+            embedding_server: Arc::new(ManagedEmbeddingServer::default()),
             vault_ro_pool: Arc::new(tokio::sync::RwLock::new(None)),
             shutdown_tx: Arc::new(shutdown_tx),
             shutdown_rx,

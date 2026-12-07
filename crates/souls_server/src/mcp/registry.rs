@@ -1,6 +1,6 @@
 //! # Canonical MCP Tool Registry (`souls_server::mcp::registry`)
 //!
-//! Exposes all 104 canonical MCP tools, input schemas, namespaces, and Progressive
+//! Exposes all 105 canonical MCP tools, input schemas, namespaces, and Progressive
 //! Tool Disclosure (Level 0 boot compact vs Level 1 dynamic discovery).
 
 use serde_json::{json, Value};
@@ -18,7 +18,7 @@ pub struct ToolMeta {
 
 static ALL_TOOLS: OnceLock<Vec<ToolMeta>> = OnceLock::new();
 
-/// Returns the static repository of all 104 tools.
+/// Returns the static repository of all 105 tools.
 pub fn get_canonical_tools() -> &'static [ToolMeta] {
     ALL_TOOLS.get_or_init(build_canonical_tools)
 }
@@ -361,6 +361,28 @@ fn build_canonical_tools() -> Vec<ToolMeta> {
                     "query": { "type": "string", "description": "Termo a pesquisar nas observações." }
                 },
                 "required": ["query"],
+                "additionalProperties": false
+            }),
+        },
+        ToolMeta {
+            name: "privacy_customs",
+            namespace: "memory",
+            description: "Alfândega de pseudonimização reversível em RAM (mascara CPF, contas, bancos e aliases em sessões efêmeras ou reidrata respostas).",
+            is_level_0: false,
+            input_schema: || json!({
+                "type": "object",
+                "properties": {
+                    "action": {
+                        "type": "string",
+                        "enum": ["pseudonymize", "rehydrate", "purge"],
+                        "default": "pseudonymize",
+                        "description": "Operação na alfândega local de privacidade."
+                    },
+                    "text": { "type": "string", "description": "Texto a pseudonimizar ou reidratar." },
+                    "session_id": { "type": "string", "description": "ID de sessão RAM para manter consistência das tags ou reidratar." },
+                    "dry_run": { "type": "boolean", "default": false, "description": "Pré-visualiza sem persistir sessão na RAM." }
+                },
+                "required": ["action"],
                 "additionalProperties": false
             }),
         },

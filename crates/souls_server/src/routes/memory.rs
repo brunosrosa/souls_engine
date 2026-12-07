@@ -27,6 +27,7 @@ use souls_core::pii_redactor::PiiRedactor;
 use souls_memory::{
     sha256_hex, EpistemicMemoryRecord, EpistemicPartition, SessionCheckpointRecord, UnifiedMatch,
 };
+use souls_protocol::PrivacyPolicyLevel;
 
 use crate::state::AppState;
 
@@ -63,6 +64,12 @@ pub struct RecallRequest {
     /// Whether to apply local `PiiRedactor` before returning recall blocks to cloud models.
     #[serde(default = "default_true")]
     pub redact_pii: bool,
+    /// Optional 3-level privacy policy: `"standard"`, `"pseudonymized"`, or `"local_only"`.
+    #[serde(default)]
+    pub privacy_mode: Option<String>,
+    /// Optional existing pseudonymization session ID to preserve coherent tags across calls.
+    #[serde(default)]
+    pub privacy_session_id: Option<String>,
 }
 
 fn default_session_id() -> String {
@@ -463,28 +470,91 @@ pub async fn recall_handler(
         .await
     {
         Ok(mut matches) => {
-            let redactor = PiiRedactor::new(req.redact_pii);
+            let privacy_level = req
+                .privacy_mode
+                .as_deref()
+                .map(PrivacyPolicyLevel::parse_str)
+                .unwrap_or(PrivacyPolicyLevel::Standard);
 
-            if req.redact_pii {
-                for m in &mut matches {
-                    m.content = redact_string(&redactor, &m.content);
+            let mut active_privacy_sid = req.privacy_session_id.clone();
+            let redactor = PiiRedactor::new(req.redact_pii);
+            let mut total_redactions = 0usize;
+
+            match privacy_level {
+                PrivacyPolicyLevel::Pseudonymized => {
+                    let cfg = souls_core::load_local_privacy_aliases(&souls_core::paths::config_dir());
+                    for m in &mut matches {
+                        let resp = state.pseudonym_store.pseudonymize(
+                            active_privacy_sid.as_deref(),
+                            &m.content,
+                            &cfg,
+                            false,
+                        );
+                        if active_privacy_sid.is_none() {
+                            active_privacy_sid = Some(resp.session_id);
+                        }
+                        total_redactions += resp.total_redactions;
+                        m.content = resp.sanitized_text;
+                    }
                 }
+                PrivacyPolicyLevel::Standard if req.redact_pii => {
+                    for m in &mut matches {
+                        m.content = redact_string(&redactor, &m.content);
+                    }
+                }
+                PrivacyPolicyLevel::LocalOnly | PrivacyPolicyLevel::Standard => {}
             }
 
             let ontology_relations = if mode_used == "expanded" {
                 let mut rels = query_ontology_neighborhood(&state, &req.query, &matches, 5).await;
-                if req.redact_pii {
-                    for r in &mut rels {
-                        r.src_label = redact_string(&redactor, &r.src_label);
-                        r.dst_label = redact_string(&redactor, &r.dst_label);
+                match privacy_level {
+                    PrivacyPolicyLevel::Pseudonymized => {
+                        let cfg = souls_core::load_local_privacy_aliases(
+                            &souls_core::paths::config_dir(),
+                        );
+                        for r in &mut rels {
+                            let r1 = state.pseudonym_store.pseudonymize(
+                                active_privacy_sid.as_deref(),
+                                &r.src_label,
+                                &cfg,
+                                false,
+                            );
+                            if active_privacy_sid.is_none() {
+                                active_privacy_sid = Some(r1.session_id);
+                            }
+                            total_redactions += r1.total_redactions;
+                            r.src_label = r1.sanitized_text;
+
+                            let r2 = state.pseudonym_store.pseudonymize(
+                                active_privacy_sid.as_deref(),
+                                &r.dst_label,
+                                &cfg,
+                                false,
+                            );
+                            if active_privacy_sid.is_none() {
+                                active_privacy_sid = Some(r2.session_id);
+                            }
+                            total_redactions += r2.total_redactions;
+                            r.dst_label = r2.sanitized_text;
+                        }
                     }
+                    PrivacyPolicyLevel::Standard if req.redact_pii => {
+                        for r in &mut rels {
+                            r.src_label = redact_string(&redactor, &r.src_label);
+                            r.dst_label = redact_string(&redactor, &r.dst_label);
+                        }
+                    }
+                    PrivacyPolicyLevel::LocalOnly | PrivacyPolicyLevel::Standard => {}
                 }
                 rels
             } else {
                 Vec::new()
             };
 
-            let total_redactions = redactor.token_count();
+            if privacy_level == PrivacyPolicyLevel::Standard {
+                total_redactions = redactor.token_count();
+            }
+
             let formatted_block =
                 format_recall_context_block(mode_used, &matches, &ontology_relations);
 
@@ -497,6 +567,8 @@ pub async fn recall_handler(
                     "mode_used": mode_used,
                     "top_k": top_k,
                     "max_chars": max_chars,
+                    "privacy_policy": privacy_level.as_str(),
+                    "privacy_session_id": active_privacy_sid,
                     "pii_redactions": total_redactions,
                     "count": matches.len(),
                     "matches": matches,

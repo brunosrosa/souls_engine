@@ -9002,3 +9002,67 @@
     .u-tick-p5556 { left: calc(8px + (100% - 16px) * 0.5556); }
     .u-tick-p7000 { left: calc(8px + (100% - 16px) * 0.70); }
     .u-tick-p9184 { left: calc(8px + (100% - 16px) * 0.9184); }
+
+    /* v0.9.7 Universal Silicon & Starter Pack Cards */
+    .hw-v2-summary {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 12px;
+      align-items: center;
+    }
+    .hw-ultraleve-banner {
+      margin-top: 10px;
+      padding: 10px 14px;
+      border-radius: var(--radius-md);
+      background: rgba(245, 158, 11, 0.12);
+      border: 1px solid rgba(245, 158, 11, 0.4);
+      color: #fde68a;
+      font-size: 0.84rem;
+    }
+    .hw-lab-drawer {
+      margin-top: 10px;
+    }
+    .hw-v2-adapters-detail {
+      margin-top: 8px;
+      display: grid;
+      gap: 6px;
+      font-size: 0.8rem;
+      color: var(--text-muted);
+    }
+    .starter-optional-toggle {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.82rem;
+      color: var(--text-muted);
+      cursor: pointer;
+    }
+    .starter-pack-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+      gap: 12px;
+      margin-top: 10px;
+    }
+    .starter-pack-item {
+      padding: 12px;
+      border-radius: var(--radius-md);
+      background: rgba(24, 24, 27, 0.72);
+      border: 1px solid var(--border-subtle);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .starter-pack-item-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+    .starter-pack-meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      font-size: 0.76rem;
+      color: var(--text-muted);
+    }
