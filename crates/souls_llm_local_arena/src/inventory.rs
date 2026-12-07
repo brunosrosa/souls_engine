@@ -5,7 +5,7 @@
 
 use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
-use tracing::{debug, info};
+use tracing::debug;
 
 /// Safe WDDM VRAM ceiling derived from hardware total minus default reserve.
 pub const SAFE_WDDM_CEILING_MB: u32 = souls_inference_runtime::RTX_2060M_VRAM_TOTAL_MB - 850;
@@ -56,8 +56,9 @@ impl LocalModelInventory {
             return inventory;
         }
 
-        info!("Scanning physical local models directory: {:?}", root);
-        inventory.scan_directory(&root);
+        debug!("Scanning physical local models directory: {:?}", root);
+        let wddm_usable_mb = crate::harness::default_wddm_usable_vram_mb();
+        inventory.scan_directory(&root, wddm_usable_mb);
         inventory
     }
 
@@ -88,14 +89,14 @@ impl LocalModelInventory {
     }
 
     /// Scans a directory recursively (bounded depth, skipping symlinks) for `.gguf` weights and manifests.
-    fn scan_directory(&mut self, root: &Path) {
-        self.scan_directory_bounded(root, 0);
+    fn scan_directory(&mut self, root: &Path, wddm_usable_mb: f64) {
+        self.scan_directory_bounded(root, 0, wddm_usable_mb);
         // Sort models by size ascending (ultralightweight tiers first)
         self.models
             .sort_by(|a, b| a.size_mb.total_cmp(&b.size_mb));
     }
 
-    fn scan_directory_bounded(&mut self, root: &Path, depth: usize) {
+    fn scan_directory_bounded(&mut self, root: &Path, depth: usize, wddm_usable_mb: f64) {
         const MAX_SCAN_DEPTH: usize = 10;
         let entries = match std::fs::read_dir(root) {
             Ok(e) => e,
@@ -114,10 +115,10 @@ impl LocalModelInventory {
                 // Check if this directory contains GGUF files directly
                 let ggufs = Self::find_ggufs_in_dir(&path);
                 if !ggufs.is_empty() {
-                    self.ingest_model_dir(&path, &ggufs);
+                    self.ingest_model_dir(&path, &ggufs, wddm_usable_mb);
                 } else if depth < MAX_SCAN_DEPTH {
                     // Recurse into tier subdirectories (e.g. tier_1_master_dgpu)
-                    self.scan_directory_bounded(&path, depth + 1);
+                    self.scan_directory_bounded(&path, depth + 1, wddm_usable_mb);
                 }
             }
         }
@@ -140,7 +141,7 @@ impl LocalModelInventory {
         ggufs
     }
 
-    fn ingest_model_dir(&mut self, dir: &Path, ggufs: &[PathBuf]) {
+    fn ingest_model_dir(&mut self, dir: &Path, ggufs: &[PathBuf], wddm_usable_mb: f64) {
         // Read manifest if available
         let manifest_path = dir.join("model_manifest.json");
         let alt_manifest_path = dir.join("manifest.json");
@@ -219,7 +220,7 @@ impl LocalModelInventory {
             });
 
         let is_gpu = tier.contains("Tier 1") || tier.contains("Tier 3") || tier.contains("Tier 4");
-        let wddm_safe = size_mb < crate::harness::default_wddm_usable_vram_mb();
+        let wddm_safe = size_mb < wddm_usable_mb;
 
         self.models.push(LocalModelItem {
             model_id: model_id.clone(),

@@ -32,10 +32,30 @@ pub fn resolve_wddm_usable_vram_mb(watchdog: &mut HardwareWatchdog) -> f64 {
     total.saturating_sub(reserve) as f64
 }
 
-/// Computes the current usable WDDM VRAM ceiling using a fresh watchdog probe.
+/// Computes the current usable WDDM VRAM ceiling using a 30-second TTL cache
+/// so frequent model catalog scans never spam NVML initialization.
 pub fn default_wddm_usable_vram_mb() -> f64 {
+    use std::sync::{Mutex, OnceLock};
+    use std::time::{Duration, Instant};
+
+    static WDDM_CACHE: OnceLock<Mutex<Option<(Instant, f64)>>> = OnceLock::new();
+    const TTL: Duration = Duration::from_secs(30);
+
+    let cache = WDDM_CACHE.get_or_init(|| Mutex::new(None));
+    if let Ok(guard) = cache.lock() {
+        if let Some((captured_at, val)) = *guard {
+            if captured_at.elapsed() < TTL {
+                return val;
+            }
+        }
+    }
+
     let mut wd = HardwareWatchdog::new();
-    resolve_wddm_usable_vram_mb(&mut wd)
+    let val = resolve_wddm_usable_vram_mb(&mut wd);
+    if let Ok(mut guard) = cache.lock() {
+        *guard = Some((Instant::now(), val));
+    }
+    val
 }
 
 /// Thermal abort threshold for RTX 2060m.
