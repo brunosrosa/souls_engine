@@ -720,9 +720,15 @@ flowchart LR
 
 ### MILESTONE v0.9.8: CARA DE PRODUTO, REDESIGN "HERMES-NATIVE" & AUDITORIA ABA-A-ABA
 
+> **Playbook Operacional & Protocolo Simbiótico SSOT:**  
+> 📄 [V098_UX_SYMBIOTIC_STUDIO_AND_DESIGN_PLAYBOOK.md](file:///Z:/souls_engine/docs/product/V098_UX_SYMBIOTIC_STUDIO_AND_DESIGN_PLAYBOOK.md) — *(Rege a ordem Macro ➔ 1x1, o arsenal de Design/Anti-Slop `impeccable` + `DESIGN.md` + `humanizer`, o protocolo de Region Comments em `.png` avulso e o "Modo Estúdio UI" `?studio=1` dev-only para reordenação e marcação cirúrgica na tela viva).*
+
 **Meta para o usuário:** *"Eu entendo cada tela, o visual parece um produto acabado dentro do Hermes e cada filtro e recomendação é confiável."*
 
-1. **Arquitetura de Informação Dual-Mode (Simples / Avançado):**
+0. **Fundação Anti-Genérica (`DESIGN.md`), Arsenal de Skills & Modo Estúdio Simbiótico (`?studio=1`):**
+   * Formalização de `docs/product/DESIGN.md` (identidade **"Sovereign Precision & Warm Calm"**, tokens OKLCH, ritmo tipográfico, voz humana e validação WCAG) + skill autoral `.agents/skills/souls-product-craft/SKILL.md`, apoiados por `official/creative/impeccable` (`quieter`, `bolder`, `distill`, `critique`, `polish`), `claude-design`, `popular-web-designs`, `humanizer` e `official/dogfood/adversarial-ux-test` (prototipando variantes macro via `generative_ui` antes de tocar no código Rust).
+   * Overlay *dev-only* **`?studio=1` (`Ctrl+Shift+E`)** na tela real para o Arquiteto reordenar caixas ao vivo, testar textos inline, fixar pinos numerados (`Alt+Clique`) com seletor DOM exato e exportar o pacote cirúrgico para o agente, combinado a capturas `.png` avulsas fatiadas por dobras para *Region Comments* nativos no Antigravity.
+1. **Arquitetura de Informação Dual-Mode (Simples / Avançado — Executada ANTES do 1x1):**
    * **Modo Simples (padrão):** 5 áreas do dia a dia — **Início**, **Minha Vida** (Google + Caixa de Aprovações), **Pesquisa** (Pesquisa Profunda + Cadernos), **Meus Modelos** e **Configurações**.
    * **Modo Avançado (seletor no topo):** libera *Laboratório de Referências* (Antropofagia), *Habilidades & Ferramentas* (Skills & MCP), *Personalidades* (Personas), *Auto-Aprendizado* (Auto-Evolução), *Benchmarks* (Arenas) e *Fila de Subagentes* sem apagar nenhum recurso.
 2. **Redesign Visual "Hermes-Native" & Área Segura Embarcada:**

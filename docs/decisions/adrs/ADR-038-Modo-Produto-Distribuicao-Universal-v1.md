@@ -76,7 +76,8 @@ Ficam formalmente aprovadas as seguintes emendas ao `AGENTS.md`:
   - Eliminar a barra superior redundante do plugin e colapsar o empilhamento de 4 faixas horizontais para no máximo **1–2 faixas limpas**.
   - Elevar o nível de acabamento visual (hierarquia tipográfica clara, espaço negativo generoso, redução drástica de bordas coloridas e badges ruidosos, harmonia de paleta com o Hermes Desktop).
 
-### D11 — Auditoria Profunda Aba-a-Aba em 4 Dimensões (`UX_AUDIT_MATRIX.md`)
+### D11 — Auditoria Profunda Aba-a-Aba em 4 Dimensões (`UX_AUDIT_MATRIX.md`) & Protocolo Simbiótico
+- **Playbook Operacional SSOT:** `docs/product/V098_UX_SYMBIOTIC_STUDIO_AND_DESIGN_PLAYBOOK.md` (rege a ordem obrigatória **Macro/Design System ➔ Modo Simples ➔ Auditoria 1x1**, o arsenal anti-slop `impeccable` + `DESIGN.md` + `humanizer`, o uso de `.png` avulso fatiado por dobras para *Region Comments* e o overlay *dev-only* `?studio=1` para reordenação e marcação cirúrgica na tela viva).
 - A revisão da `v0.9.8` sobre todas as **23 superfícies** (14 abas + 9 sub-abas de Configurações) NÃO será uma checagem superficial de renderização. Cada tela e seus itens interativos serão auditados e refinados em `docs/product/UX_AUDIT_MATRIX.md` sob **4 dimensões obrigatórias**:
   1. **Verdade dos Dados, Cálculos, Filtros e Recomendações:** conferir fórmulas, fontes reais no backend, filtros, ordenação e modelos recomendados (com prioridade explícita para o **Cloud Arena**, revisando preços, scores, variantes e filtros).
   2. **Clareza Humana & Zero Jargão:** texto compreensível por não-programadores no Modo Simples, tooltips úteis e estados vazios que ensinam o próximo passo.
