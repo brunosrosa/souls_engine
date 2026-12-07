@@ -22,10 +22,10 @@ pub fn default_model_directories() -> Vec<PathBuf> {
         }
     }
 
-    // 3. Dev Drive ReFS data models folder
-    let dev_drive_models = PathBuf::from("Z:/souls_engine/.souls_data/models");
-    if dev_drive_models.exists() {
-        dirs.push(dev_drive_models);
+    // 3. Canonical Souls models folder
+    let canonical_models = souls_core::paths::models_dir();
+    if canonical_models.exists() {
+        dirs.push(canonical_models);
     }
 
     // Deduplicate directories

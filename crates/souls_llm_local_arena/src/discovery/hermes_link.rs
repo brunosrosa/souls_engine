@@ -31,7 +31,7 @@ pub fn default_hermes_models_dir() -> PathBuf {
     } else if let Ok(home_dir) = std::env::var("HOME") {
         PathBuf::from(home_dir).join(".hermes").join("models")
     } else {
-        PathBuf::from(r"Z:\souls_engine\.souls_data\hermes_models")
+        souls_core::paths::data_dir().join("hermes_models")
     }
 }
 

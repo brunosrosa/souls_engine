@@ -11,7 +11,7 @@ use crate::error::ArenaError;
 /// Resolves the heuristic vault database path.
 pub fn resolve_vault_db_path() -> PathBuf {
     let candidate_paths = [
-        PathBuf::from("Z:/souls_engine/.souls_data/db/souls_heuristic_vault.db"),
+        souls_core::paths::db_dir().join("souls_heuristic_vault.db"),
         PathBuf::from(".souls_data/db/souls_heuristic_vault.db"),
         PathBuf::from(".souls_data/souls_heuristic_vault.db"),
     ];

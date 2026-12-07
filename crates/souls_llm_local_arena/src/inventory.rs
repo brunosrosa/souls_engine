@@ -84,7 +84,7 @@ impl LocalModelInventory {
             }
         }
 
-        PathBuf::from(r"Z:\souls_engine\.souls_data\models")
+        souls_core::paths::models_dir()
     }
 
     /// Scans a directory recursively (bounded depth, skipping symlinks) for `.gguf` weights and manifests.

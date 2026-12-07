@@ -61,7 +61,9 @@ fn vqa_fixture() -> Option<PathBuf> {
             return Some(p);
         }
     }
-    let p = PathBuf::from(r"Z:\souls_engine\.souls_data\fixtures\vqa_red.png");
+    let p = souls_core::paths::data_dir()
+        .join("fixtures")
+        .join("vqa_red.png");
     if p.exists() {
         Some(p)
     } else {

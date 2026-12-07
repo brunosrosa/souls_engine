@@ -44,7 +44,7 @@ fn load_measured_bandwidth_gbs() -> Option<f64> {
         }
     }
     let cal_paths = [
-        PathBuf::from("Z:/souls_engine/.souls_data/config/hardware_calibration.json"),
+        souls_core::paths::config_dir().join("hardware_calibration.json"),
         PathBuf::from(".souls_data/config/hardware_calibration.json"),
     ];
     for p in &cal_paths {
