@@ -722,14 +722,17 @@ pub async fn run_speculative_draft(
         .and_then(|d| resolve_spec_type_for_pair(descriptor, d).map(|st| (d, st)));
 
     // Pre-gate VRAM before launching GPU speculative run (target + compatible drafter if paired)
-    if engine.engine_type() == EngineType::LlamaCppCuda {
+    if matches!(
+        engine.engine_type(),
+        EngineType::LlamaCppCuda | EngineType::LlamaCppVulkan
+    ) {
         let mut wd = HardwareWatchdog::new();
         let extra_mb = if has_native_mtp && compatible_drafter.is_none() {
             0.0
         } else {
             compatible_drafter.as_ref().map(|(d, _)| d.size_mb).unwrap_or(0.0)
         };
-        if let Err(err) = check_hardware_safeguards_for_model(&mut wd, descriptor, extra_mb, Some(2048), EngineType::LlamaCppCuda) {
+        if let Err(err) = check_hardware_safeguards_for_model(&mut wd, descriptor, extra_mb, Some(2048), engine.engine_type()) {
             return Err(ArenaError::ThermalThrottled(format!(
                 "{err} Dica: libere VRAM fechando apps na GPU ou rode standalone/sem drafter."
             )));

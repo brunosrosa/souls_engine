@@ -35,8 +35,8 @@ pub use batteries::{
 };
 pub use discovery::{
     default_hermes_models_dir, default_model_directories, enrich_with_gguf_metadata,
-    inspect_model_file, resolve_vault_db_path, scan_local_models, sync_hermes_model_links,
-    HermesSyncReport, VaultManager,
+    inspect_model_file, is_arena_utility_artifact, resolve_vault_db_path, scan_local_models,
+    scan_utility_models, sync_hermes_model_links, HermesSyncReport, VaultManager,
 };
 pub use domain::{
     ArenaInferEngine, CognitiveEvalResult, ContextPressureResult, EngineType, HardwareProfileResult,

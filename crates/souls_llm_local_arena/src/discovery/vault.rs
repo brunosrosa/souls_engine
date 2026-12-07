@@ -37,18 +37,32 @@ pub fn infer_module_type(desc: &ModelDescriptor) -> &'static str {
         .unwrap_or("")
         .to_ascii_lowercase();
 
+    if id_lower.contains("bge-")
+        || name_lower.contains("bge-")
+        || id_lower.contains("embed")
+        || name_lower.contains("embed")
+        || id_lower.contains("rerank")
+        || name_lower.contains("rerank")
+        || id_lower.contains("multilingual-e5")
+    {
+        return "ENCODER";
+    }
+
+    if id_lower.contains("hy-mt")
+        || id_lower.contains("hy_mt")
+        || id_lower.contains("whisper")
+        || id_lower.contains("kokoro")
+        || id_lower.contains("piper")
+    {
+        return "UTILITY";
+    }
+
     if path_lower.ends_with(".onnx")
         || id_lower.contains("gliclass")
         || name_lower.contains("gliclass")
         || id_lower.contains("classifier")
         || name_lower.contains("classifier")
         || arch_lower.contains("classifier")
-        || id_lower.contains("bge-")
-        || name_lower.contains("bge-")
-        || id_lower.contains("embed")
-        || name_lower.contains("embed")
-        || id_lower.contains("rerank")
-        || name_lower.contains("rerank")
     {
         return "CLASSIFIER";
     }

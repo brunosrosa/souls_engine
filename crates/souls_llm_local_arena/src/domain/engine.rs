@@ -8,8 +8,10 @@ use crate::error::ArenaError;
 /// Multi-Engine execution backend selection.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum EngineType {
-    /// Upstream official llama.cpp engine with CUDA acceleration on RTX 2060m.
+    /// Upstream official llama.cpp engine with CUDA acceleration (NVIDIA).
     LlamaCppCuda,
+    /// Upstream official llama.cpp engine with Vulkan acceleration (AMD/Intel/universal).
+    LlamaCppVulkan,
     /// Upstream official llama.cpp engine running purely on CPU AVX2 (0 MB VRAM).
     LlamaCppCpu,
     /// ONNX Runtime engine on CPU AVX2.
@@ -22,6 +24,7 @@ impl EngineType {
     pub fn as_str(&self) -> &'static str {
         match self {
             EngineType::LlamaCppCuda => "llama-cuda",
+            EngineType::LlamaCppVulkan => "llama-vulkan",
             EngineType::LlamaCppCpu => "llama-cpu",
             EngineType::OnnxCpu => "onnx-cpu",
             EngineType::Mock => "mock",
@@ -31,6 +34,7 @@ impl EngineType {
     pub fn parse(s: &str) -> Option<Self> {
         match s.trim().to_lowercase().as_str() {
             "llama-cuda" | "cuda" | "gpu" => Some(EngineType::LlamaCppCuda),
+            "llama-vulkan" | "vulkan" => Some(EngineType::LlamaCppVulkan),
             "llama-cpu" | "cpu" => Some(EngineType::LlamaCppCpu),
             "onnx-cpu" | "onnx" => Some(EngineType::OnnxCpu),
             "mock" | "test" => Some(EngineType::Mock),

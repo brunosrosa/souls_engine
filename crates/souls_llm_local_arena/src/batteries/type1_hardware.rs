@@ -174,7 +174,11 @@ pub async fn run_hardware_profile_with_reps(
 
     // 6. Calculate KV Cache descriptor and theoretical ceiling if measured bandwidth is available
     let kv_cache_desc = format!("{}k (asym)", descriptor.ctx_max / 1024);
-    let (ceiling_tps, ceiling_pct) = if engine.engine_type() == EngineType::LlamaCppCuda && descriptor.size_mb > 0.0 {
+    let is_gpu = matches!(
+        engine.engine_type(),
+        EngineType::LlamaCppCuda | EngineType::LlamaCppVulkan
+    );
+    let (ceiling_tps, ceiling_pct) = if is_gpu && descriptor.size_mb > 0.0 {
         if let Some(bw_gbs) = load_measured_bandwidth_gbs() {
             let weights_gb = descriptor.size_mb / 1024.0;
             let ceil = bw_gbs / weights_gb;
@@ -195,7 +199,6 @@ pub async fn run_hardware_profile_with_reps(
         median_tps
     };
 
-    let is_gpu = engine.engine_type() == EngineType::LlamaCppCuda;
     let is_cpu = engine.engine_type() == EngineType::LlamaCppCpu
         || engine.engine_type() == EngineType::OnnxCpu;
     let is_hybrid = descriptor.tier == crate::domain::model::ModelTier::Tier2Background;

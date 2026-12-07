@@ -12,23 +12,23 @@ const DEFAULT_WDDM_RESERVE_MB: u32 = 850;
 pub const SAFE_WDDM_VRAM_CEILING_MB: f64 =
     (souls_inference_runtime::RTX_2060M_VRAM_TOTAL_MB - DEFAULT_WDDM_RESERVE_MB) as f64;
 
-fn wddm_reserve_mb() -> u32 {
+fn wddm_reserve_mb_for_total(total_vram_mb: u32) -> u32 {
     std::env::var("SOULS_WDDM_RESERVE_MB")
         .ok()
         .and_then(|v| v.trim().parse::<u32>().ok())
-        .filter(|&mb| mb < souls_inference_runtime::RTX_2060M_VRAM_TOTAL_MB)
+        .filter(|&mb| mb < total_vram_mb.max(DEFAULT_WDDM_RESERVE_MB + 1))
         .unwrap_or(DEFAULT_WDDM_RESERVE_MB)
 }
 
-/// Derives usable WDDM VRAM headroom in runtime from NVML total VRAM minus WDDM reserve.
+/// Derives usable WDDM VRAM headroom in runtime from NVML/DXGI total VRAM minus WDDM reserve.
 pub fn resolve_wddm_usable_vram_mb(watchdog: &mut HardwareWatchdog) -> f64 {
-    let reserve = wddm_reserve_mb();
     let snap = watchdog.sample_once();
     let total = if snap.vram_total_mb > 0 {
         snap.vram_total_mb
     } else {
         souls_inference_runtime::RTX_2060M_VRAM_TOTAL_MB
     };
+    let reserve = wddm_reserve_mb_for_total(total);
     total.saturating_sub(reserve) as f64
 }
 
@@ -105,7 +105,7 @@ pub fn check_hardware_safeguards_for_model(
             }
             return Ok(());
         }
-        EngineType::LlamaCppCuda => {}
+        EngineType::LlamaCppCuda | EngineType::LlamaCppVulkan => {}
     }
 
     check_hardware_safeguards(watchdog)?;

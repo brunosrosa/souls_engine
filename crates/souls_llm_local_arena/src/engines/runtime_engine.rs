@@ -49,7 +49,7 @@ impl ArenaInferEngine for SiliconRuntimeEngine {
         let start_time = std::time::Instant::now();
 
         match self.engine_type {
-            EngineType::LlamaCppCuda => {
+            EngineType::LlamaCppCuda | EngineType::LlamaCppVulkan => {
                 if should_use_generation_eval(params) && descriptor.file_path.exists() {
                     let gen_params = GenParams {
                         max_tokens: params.max_tokens,

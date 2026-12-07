@@ -75,7 +75,7 @@ fn print_usage() {
     println!("    --type <1..5|all>  Tipo de bateria (1: HardwareProfile, 2: CognitiveEval, 3: Vision, 4: Speculative, 5: Pressure, all)");
     println!("    --model <filtro>   Nome ou substring do modelo a testar");
     println!("    --tier <0..4>      Filtra modelos pelo ModelTier");
-    println!("    --engine <motor>   Motor: llama-cuda, llama-cpu, onnx-cpu, mock (default: llama-cpu p/ Tier 0/0.5, llama-cuda p/ demais)");
+    println!("    --engine <motor>   Motor: llama-cuda, llama-vulkan, llama-cpu, onnx-cpu, mock (default: auto pelo hardware)");
     println!("    --reps <N>         Número de amostras no Type 1 para mediana (default: 6)");
     println!("    --output <arquivo> Caminho para exportar o dossiê Markdown em docs/telemetry/reports/");
     println!("=========================================================================================================\n");
@@ -138,7 +138,21 @@ async fn handle_run(args: &[String]) -> ExitCode {
     } else {
         match tier_filter {
             Some(ModelTier::Tier0Bootstrap) | Some(ModelTier::Tier05Epistemic) => EngineType::LlamaCppCpu,
-            _ => EngineType::LlamaCppCuda,
+            _ => {
+                let gpus = souls_inference_runtime::enumerate_gpu_adapters();
+                let (_, avail_ram) = souls_inference_runtime::query_system_ram_mb();
+                let policy = souls_inference_runtime::classify_hardware_tier(
+                    &gpus,
+                    avail_ram,
+                    true,
+                    32 * 1024 * 1024 * 1024,
+                );
+                match policy.recommended_backend {
+                    souls_protocol::ComputeBackend::Cuda => EngineType::LlamaCppCuda,
+                    souls_protocol::ComputeBackend::Vulkan => EngineType::LlamaCppVulkan,
+                    _ => EngineType::LlamaCppCpu,
+                }
+            }
         }
     };
     let output_file = parse_flag_value(args, "--output");
