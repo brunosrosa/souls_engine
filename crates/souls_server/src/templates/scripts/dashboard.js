@@ -7586,7 +7586,7 @@
           kpiIntVal.style.color = 'var(--cyan)';
           kpiIntSub.innerText = 'Sincronizado na Nuvem';
           if (pathInput) {
-            pathInput.value = (window.soulsHostDefaults && window.soulsHostDefaults.default_onedrive_vault_path) || 'C:\\Users\\Default\\OneDrive\\Documentos\\Obsidian DB';
+            pathInput.value = (window.soulsHostDefaults && (window.soulsHostDefaults.default_notes_path || window.soulsHostDefaults.default_onedrive_vault_path)) || 'Documents\\Souls Engine\\Notas';
             pathInput.readOnly = true;
           }
           if (pathBadge) {
@@ -7744,7 +7744,7 @@
     }
 
     function showVaultAuditLog() {
-      const vPath = (window.soulsHostDefaults && window.soulsHostDefaults.default_onedrive_vault_path) || 'C:\\Users\\Default\\OneDrive\\Documentos\\Obsidian DB';
+      const vPath = (window.soulsHostDefaults && (window.soulsHostDefaults.default_notes_path || window.soulsHostDefaults.default_onedrive_vault_path)) || 'Documents\\Souls Engine\\Notas';
       showToast(`Auditoria: Registros gravados em ${vPath}\\wiki\\log.md`, 'info');
     }
 
@@ -9363,7 +9363,7 @@ safe_sandbox_timeout_ms = ${getNum('cfg-sandbox-timeout', 5000)}
 strict_refs_partition = true
 
 [obsidian]
-vault_path = "${getStr('cfg-obsidian-path', (window.soulsHostDefaults && window.soulsHostDefaults.default_onedrive_vault_path) || 'C:\\\\Users\\\\Default\\\\OneDrive\\\\Documentos\\\\Obsidian DB').replace(/\\/g, '\\\\')}"
+vault_path = "${getStr('cfg-obsidian-path', (window.soulsHostDefaults && (window.soulsHostDefaults.default_notes_path || window.soulsHostDefaults.default_onedrive_vault_path)) || 'Documents\\\\Souls Engine\\\\Notas').replace(/\\/g, '\\\\')}"
 storage_type = "${getStr('cfg-obsidian-storage-type', 'onedrive')}"
 privacy_shield_enabled = ${getCheck('cfg-obsidian-privacy-shield', true)}
 privacy_mode = "${getStr('cfg-obsidian-privacy-mode', 'hybrid')}"
