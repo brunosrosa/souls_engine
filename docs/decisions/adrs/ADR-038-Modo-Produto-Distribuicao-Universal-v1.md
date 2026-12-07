@@ -83,6 +83,11 @@ Ficam formalmente aprovadas as seguintes emendas ao `AGENTS.md`:
   3. **Craft Visual & Responsividade:** estética "Hermes-Native", sem cortes, sem sobreposição no modo standalone e no modo embarcado.
   4. **Teste Prático Real no Daemon Vivo:** fluxo completo exercitado no navegador contra o daemon rodando, com evidência registrada.
 
+### D12 — Personas Financeiras, LLM Wiki (Obsidian Bases + Skill Oficial Hermes) e Identidade Visual MCP
+- **Galeria Pública de 8 Personas (Foco em Privacidade Financeira):** Expande a galeria pública (`/api/v1/personas/templates`) com duas personas financeiras dedicadas — **Finanças Pessoais** (`finance`) e **Patrimônio & Investimentos** (`wealth`) — ambas com `requires_strict_privacy: true`, remoção automática de fallbacks `:free` e prioridade total ao processamento local.
+- **Padrão LLM Wiki + Obsidian Bases sem Duplicação:** Adota `Documentos\Souls Engine\LLM Wiki` como pasta padrão com *scaffolder* idempotente em `souls_core::llm_wiki` (`SCHEMA.md`, `index.md`, `log.md` na raiz + `raw/`, `staging/inbox/`, `wiki/{concepts,entities,syntheses,daily}/` + `_schema/templates/` + `_schema/bases/*.base` do Obsidian Bases), integrado diretamente via `WIKI_PATH` à skill oficial `llm-wiki` do Hermes Agent e sincronizado ao Hipocampo L3 via `souls_memory::wiki_sync` (respeitando `curated_by: human` e `<!-- human-lock -->`, sem criar banco paralelo tipo `hwiki`).
+- **Identidade Visual & Ícones Oficiais Embutidos:** Embarca os ícones PNG/ICO do Souls Engine direto no binário (`include_bytes!`), expondo `serverInfo.icons` (PNG 48x48 em `data:image/png;base64,...` conforme especificação MCP `2025-11-25`), `title`/`description`/`websiteUrl` no handshake MCP, `/favicon.ico`, `/apple-touch-icon.png`, `/dashboard/icon/:color` e no plugin `adapters/hermes_dashboard_souls`.
+
 ---
 
 ## 3. Consequências e Riscos Mitigados

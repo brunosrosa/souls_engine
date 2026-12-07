@@ -82,6 +82,17 @@ function SoulsDashboardPageView({ ctx }) {
           jsxs('div', {
             style: { display: 'flex', alignItems: 'center', gap: '10px' },
             children: [
+              jsx('img', {
+                src: 'http://127.0.0.1:9123/dashboard/icon/cyan',
+                alt: 'Souls Engine',
+                width: 14,
+                height: 14,
+                style: {
+                  borderRadius: '3px',
+                  flexShrink: 0,
+                  display: 'inline-block',
+                },
+              }),
               jsx('span', {
                 style: {
                   display: 'inline-block',
@@ -225,6 +236,17 @@ function SoulsStatusBarPill() {
     },
     title: '⚡ Souls Engine: Clique para abrir o Dashboard Bare-Metal (Ctrl+Alt+S)',
     children: [
+      jsx('img', {
+        src: 'http://127.0.0.1:9123/dashboard/icon/cyan',
+        alt: 'Souls Engine',
+        width: 14,
+        height: 14,
+        style: {
+          borderRadius: '3px',
+          flexShrink: 0,
+          display: 'inline-block',
+        },
+      }),
       jsx('span', {
         style: {
           display: 'inline-block',

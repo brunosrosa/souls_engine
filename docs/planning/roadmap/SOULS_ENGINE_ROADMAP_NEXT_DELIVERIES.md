@@ -694,8 +694,11 @@ flowchart LR
 4. **Quitação de Dívida Real, Itens `A1–A3`/`A9` & Whisper-Quiet SSE:**
    * Confirmação de `BUG-001` e `BUG-002` resolvidos; correção de `A1` (`tier1_passed`), `A2` (`infer_module_type`), `A3` (exclusão de `tps <= 0.0` sem outlier `6.000` + coluna `prompt_id` em bancos novos) e `A9` (`wiki_sync` com `source_hint`, `data_only_provenance`, guarda contra escape de symlinks para `raw/`/`staging/` e remoção de nomes pessoais).
    * **Whisper-Quiet SSE:** hub único de broadcast em `AppState` compartilhado entre abas (idle zero-polling com 0 clientes) + cache de `souls_config.toml` por `(path, mtime)`.
-5. **Notas sem Obsidian & Galeria Pública de Personalidades:**
-   * Padrão de notas alterado de `OneDrive\Documentos\Obsidian DB` para `Documentos\Souls Engine\Notas` (Markdown simples), exposto em `GET /api/v1/personas/templates` com **6 templates públicos** (*Assistente Pessoal* + 5 1-clique) e purga de resíduos pessoais em Rust e templates HTML/JS.
+5. **LLM Wiki (Obsidian Bases + Hermes) & Galeria Pública de Personalidades:**
+   * Padrão de notas evoluído para **LLM Wiki** em `Documentos\Souls Engine\LLM Wiki` (`user_llm_wiki_dir()`), com *scaffolder* idempotente (`SCHEMA.md`, `index.md`, `log.md`, `raw/`, `staging/inbox/`, `wiki/{concepts,entities,syntheses,daily}/`, `_schema/templates/`, `_schema/bases/*.base`), vínculo nativo `WIKI_PATH` com a skill oficial `llm-wiki` do Hermes (rotas `/api/v1/llm-wiki/{status,provision}`) e ingestão estendida para o Hipocampo L3 via `wiki_sync` (respeitando `curated_by: human` e `<!-- human-lock -->`).
+   * Galeria pública `GET /api/v1/personas/templates` ampliada para **8 templates públicos** (*Assistente Pessoal*, **Finanças Pessoais**, **Patrimônio & Investimentos** — ambos com privacidade estrita 100% local e sem fallbacks `:free` — e mais 5 perfis 1-clique), além de purga de resíduos pessoais em Rust e templates HTML/JS.
+6. **Identidade Visual & Ícones Oficiais Embutidos:**
+   * Ícones PNG/ICO oficiais compilados no binário (`include_bytes!`) servidos em `/favicon.ico`, `/apple-touch-icon.png`, `/dashboard/icon/:color`, no plugin `adapters/hermes_dashboard_souls` e no handshake MCP `initialize` (`serverInfo.icons` em `data:image/png;base64,...`, `title`, `description`, `websiteUrl`).
 
 ---
 
