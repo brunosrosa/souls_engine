@@ -97,9 +97,11 @@ impl SkillsHubRoots {
                         return cwd.join(".agents").join("skills");
                     }
                 }
-                let z_dev = PathBuf::from(r"Z:\souls_engine");
-                if z_dev.exists() {
-                    return z_dev.join(".agents").join("skills");
+                let ws_skills = souls_core::paths::workspace_root()
+                    .join(".agents")
+                    .join("skills");
+                if ws_skills.exists() {
+                    return ws_skills;
                 }
                 if let Some(ref exe_dir) = exe_parent {
                     return exe_dir.join("skills");

@@ -441,14 +441,7 @@ pub struct ResearchRoots {
 
 impl ResearchRoots {
     pub fn from_system() -> Self {
-        // Dev Drive ReFS canonical anchor
-        let base_dev = PathBuf::from(r"Z:\souls_engine");
-        let data_dir = if base_dev.exists() {
-            base_dev.join(".souls_data")
-        } else {
-            let app_data = std::env::var("APPDATA").unwrap_or_else(|_| ".".to_string());
-            PathBuf::from(app_data).join("SoulsEngine").join(".souls_data")
-        };
+        let data_dir = souls_core::paths::data_dir();
 
         let research_dir = data_dir.join("research");
         let registry_dir = research_dir.join("_registry");

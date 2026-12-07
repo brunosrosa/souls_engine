@@ -541,7 +541,7 @@ pub async fn get_available_profiles(state: &AppState) -> Vec<MasterBrainProfile>
         .unwrap_or_default();
 
     // 1. Tenta carregar perfis dinâmicos de souls_config.toml
-    let toml_path = PathBuf::from(r"Z:\souls_engine\.souls_data\config\souls_config.toml");
+    let toml_path = souls_core::paths::config_path();
     let mut configured_profiles = if toml_path.exists() {
         if let Ok(c) = fs::read_to_string(&toml_path) {
             parse_profiles_from_toml(&c)
@@ -704,7 +704,7 @@ pub fn save_or_update_profile(
 ) -> Result<(), String> {
     let cfg_path = cfg_path_override
         .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(r"Z:\souls_engine\.souls_data\config\souls_config.toml"));
+        .unwrap_or_else(souls_core::paths::config_path);
 
     if let Some(parent) = cfg_path.parent() {
         let _ = fs::create_dir_all(parent);
@@ -768,7 +768,7 @@ pub fn delete_profile(profile_id: &str, cfg_path_override: Option<&Path>) -> Res
 
     let cfg_path = cfg_path_override
         .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(r"Z:\souls_engine\.souls_data\config\souls_config.toml"));
+        .unwrap_or_else(souls_core::paths::config_path);
 
     if !cfg_path.exists() {
         return Ok(false);

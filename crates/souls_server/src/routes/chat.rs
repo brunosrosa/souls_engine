@@ -400,7 +400,7 @@ pub async fn chat_completions_handler(
 
     let completion_id = format!(
         "chatcmpl-{}",
-        souls_core::fs::validate_refs_path(&std::path::PathBuf::from("Z:/souls_engine"))
+        souls_core::fs::validate_canonical_path(&souls_core::paths::workspace_root())
             .map(|_| uuid_like_id())
             .unwrap_or_else(|_| uuid_like_id())
     );

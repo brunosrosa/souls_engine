@@ -45,7 +45,21 @@ pub async fn dashboard_icon_handler(AxumPath(color): AxumPath<String>) -> Respon
     };
 
     let filename = format!("souls_icon_{}_128.png", clean_color);
-    let path = PathBuf::from("Z:\\souls_engine\\assets\\branding").join(&filename);
+    let ws_icon = souls_core::paths::workspace_root()
+        .join("assets")
+        .join("branding")
+        .join(&filename);
+    let path = if ws_icon.is_file() {
+        ws_icon
+    } else if let Some(exe_icon) = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(|d| d.join("assets").join("branding").join(&filename)))
+        .filter(|p| p.is_file())
+    {
+        exe_icon
+    } else {
+        ws_icon
+    };
 
     if let Ok(bytes) = fs::read(&path) {
         (
@@ -577,15 +591,16 @@ pub async fn telemetry_handler(State(state): State<AppState>) -> Json<Value> {
         94.8
     };
 
-    // Real SQLite disk footprint on Z:\
-    let mem_db_bytes = fs::metadata(r"Z:\souls_engine\.souls_data\db\souls_memory.db")
-        .or_else(|_| fs::metadata(r"Z:\souls_engine\.souls_data\souls_memory.db"))
+    // Real SQLite disk footprint in canonical data directory
+    let mem_db_bytes = fs::metadata(souls_core::paths::memory_db_path())
+        .or_else(|_| fs::metadata(souls_core::paths::data_dir().join("souls_memory.db")))
         .map(|m| m.len())
         .unwrap_or(0);
     let vault_db_bytes = fs::metadata(resolve_vault_db_path())
         .map(|m| m.len())
         .unwrap_or(0);
-    let state_db_bytes = fs::metadata(r"Z:\souls_engine\.souls_data\db\souls_state.db")
+    let state_db = souls_core::paths::db_dir().join("souls_state.db");
+    let state_db_bytes = fs::metadata(&state_db)
         .map(|m| m.len())
         .unwrap_or(0);
     let sqlite_size_mb =
@@ -593,7 +608,6 @@ pub async fn telemetry_handler(State(state): State<AppState>) -> Json<Value> {
 
     // Also include historical telemetry_logs from souls_state.db for annual total if present
     let (legacy_tokens_year, legacy_runs_year) = {
-        let state_db = Path::new(r"Z:\souls_engine\.souls_data\db\souls_state.db");
         if state_db.exists() {
             let s_conn = format!(
                 "sqlite://{}?mode=ro",
@@ -2348,7 +2362,7 @@ pub async fn agents_md_handler(Query(query): Query<AgentsMdQuery>) -> Json<Value
     let source = query.source.as_deref().unwrap_or("hermes");
     let (path, title) = if source == "souls" {
         (
-            PathBuf::from(r"Z:\souls_engine\AGENTS.md"),
+            souls_core::paths::workspace_root().join("AGENTS.md"),
             "Souls Engine — Leis Operacionais Bare-Metal (Constituição Canônica)".to_string(),
         )
     } else {
@@ -2527,7 +2541,7 @@ pub fn parse_toml_to_json(content: &str) -> Value {
 }
 
 fn get_config_file_path() -> PathBuf {
-    PathBuf::from(r"Z:\souls_engine\.souls_data\config\souls_config.toml")
+    souls_core::paths::config_path()
 }
 
 fn get_default_config_toml() -> String {
@@ -2538,7 +2552,7 @@ fn get_default_config_toml() -> String {
     let default_vram_limit = souls_llm_local_arena::default_wddm_usable_vram_mb().round() as u64;
 
     format!(r#"# souls_config.toml — SSOT de Configuração e Governança do Souls Engine
-# Dev Drive ReFS: Z:\souls_engine\.souls_data\config\souls_config.toml
+# Canonical config: <SOULS_DATA_DIR>/config/souls_config.toml
 
 [server]
 port = 9123
@@ -2626,7 +2640,7 @@ pub async fn get_config_handler() -> Json<Value> {
     });
     let default_onedrive_vault_path = format!(r"{}\OneDrive\Documentos\Obsidian DB", user_profile);
     let default_local_vault_path = format!(r"{}\Documents\Souls_Vault", user_profile);
-    let default_souls_data_path = r"Z:\souls_engine\.souls_data".to_string();
+    let default_souls_data_path = souls_core::paths::data_dir().to_string_lossy().to_string();
 
     let host_defaults = json!({
         "user_profile": user_profile,

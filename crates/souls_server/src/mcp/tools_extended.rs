@@ -542,7 +542,8 @@ pub async fn handle_shell(args: &serde_json::Map<String, Value>) -> Result<Value
         .and_then(Value::as_str)
         .ok_or(McpDomainError::InvalidInputParameters)?;
 
-    let cwd_str = args.get("cwd").and_then(Value::as_str).unwrap_or("Z:/souls_engine");
+    let default_cwd = souls_core::paths::workspace_root().to_string_lossy().into_owned();
+    let cwd_str = args.get("cwd").and_then(Value::as_str).unwrap_or(&default_cwd);
     let cwd_path = souls_core::fs::resolve_workspace_path(cwd_str)
         .map_err(|_| McpDomainError::RefsPathLeakViolation)?;
     let timeout_ms = args.get("timeout_ms").and_then(Value::as_u64).unwrap_or(15_000);
@@ -618,7 +619,8 @@ pub async fn handle_execute(args: &serde_json::Map<String, Value>) -> Result<Val
         }
     }
 
-    let cwd_str = args.get("cwd").and_then(Value::as_str).unwrap_or("Z:/souls_engine");
+    let default_cwd = souls_core::paths::workspace_root().to_string_lossy().into_owned();
+    let cwd_str = args.get("cwd").and_then(Value::as_str).unwrap_or(&default_cwd);
     let cwd_path = souls_core::fs::resolve_workspace_path(cwd_str)
         .map_err(|_| McpDomainError::RefsPathLeakViolation)?;
 
@@ -835,8 +837,8 @@ pub async fn handle_repo_meta(state: &AppState, _args: &serde_json::Map<String, 
         "structuredContent": {
             "branch": branch,
             "head_commit": commit,
-            "workspace": "Z:/souls_engine",
-            "db_path": "Z:/souls_engine/.souls_data/db/souls_memory.db",
+            "workspace": souls_core::paths::workspace_root().to_string_lossy().into_owned(),
+            "db_path": souls_core::paths::memory_db_path().to_string_lossy().into_owned(),
             "vram_limit_mb": hw.vram_free_mb
         },
         "isError": false

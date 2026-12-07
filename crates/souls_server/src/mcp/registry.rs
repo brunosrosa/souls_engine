@@ -1639,7 +1639,7 @@ fn build_canonical_tools() -> Vec<ToolMeta> {
                 "properties": {
                     "cli": { "type": "string", "enum": ["agy", "claude", "codex"], "description": "CLI agêntica de destino" },
                     "prompt": { "type": "string", "description": "Instrução textual da tarefa de código" },
-                    "working_dir": { "type": "string", "description": "Diretório de trabalho (padrão: Z:\\souls_engine)" },
+                    "working_dir": { "type": "string", "description": "Diretório de trabalho (padrão: raiz ativa do workspace)" },
                     "timeout_secs": { "type": "integer", "default": 300, "description": "Tempo limite em segundos" },
                     "auto_restore": { "type": "boolean", "default": true, "description": "Reverter arquivos se o processo falhar" }
                 },

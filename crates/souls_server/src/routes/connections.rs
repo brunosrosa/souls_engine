@@ -354,7 +354,7 @@ pub async fn dispatch_cli_handler(
                 }
             }
         }
-        _ => PathBuf::from("Z:\\souls_engine"),
+        _ => souls_core::paths::workspace_root(),
     };
 
     let mut cmd = AgenticCliCommand::new(kind, payload.prompt, working_dir)

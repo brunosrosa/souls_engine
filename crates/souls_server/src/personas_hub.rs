@@ -93,17 +93,8 @@ impl PersonasHubRoots {
         }
     }
 
-    fn default_data_base(local_app: &Path) -> PathBuf {
-        let z_dev = PathBuf::from(r"Z:\souls_engine\.souls_data");
-        if Path::new(r"Z:\souls_engine\Cargo.toml").is_file() || z_dev.is_dir() {
-            return z_dev;
-        }
-        if let Ok(cwd) = std::env::current_dir() {
-            if cwd.join(".souls_data").is_dir() {
-                return cwd.join(".souls_data");
-            }
-        }
-        local_app.join("SoulsEngine").join("data")
+    fn default_data_base(_local_app: &Path) -> PathBuf {
+        souls_core::paths::data_dir()
     }
 
     /// Returns `true` when Hermes Agent is present on this host.

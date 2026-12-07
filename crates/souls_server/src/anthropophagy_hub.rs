@@ -1294,16 +1294,12 @@ impl AnthropophagyService {
         } else {
             let db_dir = data_dir.join("db");
             std::fs::create_dir_all(&db_dir).map_err(|e| e.to_string())?;
-            let ws_root = PathBuf::from(r"Z:\souls_engine");
+            let ws_root = souls_core::paths::workspace_root();
             (
                 db_dir.join("souls_anthropophagy.db"),
                 data_dir.join("anthropophagy"),
                 data_dir.join("anthropophagy_workspaces"),
-                if ws_root.exists() {
-                    ws_root
-                } else {
-                    std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."))
-                },
+                ws_root,
                 None,
             )
         };

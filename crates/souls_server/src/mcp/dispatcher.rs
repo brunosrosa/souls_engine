@@ -614,7 +614,7 @@ pub async fn dispatch_jsonrpc(
                                 }
                             }
                         }
-                        _ => std::path::PathBuf::from(r"Z:\souls_engine"),
+                        _ => souls_core::paths::workspace_root(),
                     };
                     let timeout = args.get("timeout_secs").and_then(Value::as_u64).unwrap_or(300);
                     let auto_restore = args.get("auto_restore").and_then(Value::as_bool).unwrap_or(true);

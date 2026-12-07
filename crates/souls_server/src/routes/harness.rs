@@ -345,7 +345,7 @@ impl EvolutiveHarnessService {
         if !isolated_test {
             let saved_baselines = Self::load_pin_baselines(data_dir);
             let candidates = [
-                ("AGENTS.md", PathBuf::from(r"Z:\souls_engine\AGENTS.md")),
+                ("AGENTS.md", souls_core::paths::workspace_root().join("AGENTS.md")),
                 ("AGENTS.md", PathBuf::from("AGENTS.md")),
             ];
             let mut agents_pinned = false;

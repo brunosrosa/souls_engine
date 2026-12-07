@@ -42,7 +42,9 @@ pub const CANONICAL_SERVER_PORT: u16 = 9123;
 /// Resolves data directory based on strict precedence:
 /// 1. CLI flag `--data-dir <path>` or `--data-dir=<path>`
 /// 2. Environment variable `SOULS_DATA_DIR`
-/// 3. Default Dev Drive ReFS path `Z:\souls_engine\.souls_data`
+/// Resolves the canonical data directory:
+/// 1. CLI `--data-dir <path>` or `--data-dir=<path>`
+/// 2. `souls_core::paths::data_dir()` (`SOULS_DATA_DIR`, dev `.souls_data`, or `%LOCALAPPDATA%\SoulsEngine\data`)
 pub fn resolve_data_dir() -> PathBuf {
     let args: Vec<String> = std::env::args().collect();
     for i in 0..args.len() {
@@ -54,14 +56,7 @@ pub fn resolve_data_dir() -> PathBuf {
         }
     }
 
-    if let Ok(val) = std::env::var("SOULS_DATA_DIR") {
-        let trimmed = val.trim();
-        if !trimmed.is_empty() {
-            return PathBuf::from(trimmed);
-        }
-    }
-
-    PathBuf::from("Z:/souls_engine/.souls_data")
+    souls_core::paths::data_dir()
 }
 
 fn run_short_command_bounded(program: &str, args: &[&str], timeout: std::time::Duration) {
@@ -94,29 +89,44 @@ fn run_short_command_bounded(program: &str, args: &[&str], timeout: std::time::D
     }
 }
 
-/// Auto-attaches Dev Drive VHDX if target ReFS volume is unmounted.
+/// Auto-attaches an optional developer VHDX image only when explicitly opted-in via `SOULS_DEV_VHDX_PATH`.
 fn ensure_dev_drive_mounted(target_dir: &Path) {
+    #[cfg(not(windows))]
+    let _ = target_dir;
+
     #[cfg(windows)]
     {
-        let target_str = target_dir.to_string_lossy().to_uppercase();
-        if (target_str.starts_with("Z:") || target_str.starts_with("Z:/") || target_str.starts_with("Z:\\"))
-            && !Path::new("Z:\\").exists()
-        {
-            let vhdx = Path::new("C:\\dev_projects\\Souls_FORGE.vhdx");
-            if vhdx.exists() {
-                tracing::warn!("Dev Drive Z:\\ is unmounted. Auto-attaching VHDX: {}", vhdx.display());
-                run_short_command_bounded(
-                    "powershell",
-                    &[
-                        "-NoProfile",
-                        "-NonInteractive",
-                        "-Command",
-                        "Mount-DiskImage -ImagePath 'C:\\dev_projects\\Souls_FORGE.vhdx' -NoDriveLetter:$false",
-                    ],
-                    std::time::Duration::from_secs(10),
-                );
-                std::thread::sleep(std::time::Duration::from_millis(1500));
-            }
+        let Ok(vhdx_raw) = std::env::var("SOULS_DEV_VHDX_PATH") else {
+            return;
+        };
+        let vhdx_trimmed = vhdx_raw.trim();
+        if vhdx_trimmed.is_empty() {
+            return;
+        }
+        let vhdx = Path::new(vhdx_trimmed);
+        let volume_missing = target_dir
+            .components()
+            .next()
+            .map(|c| {
+                let root = format!("{}\\", c.as_os_str().to_string_lossy());
+                !Path::new(&root).exists()
+            })
+            .unwrap_or(false);
+        if volume_missing && vhdx.exists() {
+            let escaped = vhdx_trimmed.replace('\'', "''");
+            let ps_cmd = format!(
+                "Mount-DiskImage -ImagePath '{escaped}' -NoDriveLetter:$false"
+            );
+            tracing::warn!(
+                "Target volume is unmounted. Auto-attaching opt-in VHDX: {}",
+                vhdx.display()
+            );
+            run_short_command_bounded(
+                "powershell",
+                &["-NoProfile", "-NonInteractive", "-Command", &ps_cmd],
+                std::time::Duration::from_secs(10),
+            );
+            std::thread::sleep(std::time::Duration::from_millis(1500));
         }
     }
 }

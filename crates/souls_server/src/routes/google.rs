@@ -343,7 +343,7 @@ pub async fn wiz_rpc_handler(Json(payload): Json<WizRpcRequestDto>) -> impl Into
 ///
 /// Returns dual-layer workspace state binding Dev Drive ReFS to Google Drive.
 pub async fn workspace_status_handler() -> impl IntoResponse {
-    let ws = DualLayerWorkspace::new(r"Z:\souls_engine");
+    let ws = DualLayerWorkspace::new(souls_core::paths::workspace_root());
     (
         StatusCode::OK,
         Json(json!({
@@ -366,7 +366,7 @@ pub async fn workspace_link_handler(
 ) -> impl IntoResponse {
     let local_path = payload
         .local_path
-        .unwrap_or_else(|| r"Z:\souls_engine".to_string());
+        .unwrap_or_else(|| souls_core::paths::workspace_root().to_string_lossy().into_owned());
     let mut ws = DualLayerWorkspace::new(PathBuf::from(local_path));
 
     if let Some(folder) = payload.drive_folder_id {
@@ -406,7 +406,7 @@ pub async fn jules_migrate_handler(
     let working_dir = payload
         .working_dir
         .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(r"Z:\souls_engine"));
+        .unwrap_or_else(souls_core::paths::workspace_root);
 
     let jules_cmd = LegacyJulesCommand {
         prompt: payload.command.clone(),
