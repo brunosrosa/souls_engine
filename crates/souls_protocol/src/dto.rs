@@ -355,6 +355,316 @@ impl DynamicReasoningRecommendation {
     }
 }
 
+// ============================================================================
+// 5. Universal Silicon 2.0, Managed Runtime & Starter Packs (v0.9.7 / ADR-038)
+// ============================================================================
+
+/// GPU hardware manufacturer identifier.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GpuVendor {
+    Nvidia,
+    Amd,
+    Intel,
+    Unknown,
+}
+
+impl GpuVendor {
+    #[must_use]
+    pub fn from_vendor_id(vendor_id: u32) -> Self {
+        match vendor_id {
+            0x10DE => Self::Nvidia,
+            0x1002 | 0x1022 => Self::Amd,
+            0x8086 => Self::Intel,
+            _ => Self::Unknown,
+        }
+    }
+}
+
+/// GPU memory topology classification.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GpuKind {
+    Dedicated,
+    Integrated,
+    Virtual,
+    Unknown,
+}
+
+/// Supported or extensible compute execution backends for local inference.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ComputeBackend {
+    Cuda,
+    Vulkan,
+    CpuAvx2,
+    CpuScalar,
+    Rocm,
+    OpenVino,
+    Sycl,
+}
+
+impl ComputeBackend {
+    #[must_use]
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Cuda => "cuda",
+            Self::Vulkan => "vulkan",
+            Self::CpuAvx2 => "cpu_avx2",
+            Self::CpuScalar => "cpu_scalar",
+            Self::Rocm => "rocm",
+            Self::OpenVino => "openvino",
+            Self::Sycl => "sycl",
+        }
+    }
+
+    #[must_use]
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "cuda" | "cuda12" | "llama-cuda" => Some(Self::Cuda),
+            "vulkan" | "llama-vulkan" => Some(Self::Vulkan),
+            "cpu" | "cpu_avx2" | "avx2" | "llama-cpu" => Some(Self::CpuAvx2),
+            "cpu_scalar" | "scalar" => Some(Self::CpuScalar),
+            "rocm" => Some(Self::Rocm),
+            "openvino" => Some(Self::OpenVino),
+            "sycl" => Some(Self::Sycl),
+            _ => None,
+        }
+    }
+}
+
+impl std::fmt::Display for ComputeBackend {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+/// Universal hardware capability tier for Starter Packs and resource budgets.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HardwareTier {
+    CpuOnly,
+    IntegratedGpu,
+    DedicatedEntry,
+    DedicatedMid,
+    DedicatedHigh,
+}
+
+/// Detailed telemetry and capability descriptor for a physical GPU adapter.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GpuAdapterInfoDto {
+    pub name: String,
+    pub vendor: GpuVendor,
+    pub vendor_id: u32,
+    pub device_id: u32,
+    pub kind: GpuKind,
+    pub dedicated_vram_mb: u64,
+    pub shared_memory_mb: u64,
+    pub dedicated_used_mb: u64,
+    pub shared_used_mb: u64,
+    pub budget_mb: u64,
+    pub luid_low: u32,
+    pub luid_high: i32,
+    pub recommended_backend: ComputeBackend,
+    pub detection_source: String,
+}
+
+/// Informative NPU detection descriptor (v1.0 display only; dispatch planned for v1.1+).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NpuInfoDto {
+    pub detected: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vendor: Option<String>,
+    pub status_note: String,
+}
+
+impl Default for NpuInfoDto {
+    fn default() -> Self {
+        Self {
+            detected: false,
+            name: None,
+            vendor: None,
+            status_note: "Nenhuma NPU dedicada detectada.".to_string(),
+        }
+    }
+}
+
+/// Free disk capacity snapshot for the canonical data/models volume.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DiskSpaceInfoDto {
+    pub target_path_label: String,
+    pub free_bytes: u64,
+    pub total_bytes: u64,
+    pub free_gb: f64,
+    pub meets_minimum_15gb: bool,
+}
+
+impl Default for DiskSpaceInfoDto {
+    fn default() -> Self {
+        Self {
+            target_path_label: String::new(),
+            free_bytes: 0,
+            total_bytes: 0,
+            free_gb: 0.0,
+            meets_minimum_15gb: false,
+        }
+    }
+}
+
+/// Policy and recommended inference parameters derived for the detected hardware tier.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HardwareTierPolicyDto {
+    pub tier: HardwareTier,
+    pub tier_label_ptbr: String,
+    pub recommended_backend: ComputeBackend,
+    pub recommended_quant: String,
+    pub default_ngl: u32,
+    pub max_context_tokens: u32,
+    pub safe_memory_ceiling_mb: u64,
+    pub meets_minimum_spec: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub minimum_spec_warning_ptbr: Option<String>,
+    pub supports_moe_hybrid_offload: bool,
+    pub human_summary_ptbr: String,
+}
+
+/// Status of the managed `llama.cpp` runtime inside `<data_dir>/runtime/`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RuntimeInstallStatusDto {
+    pub installed: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub active_backend: Option<ComputeBackend>,
+    pub recommended_backend: ComputeBackend,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub installed_tag: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub binary_path: Option<String>,
+    pub source: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub update_available: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub latest_tag: Option<String>,
+    pub cudart_cached: bool,
+}
+
+/// Functional role of a component inside a curated Starter Pack.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StarterPackRole {
+    PrimaryLlm,
+    MiniWorkerCpu,
+    EmbeddingPtBr,
+    VoiceOptional,
+}
+
+/// Single curated component inside a Starter Pack.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StarterPackComponentDto {
+    pub role: StarterPackRole,
+    pub title_ptbr: String,
+    pub description_ptbr: String,
+    pub repo_id: String,
+    pub file_name: String,
+    pub quant_tag: String,
+    pub size_mb: u64,
+    pub license_spdx: String,
+    pub download_url: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected_sha256: Option<String>,
+    pub is_installed: bool,
+    pub optional: bool,
+}
+
+/// Curated Starter Pack tailored to the host `HardwareTier`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StarterPackDto {
+    pub tier: HardwareTier,
+    pub tier_label_ptbr: String,
+    pub meets_minimum_spec: bool,
+    pub total_required_mb: u64,
+    pub total_with_optional_mb: u64,
+    pub disk_free_mb: u64,
+    pub fits_available_disk: bool,
+    pub components: Vec<StarterPackComponentDto>,
+}
+
+// ============================================================================
+// 6. Three-Level Privacy Policy & Reversible Pseudonymization Customs (v0.9.7)
+// ============================================================================
+
+/// Three-tier privacy routing and outbound sanitization policy.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum PrivacyPolicyLevel {
+    /// Standard routing across eligible models (including economical/free tiers).
+    #[default]
+    Standard,
+    /// Reversible pseudonymization via local customs + paid cloud only (never `:free`).
+    Pseudonymized,
+    /// Strictly local silicon execution; no external network or cloud API calls.
+    LocalOnly,
+}
+
+impl PrivacyPolicyLevel {
+    #[must_use]
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Standard => "standard",
+            Self::Pseudonymized => "pseudonymized",
+            Self::LocalOnly => "local_only",
+        }
+    }
+
+    #[must_use]
+    pub fn parse_str(raw: &str) -> Self {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "local_only" | "strict_local" | "local" => Self::LocalOnly,
+            "pseudonymized" | "pseudonymize" | "alfandega" => Self::Pseudonymized,
+            _ => Self::Standard,
+        }
+    }
+}
+
+/// Entity category masked by the reversible pseudonymization customs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PseudonymEntityKind {
+    Owner,
+    Cpf,
+    Cnpj,
+    BankAccount,
+    CreditCard,
+    PixKey,
+    Bank,
+    Person,
+    Email,
+    Phone,
+    Secret,
+    LocalPath,
+    MonetaryValue,
+}
+
+/// Audit summary of a coherent pseudonym tag without exposing the original raw value.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PseudonymReplacementDto {
+    pub tag: String,
+    pub kind: PseudonymEntityKind,
+    pub occurrences: usize,
+}
+
+/// Response payload returned by the reversible pseudonymization customs.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PseudonymizeResponseDto {
+    pub session_id: String,
+    pub sanitized_text: String,
+    pub replacements: Vec<PseudonymReplacementDto>,
+    pub total_redactions: usize,
+    pub ttl_secs: u64,
+    pub dry_run: bool,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -396,5 +706,36 @@ mod tests {
         // Teste de fallback escalation
         let escalated = rec.reasoning_effort.escalate_retry();
         assert_eq!(escalated, ReasoningEffortLevel::High);
+    }
+
+    #[test]
+    fn test_v097_hardware_and_privacy_dtos_roundtrip() {
+        assert_eq!(GpuVendor::from_vendor_id(0x10DE), GpuVendor::Nvidia);
+        assert_eq!(GpuVendor::from_vendor_id(0x1002), GpuVendor::Amd);
+        assert_eq!(GpuVendor::from_vendor_id(0x8086), GpuVendor::Intel);
+        assert_eq!(ComputeBackend::parse("llama-vulkan"), Some(ComputeBackend::Vulkan));
+        assert_eq!(ComputeBackend::parse("cuda12"), Some(ComputeBackend::Cuda));
+
+        assert_eq!(PrivacyPolicyLevel::parse_str("strict_local"), PrivacyPolicyLevel::LocalOnly);
+        assert_eq!(PrivacyPolicyLevel::parse_str("local_only"), PrivacyPolicyLevel::LocalOnly);
+        assert_eq!(PrivacyPolicyLevel::parse_str("pseudonymized"), PrivacyPolicyLevel::Pseudonymized);
+        assert_eq!(PrivacyPolicyLevel::parse_str("alfandega"), PrivacyPolicyLevel::Pseudonymized);
+        assert_eq!(PrivacyPolicyLevel::parse_str("standard"), PrivacyPolicyLevel::Standard);
+
+        let resp = PseudonymizeResponseDto {
+            session_id: "sess-1".to_string(),
+            sanitized_text: "Oi [TITULAR]".to_string(),
+            replacements: vec![PseudonymReplacementDto {
+                tag: "[TITULAR]".to_string(),
+                kind: PseudonymEntityKind::Owner,
+                occurrences: 1,
+            }],
+            total_redactions: 1,
+            ttl_secs: 1800,
+            dry_run: false,
+        };
+        let encoded = serde_json::to_string(&resp).expect("serialize");
+        let decoded: PseudonymizeResponseDto = serde_json::from_str(&encoded).expect("deserialize");
+        assert_eq!(decoded, resp);
     }
 }
