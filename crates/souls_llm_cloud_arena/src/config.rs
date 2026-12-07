@@ -27,9 +27,9 @@ impl CloudArenaConfig {
         let mut nous_key = std::env::var("NOUS_API_KEY").ok().filter(|s| !s.trim().is_empty());
         let mut openrouter_key = std::env::var("OPENROUTER_API_KEY").ok().filter(|s| !s.trim().is_empty());
 
-        // Fallback 1: Leitura do .env em Z:\souls_engine\.souls_data\.env
+        // Fallback 1: Leitura do .env no diretório canônico de dados
         if nous_key.is_none() || openrouter_key.is_none() {
-            let env_path = PathBuf::from(r"Z:\souls_engine\.souls_data\.env");
+            let env_path = souls_core::paths::data_dir().join(".env");
             if env_path.exists() {
                 if let Ok(content) = std::fs::read_to_string(&env_path) {
                     for line in content.lines() {
@@ -88,9 +88,9 @@ impl CloudArenaConfig {
     }
 }
 
-/// Resolve o caminho absoluto canônico do banco Heuristic Vault em Dev Drive ReFS.
+/// Resolve o caminho absoluto canônico do banco Heuristic Vault no diretório canônico de dados.
 pub fn resolve_heuristic_vault_path() -> PathBuf {
-    PathBuf::from(r"Z:\souls_engine\.souls_data\db\souls_heuristic_vault.db")
+    souls_core::paths::db_dir().join("souls_heuristic_vault.db")
 }
 
 /// Tenta localizar o config.yaml do Hermes Agent no Windows NT.
