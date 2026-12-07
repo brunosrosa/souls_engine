@@ -1,6 +1,6 @@
 # ADR-035 — Retrieval Semântico no Cofre Obsidian: Encoder Multilíngue Pluggable e Governança de Proveniência
 
-> **STATUS:** `PROPOSED` — decisão ainda não tomada. Não autoriza implementação, download nem mudança de código.
+> **STATUS:** `ACCEPTED & EMPIRICALLY VALIDATED (v0.9.7)` — validado em golden set bilíngue (`golden_set_ptbr_v1.json`) com `Qwen3-Embedding-0.6B-Q8_0` MRL `384d` em `0 MB VRAM`.
 > **DATA:** 2026-11-29 (revisado na mesma data)
 > **DECIDERS:** Bruno, Antigravity (refino), Hermes (proposta)
 > **CRATES:** `souls_memory` (LanceDB/FTS5), `souls_server` (MCP `semantic_search`, `AppState`), `souls_anthropophagy` (`anthropophagy_bridge.rs`), `souls_llm_inventory` (filtro A5, indireto)
@@ -224,4 +224,24 @@ Aplicar R2/R4/R5 ao `sync_obsidian_wiki_to_l3`: gate de `staging/`, rótulo de p
 10. Qual o **lower bound** de `d` para o `N` real do cofre (~2.700 `SOURCED` + 502 hashes) segundo arXiv:2508.21038?
 
 > **Itens 8–10 são investigação paralela, não gate:** V0 (BM25 puro) e a troca do encoder não dependem do sweet spot, pois com MRL + D1 a dimensão é ajustável depois sem migração. Ver `docs/decisions/EMBEDDING-DIMENSION-STUDY.md`, §8.
+
+---
+
+## 6. Validação Empírica Executada (`A10` / `v0.9.7` — 2026-12-07)
+
+Executada no golden set público zero-PII [`docs/telemetry/benchmarks/golden_set_ptbr_v1.json`](../telemetry/benchmarks/golden_set_ptbr_v1.json) (**56 documentos**, **45 queries bilíngues PT-BR/EN**) com `llama-server --embedding -ngl 0 -t 8` (`0 MB VRAM`, `CARGO_INCREMENTAL=0`):
+
+| Encoder (`-ngl 0` CPU) | Dimensão | `nDCG@10` | `MRR@10` | `Recall@5` | Latência p50 / p95 | RSS (MB) |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| `multilingual-e5-small-q8_0` (`mean`) | `384d` | `0.9015` | `0.9667` | `0.8333` | `29.46 / 34.72 ms` | `598.9` |
+| `Qwen3-Embedding-0.6B-Q8_0` (`last`, *instruct*) | **`384d` MRL+L2** | **`0.9414`** | **`0.9852`** | **`0.8630`** | `208.61 / 244.92 ms` | `1141.5` |
+| `Qwen3-Embedding-0.6B-Q8_0` (`last`, *instruct*) | `512d` MRL+L2 | `0.9428` | `0.9852` | `0.8778` | `208.61 / 244.92 ms` | `1141.5` |
+| `Qwen3-Embedding-0.6B-Q8_0` (`last`, *instruct*) | `1024d` | `0.9340` | `0.9852` | `0.8556` | `208.61 / 244.92 ms` | `1141.5` |
+| `Qwen3-Embedding-0.6B-Q8_0` (`last`, *bare*) | **`384d` MRL+L2** | **`0.9385`** | **`0.9833`** | **`0.8556`** | `193.92 / 236.30 ms` | `1123.1` |
+| `Qwen3-Embedding-0.6B-Q8_0` (`last`, *bare*) | `1024d` | `0.9476` | `1.0000` | `0.8444` | `193.92 / 236.30 ms` | `1123.1` |
+
+### Decisão Ratificada em Código (`v0.9.7`)
+- **Critérios V2 & V3 atendidos:** `Qwen3-Embedding-0.6B-Q8_0` (`Apache-2.0`) truncado para `384d` MRL + normalização L2 supera `multilingual-e5-small-q8_0` em `+3.99 pp` (*instruct*) e `+3.70 pp` (*bare*) em `nDCG@10`, com perda MRL inferior a `1 pp` vs `1024d` (`-0.91 pp` *bare*, ganho `+0.74 pp` *instruct*), p95 `< 250 ms` (`< 300 ms`), RSS `< 1.2 GB` (`< 2 GB`) e **`0 MB VRAM`**, sem alterar `VECTOR_DIMENSION = 384` em `lancedb.rs`.
+- **Implementação entregue:** trait `LocalEmbeddingProvider` + `ManagedEmbeddingServer` (`souls_inference_runtime/src/embeddings.rs`, boot lazy em CPU com idle reap `120s` e `WindowsJobGuard`), integrado em `handle_semantic_search` (`souls_server/src/mcp/handlers.rs`) com fallback gracioso para `FTS5/BM25`, e incluído nos Starter Packs de todas as faixas de hardware (`souls_llm_inventory/src/starter_packs.rs`).
+
 

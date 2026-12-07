@@ -57,9 +57,9 @@ Ferramentas MCP são as _garras mecânicas_; as **Skills** são os _playbooks pr
 4. **`souls-socratic-thinking`:** Governa o namespace `think.*`. Ativa o freio cognitivo `thinking` em tarefas de alta entropia, desdobrando hipóteses em grafos DAG antes da escrita de código.
 5. **`souls-ops-finops`:** Governa o namespace `ops.*`. Antes de qualquer refatoração estrutural, calcula o _Blast Radius_ com `repo_impact` e inspeciona a relevância com `repo_heatmap`.
 
-## 2. QUADRO BASE DAS FERRAMENTAS MCP NUCLEARES (EXPANSÃO CONSOLIDADA DE 104 TOOLS NAS SEÇÕES 7–11)
+## 2. QUADRO BASE DAS FERRAMENTAS MCP NUCLEARES (EXPANSÃO CONSOLIDADA DE 105 TOOLS NAS SEÇÕES 7–12)
 
-Abaixo consta o núcleo inicial histórico (`mcp@7.2.0`) de ferramentas base operacionais, expandido nas Seções 7–11 até o catálogo consolidado atual de **104 ferramentas canônicas** (**8** Boot Nível 0 + **96** progressivas):
+Abaixo consta o núcleo inicial histórico (`mcp@7.2.0`) de ferramentas base operacionais, expandido nas Seções 7–12 até o catálogo consolidado atual de **105 ferramentas canônicas** (**8** Boot Nível 0 + **97** progressivas):
 
 | **#** | **Garra (tool_name)**         | **Namespace** | **O Que Faz no Sistema**                                                                                | **Crate Executora**       | **Maturidade Clínica** | **Latência Típica** |
 | ----- | ----------------------------- | ------------- | ------------------------------------------------------------------------------------------------------- | ------------------------- | ---------------------- | ------------------- |
@@ -1468,7 +1468,7 @@ Em `crates/souls_server/src/mcp/switchboard.rs` (`CANONICAL_SKILLS`), a 16ª ski
 
 ## 11. EXPANSÃO CANÔNICA DA MILESTONE `v0.9.5` — SOULS ANTHROPOPHAGY (`ADR-036`)
 
-> **CATÁLOGO TOTAL CONSOLIDADO (`v0.9.5`):** **104 Ferramentas Canônicas** (**8** Boot Level 0 com `tool_dispatch` + **96** Progressivas sob demanda) + **19 Skills Canônicas** no Two-Stage Semantic Switchboard (`souls_server::mcp::switchboard`).  
+> **CATÁLOGO TOTAL CONSOLIDADO (`v0.9.5`):** **104 Ferramentas Canônicas** (**8** Boot Level 0 com `tool_dispatch` + **96** Progressivas sob demanda; expandido para **105** na `v0.9.7`, Seção 12) + **19 Skills Canônicas** no Two-Stage Semantic Switchboard (`souls_server::mcp::switchboard`).  
 > **REFERÊNCIA ARQUITETURAL:** [ADR-036](file:///Z:/souls_engine/docs/decisions/adrs/ADR-036-Souls-Anthropophagy-Motor-Engenharia-Reversa-e-Dossie-360.md) • Implementação: `crates/souls_server/src/mcp/tools_anthropophagy.rs`, `crates/souls_server/src/mcp/registry.rs`, `crates/souls_anthropophagy/`.
 
 ### 11.1 Catálogo do Namespace `anthropophagy` (`is_level_0: false` — 5 Tools)
@@ -1489,6 +1489,14 @@ Em `crates/souls_server/src/mcp/switchboard.rs` (`CANONICAL_SKILLS`), a 16ª ski
 - **Primary Tools (5):** `anthropophagy_enqueue`, `anthropophagy_query`, `anthropophagy_get_dossier`, `anthropophagy_run_stage`, `anthropophagy_promote_to_memory`
 - **Catnap Extension (`v0.9.5`):** `harness_catnap_pulse` passa a aceitar também `slice_kind: "anthropophagy_drift_check"` para verificação `$0.00` via GitHub ETag em ócio.
 
+---
 
+## 12. EXPANSÃO CANÔNICA DA MILESTONE `v0.9.7` — SILÍCIO UNIVERSAL & ALFÂNDEGA REVERSÍVEL
 
+> **CATÁLOGO TOTAL CONSOLIDADO (`v0.9.7`):** **105 Ferramentas Canônicas** (**8** Boot Level 0 com `tool_dispatch` + **97** Progressivas sob demanda) + **19 Skills Canônicas**.
+
+- **`privacy_customs` (Namespace `memory`, `is_level_0: false`):** Aciona a Alfândega de Pseudonimização Reversível em memória RAM volátil (`PseudonymSessionStore`, TTL padrão 1800s) também disponível em `POST /api/v1/privacy/{pseudonymize,rehydrate}` e `DELETE /api/v1/privacy/session/:id`.
+  - **Argumentos:** `{ "action": "pseudonymize" | "rehydrate" | "purge", "text"?: string, "session_id"?: string, "dry_run"?: boolean }`.
+  - **Comportamento:** Substitui CPFs (validados mod-11), CNPJs (mod-11), cartões (Luhn), chaves PIX, contas bancárias, instituições, telefones BR, e-mails reais (preservando specs `pkg@1.2.3`) e aliases configurados em `privacy_aliases.json` por marcadores coerentes (`[TITULAR]`, `[CPF_1]`, `[BANCO_1]`, `[CONTA_1]`), mantendo mapeamento reversível estritamente na RAM.
+- **`semantic_search` (`v0.9.7` — Auto-Embedding Local `0 MB VRAM`):** Quando chamado sem `vector`/`query_vector` explícito, consulta automaticamente o `ManagedEmbeddingServer` em CPU AVX2 (`-ngl 0`, truncagem MRL `384d` com normalização L2 sobre `Qwen3-Embedding-0.6B-Q8_0`), com fallback transparente para busca lexical BM25 (`FTS5`) caso nenhum encoder GGUF local esteja instalado.
 

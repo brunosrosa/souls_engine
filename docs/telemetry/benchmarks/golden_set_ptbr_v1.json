@@ -1,0 +1,389 @@
+{
+  "version": "1.0.0",
+  "description": "Zero-PII bilingual PT-BR and EN retrieval golden set for A10 local embedding benchmark (v0.9.7).",
+  "documents": [
+    {
+      "id": "doc_01",
+      "domain": "architecture",
+      "language": "pt-BR",
+      "text": "O banco vetorial local utiliza LanceDB em modo embarcado com vetores fixos de 384 dimensões (VECTOR_DIMENSION = 384) armazenados em FixedSizeList<Float32, 384> para operar sem necessidade de placa de vídeo dedicada."
+    },
+    {
+      "id": "doc_02",
+      "domain": "architecture",
+      "language": "pt-BR",
+      "text": "A busca híbrida combina correspondência lexical exata via SQLite FTS5 BM25 com similaridade de cosseno por vetores densos usando Reciprocal Rank Fusion (RRF), filtrando registros marcados com tombstone."
+    },
+    {
+      "id": "doc_03",
+      "domain": "architecture",
+      "language": "en",
+      "text": "NVIDIA WDDM on Windows 11 reserves around 850 MB of dedicated GPU VRAM for desktop composition. Exceeding usable VRAM forces PCIe shared memory spillover and drops decode throughput below 2 tokens per second."
+    },
+    {
+      "id": "doc_04",
+      "domain": "architecture",
+      "language": "pt-BR",
+      "text": "A detecção universal de hardware enumera adaptadores gráficos dedicados e integrados via DXGI no Windows 11, diferenciando memória VRAM dedicada de memória compartilhada para suportar NVIDIA CUDA, AMD/Intel Vulkan e execução em CPU AVX2."
+    },
+    {
+      "id": "doc_05",
+      "domain": "architecture",
+      "language": "pt-BR",
+      "text": "O gerenciador automático de runtime verifica releases do llama.cpp via API com cache ETag, valida o hash SHA-256 dos arquivos baixados antes da extração e executa teste de fumaça com fallback automático entre CUDA, Vulkan e CPU AVX2."
+    },
+    {
+      "id": "doc_06",
+      "domain": "privacy",
+      "language": "pt-BR",
+      "text": "A política de privacidade possui três níveis: Padrão (standard), Pseudonimizado (pseudonymized, que substitui CPF, contas e nomes por tags reversíveis em RAM e bloqueia endpoints gratuitos) e Somente Local (local_only)."
+    },
+    {
+      "id": "doc_07",
+      "domain": "privacy",
+      "language": "pt-BR",
+      "text": "Na camada de alfândega reversível, números de CPF passam por validação dos dígitos verificadores módulo 11 antes de virarem marcadores coerentes como [CPF_1], preservando especificações de pacotes NPM com arroba."
+    },
+    {
+      "id": "doc_08",
+      "domain": "privacy",
+      "language": "en",
+      "text": "Reversible pseudonymization mappings are stored strictly in volatile RAM with a configurable TTL so no sensitive plain-text alias lookup table ever touches NVMe storage or LanceDB indexes."
+    },
+    {
+      "id": "doc_09",
+      "domain": "inference",
+      "language": "pt-BR",
+      "text": "A quantização do cache KV para q8_0 reduz pela metade o consumo de memória para janelas longas de 16k tokens em comparação ao padrão f16, permitindo manter contexto amplo em placas com 6 GB de VRAM."
+    },
+    {
+      "id": "doc_10",
+      "domain": "inference",
+      "language": "pt-BR",
+      "text": "Modelos utilitários não generativos como encoders de embeddings, rerankers e modelos de transcrição Whisper devem rodar em CPU AVX2 sem disputar memória de vídeo com o modelo conversacional principal."
+    },
+    {
+      "id": "doc_11",
+      "domain": "finances",
+      "language": "pt-BR",
+      "text": "A reserva de emergência deve permanecer aplicada em ativos de liquidez diária e baixo risco, como títulos Tesouro Selic ou CDBs com liquidez imediata e cobertura do FGC, equivalente a seis meses de despesas essenciais."
+    },
+    {
+      "id": "doc_12",
+      "domain": "finances",
+      "language": "pt-BR",
+      "text": "O rebalanceamento trimestral de carteira compara os percentuais atuais entre renda fixa pós-fixada, títulos indexados à inflação IPCA+ e fundos de índice ETFs globais para aportar prioritariamente na classe mais defasada."
+    },
+    {
+      "id": "doc_13",
+      "domain": "finances",
+      "language": "pt-BR",
+      "text": "Na declaração anual de imposto de renda no Brasil, rendimentos tributáveis de trabalho, deduções médicas com recibos e posições de investimentos em renda variável precisam ser conciliados com informes anuais até maio."
+    },
+    {
+      "id": "doc_14",
+      "domain": "finances",
+      "language": "en",
+      "text": "Dollar-cost averaging reduces timing risk when investing monthly savings into diversified low-fee index funds, especially during periods of high currency volatility."
+    },
+    {
+      "id": "doc_15",
+      "domain": "finances",
+      "language": "pt-BR",
+      "text": "Assinaturas recorrentes de software, streaming e serviços em nuvem devem ser auditadas mensalmente para cancelar cobranças ociosas e manter o orçamento de despesas fixas abaixo do teto planejado."
+    },
+    {
+      "id": "doc_16",
+      "domain": "routine",
+      "language": "pt-BR",
+      "text": "O resumo matinal diário consolida os compromissos da agenda nas próximas 24 horas, e-mails marcados como urgentes na caixa de entrada e as três tarefas prioritárias pendentes no quadro do dia."
+    },
+    {
+      "id": "doc_17",
+      "domain": "routine",
+      "language": "pt-BR",
+      "text": "As horas silenciosas (Quiet Hours) pausam alertas proativos não críticos entre 22h e 7h, respeitando preferência configurável pelo usuário para evitar interrupções durante o período de descanso noturno."
+    },
+    {
+      "id": "doc_18",
+      "domain": "routine",
+      "language": "pt-BR",
+      "text": "Para viagens corporativas internacionais, o checklist de preparação inclui verificar validade do passaporte acima de seis meses, contratar seguro viagem, habilitar roaming e baixar mapas offline antes do embarque."
+    },
+    {
+      "id": "doc_19",
+      "domain": "routine",
+      "language": "en",
+      "text": "Blocking a 90-minute deep work session every morning with notifications muted improves completion rate on complex engineering specifications and architectural reviews."
+    },
+    {
+      "id": "doc_20",
+      "domain": "routine",
+      "language": "pt-BR",
+      "text": "Compras semanais de supermercado ficam mais rápidas mantendo uma lista recorrente separada por hortifrúti, proteínas, grãos e itens de limpeza, revisada sempre na sexta-feira à tarde."
+    },
+    {
+      "id": "doc_21",
+      "domain": "health",
+      "language": "pt-BR",
+      "text": "A higiene do sono recomenda reduzir exposição a telas brilhantes sessenta minutos antes de deitar, manter o quarto ventilado e fresco, e evitar cafeína após as 14 horas."
+    },
+    {
+      "id": "doc_22",
+      "domain": "health",
+      "language": "pt-BR",
+      "text": "O treino de força três vezes por semana combinado com duas sessões de caminhada moderada em zona aeróbica contribui para controle metabólico, disposição diária e prevenção de dores lombares."
+    },
+    {
+      "id": "doc_23",
+      "domain": "health",
+      "language": "pt-BR",
+      "text": "Consultas preventivas anuais incluem hemograma completo, perfil lipídico, glicemia em jejum e acompanhamento odontológico semestral para profilaxia e revisão clínica."
+    },
+    {
+      "id": "doc_24",
+      "domain": "health",
+      "language": "en",
+      "text": "Standing up for five minutes every hour of desk work and performing thoracic mobility stretches lowers neck tension during long software development sprints."
+    },
+    {
+      "id": "doc_25",
+      "domain": "engineering",
+      "language": "pt-BR",
+      "text": "No Windows com sistema de arquivos Dev Drive ReFS, arquivos editados com frequência se beneficiam de clonagem Copy-on-Write, mas o código de produção precisa funcionar normalmente também em partições NTFS."
+    },
+    {
+      "id": "doc_26",
+      "domain": "engineering",
+      "language": "pt-BR",
+      "text": "Todos os arquivos de código-fonte devem preservar quebras de linha Unix LF em vez de CRLF para garantir que o parser AST Tree-sitter e os offsets de bytes no delta diff não sofram desalinhamento."
+    },
+    {
+      "id": "doc_27",
+      "domain": "engineering",
+      "language": "pt-BR",
+      "text": "Em aplicações Rust assíncronas no Windows, subprocessos externos jamais devem bloquear com pipe stdin herdado ou sem timeout explícito, devendo utilizar Stdio::null e dreno dedicado de stdout para evitar deadlocks."
+    },
+    {
+      "id": "doc_28",
+      "domain": "engineering",
+      "language": "en",
+      "text": "Matryoshka Representation Learning allows truncating a 1024-dimensional embedding vector to the leading 384 dimensions followed by L2 normalization while preserving most semantic retrieval accuracy."
+    },
+    {
+      "id": "doc_29",
+      "domain": "engineering",
+      "language": "pt-BR",
+      "text": "O firewall de licenças SPDX bloqueia promoção automática de dependências sob licenças virais como GPL ou AGPL, exigindo revisão explícita do operador humano antes de incorporar código de terceiros."
+    },
+    {
+      "id": "doc_30",
+      "domain": "engineering",
+      "language": "pt-BR",
+      "text": "O firewall anti-injeção no frontend SPA exige escapar todo texto externo com escapeHtml e validar URLs com safeHttpUrl, proibindo interpolação direta de variáveis em atributos href ou handlers onclick."
+    },
+    {
+      "id": "doc_31",
+      "domain": "knowledge",
+      "language": "pt-BR",
+      "text": "O cofre LLM Wiki separa notas brutas imutáveis na pasta raw/, artigos compilados e interligados por links bidirecionais na pasta wiki/, e um diário cronológico em wiki/log.md."
+    },
+    {
+      "id": "doc_32",
+      "domain": "knowledge",
+      "language": "pt-BR",
+      "text": "Ao sintetizar documentos longos com modelos auxiliares locais compactos na CPU (estratégia MinionS), o sistema extrai claims estruturadas e mantém citação de proveniência apontando para o arquivo de origem."
+    },
+    {
+      "id": "doc_33",
+      "domain": "knowledge",
+      "language": "en",
+      "text": "When ingesting PDF research papers, keeping chunk overlap around 10 percent helps preserve continuity across headings without inflating vector storage."
+    },
+    {
+      "id": "doc_34",
+      "domain": "knowledge",
+      "language": "pt-BR",
+      "text": "Notas com contradições históricas são marcadas logicamente com tombstone reversível na memória episódica, mantendo trilha de auditoria de qual observação superou a anterior."
+    },
+    {
+      "id": "doc_35",
+      "domain": "voice",
+      "language": "pt-BR",
+      "text": "A captura de áudio em português brasileiro opera 100% na CPU AVX2 utilizando detecção de atividade vocal Silero VAD e reconhecimento de fala offline sem consumir VRAM da GPU."
+    },
+    {
+      "id": "doc_36",
+      "domain": "voice",
+      "language": "pt-BR",
+      "text": "Para leitura de telas e interfaces no desktop, a árvore de acessibilidade AXTree em modo enxuto resolve 95% das interações sem precisar capturar screenshots pesados."
+    },
+    {
+      "id": "doc_37",
+      "domain": "starter_pack",
+      "language": "pt-BR",
+      "text": "Em notebooks sem placa gráfica dedicada que possuam pelo menos 16 GB de memória RAM e suporte a instruções AVX2, o pacote inicial recomenda um modelo instrucional de 3 bilhões de parâmetros quantizado em Q4_K_M rodando no processador."
+    },
+    {
+      "id": "doc_38",
+      "domain": "starter_pack",
+      "language": "pt-BR",
+      "text": "Computadores abaixo do requisito mínimo de 16 GB de RAM ativam automaticamente o modo Ultraleve com aviso amigável e modelos compactos de até 1,5 bilhão de parâmetros para evitar travamentos de sistema."
+    },
+    {
+      "id": "doc_39",
+      "domain": "starter_pack",
+      "language": "pt-BR",
+      "text": "Todo arquivo GGUF baixado no gerenciador sequencial suporta pausa e retomada via cabeçalho HTTP Range e verificação incremental de soma criptográfica SHA-256."
+    },
+    {
+      "id": "doc_40",
+      "domain": "starter_pack",
+      "language": "en",
+      "text": "Dedicated mid-range GPUs with 8 to 12 GB of VRAM comfortably host 7B or 8B Q4_K_M conversational models alongside a 16k context window using CUDA or Vulkan backends."
+    },
+    {
+      "id": "doc_41",
+      "domain": "project",
+      "language": "pt-BR",
+      "text": "Antes de iniciar uma grande refatoração em múltiplas crates, o agente deve calcular o raio de impacto dos chamadores e respeitar a regra de modificar uma única crate por commit atômico."
+    },
+    {
+      "id": "doc_42",
+      "domain": "project",
+      "language": "pt-BR",
+      "text": "O painel web do daemon roda exclusivamente em localhost na porta 9123, podendo ser incorporado no aplicativo desktop principal sem duplicar barras de controle de janela."
+    },
+    {
+      "id": "doc_43",
+      "domain": "project",
+      "language": "pt-BR",
+      "text": "A entrega v0.9.8 focará na auditoria visual aba por aba, simplificação de linguagem humana sem jargões técnicos expostos e modo de navegação simples versus avançado."
+    },
+    {
+      "id": "doc_44",
+      "domain": "legal",
+      "language": "pt-BR",
+      "text": "Contratos de prestação de serviços de software devem explicitar escopo de entregas, prazos de aceite, cláusula de confidencialidade mútua e propriedade intelectual dos artefatos entregues."
+    },
+    {
+      "id": "doc_45",
+      "domain": "legal",
+      "language": "pt-BR",
+      "text": "A Lei Geral de Proteção de Dados (LGPD) estabelece os princípios de finalidade, adequação e necessidade, recomendando minimização e anonimização de dados pessoais antes de compartilhamento com terceiros."
+    },
+    {
+      "id": "doc_46",
+      "domain": "productivity",
+      "language": "pt-BR",
+      "text": "Revisar o caixa de aprovações pendentes uma vez pela manhã e outra no fim da tarde impede acúmulo de propostas de alteração em arquivos e envios de mensagens."
+    },
+    {
+      "id": "doc_47",
+      "domain": "productivity",
+      "language": "en",
+      "text": "Writing clear acceptance criteria and failing unit tests before implementing a feature keeps scope tight and avoids regressions in critical storage code."
+    },
+    {
+      "id": "doc_48",
+      "domain": "finances",
+      "language": "pt-BR",
+      "text": "Ao comparar financiamentos imobiliários pela tabela SAC versus Price, a amortização constante reduz progressivamente o valor das parcelas e diminui o total de juros pagos ao longo do contrato."
+    },
+    {
+      "id": "doc_49",
+      "domain": "home",
+      "language": "pt-BR",
+      "text": "A manutenção preventiva semestral de aparelhos de ar-condicionado inclui limpeza de filtros, verificação de dreno e higienização da serpentina para preservar eficiência elétrica e qualidade do ar."
+    },
+    {
+      "id": "doc_50",
+      "domain": "cooking",
+      "language": "pt-BR",
+      "text": "O preparo em lote de refeições aos domingos congela porções individuais de arroz integral, feijão temperado e proteínas assadas em potes etiquetados por data para otimizar a semana."
+    },
+    {
+      "id": "doc_51",
+      "domain": "architecture",
+      "language": "pt-BR",
+      "text": "O roteador ParetoBandit escolhe o modelo adequado apenas para subagentes e tarefas auxiliares em segundo plano, mantendo fixo o modelo da conversa principal para não quebrar cache de prefixo."
+    },
+    {
+      "id": "doc_52",
+      "domain": "inference",
+      "language": "en",
+      "text": "On AMD and Intel integrated GPUs sharing system memory on Windows 11, llama.cpp Vulkan backend provides broad hardware acceleration without requiring proprietary CUDA libraries."
+    },
+    {
+      "id": "doc_53",
+      "domain": "hardware",
+      "language": "pt-BR",
+      "text": "Unidades de processamento neural (NPU) presentes em processadores modernos são exibidas de forma informativa no diagnóstico do computador na versão atual, com aceleração dedicada prevista para versões futuras."
+    },
+    {
+      "id": "doc_54",
+      "domain": "hardware",
+      "language": "pt-BR",
+      "text": "O espaco mínimo recomendado em disco para instalar o motor local e um conjunto inicial de modelos abertos é de 15 gigabytes livres na partição de dados do usuário."
+    },
+    {
+      "id": "doc_55",
+      "domain": "security",
+      "language": "pt-BR",
+      "text": "Chaves de API, tokens Bearer, segredos de clientes e variáveis em arquivos dotenv nunca devem ser gravados em arquivos Markdown de resumo ou enviados para provedores externos."
+    },
+    {
+      "id": "doc_56",
+      "domain": "security",
+      "language": "pt-BR",
+      "text": "Sobrescritas de URLs de autenticação OAuth2 aceitam apenas protocolo HTTPS seguro em hosts públicos, rejeitando endereços locais ou redes privadas internas contra ataques SSRF."
+    }
+  ],
+  "queries": [
+    { "id": "q_01", "language": "pt-BR", "query": "Quantas dimensões tem o índice vetorial no LanceDB e como ele funciona?", "relevant": { "doc_01": 2, "doc_02": 1, "doc_28": 1 } },
+    { "id": "q_02", "language": "pt-BR", "query": "Como a busca híbrida mistura FTS5 BM25 com vetores e lida com registros removidos?", "relevant": { "doc_02": 2, "doc_01": 1, "doc_34": 1 } },
+    { "id": "q_03", "language": "pt-BR", "query": "Por que o desempenho da GPU cai muito quando ultrapassa a VRAM útil no Windows 11?", "relevant": { "doc_03": 2, "doc_09": 1 } },
+    { "id": "q_04", "language": "pt-BR", "query": "Como funciona a detecção de placas AMD e Intel além da NVIDIA?", "relevant": { "doc_04": 2, "doc_52": 1 } },
+    { "id": "q_05", "language": "pt-BR", "query": "Como o sistema baixa o llama.cpp automaticamente com segurança e fallback?", "relevant": { "doc_05": 2, "doc_39": 1 } },
+    { "id": "q_06", "language": "pt-BR", "query": "Quais são os 3 níveis de privacidade e qual nível bloqueia modelos gratuitos?", "relevant": { "doc_06": 2, "doc_07": 1, "doc_08": 1 } },
+    { "id": "q_07", "language": "pt-BR", "query": "Como o mascaramento reversível valida CPF sem quebrar pacotes com arroba?", "relevant": { "doc_07": 2, "doc_06": 1 } },
+    { "id": "q_08", "language": "pt-BR", "query": "Onde fica guardado o mapeamento da pseudonimização e por quanto tempo?", "relevant": { "doc_08": 2, "doc_06": 1 } },
+    { "id": "q_09", "language": "pt-BR", "query": "Vale a pena usar cache KV em q8_0 em vez de f16 para contexto de 16k?", "relevant": { "doc_09": 2, "doc_03": 1 } },
+    { "id": "q_10", "language": "pt-BR", "query": "Modelos de embedding e transcrição Whisper devem rodar na GPU ou na CPU?", "relevant": { "doc_10": 2, "doc_35": 1 } },
+    { "id": "q_11", "language": "pt-BR", "query": "Onde devo deixar minha reserva de emergência aplicada para ter liquidez diária?", "relevant": { "doc_11": 2, "doc_12": 1 } },
+    { "id": "q_12", "language": "pt-BR", "query": "Como fazer o rebalanceamento da carteira entre renda fixa e ETFs?", "relevant": { "doc_12": 2, "doc_14": 1 } },
+    { "id": "q_13", "language": "pt-BR", "query": "O que precisa reunir para a declaração de imposto de renda até maio?", "relevant": { "doc_13": 2, "doc_11": 1 } },
+    { "id": "q_14", "language": "pt-BR", "query": "Vantagem de fazer aportes mensais regulares em fundos de índice", "relevant": { "doc_14": 2, "doc_12": 1 } },
+    { "id": "q_15", "language": "pt-BR", "query": "Como controlar gastos com assinaturas de streaming e softwares?", "relevant": { "doc_15": 2, "doc_11": 1 } },
+    { "id": "q_16", "language": "pt-BR", "query": "O que aparece no resumo matinal do dia?", "relevant": { "doc_16": 2, "doc_46": 1 } },
+    { "id": "q_17", "language": "pt-BR", "query": "Como configurar o horário silencioso noturno para não receber alertas?", "relevant": { "doc_17": 2 } },
+    { "id": "q_18", "language": "pt-BR", "query": "Lista de checagem antes de viajar para o exterior a trabalho", "relevant": { "doc_18": 2 } },
+    { "id": "q_19", "language": "pt-BR", "query": "Dica de foco profundo para revisar especificações de arquitetura", "relevant": { "doc_19": 2 } },
+    { "id": "q_20", "language": "pt-BR", "query": "Como organizar lista de compras semanal de mercado?", "relevant": { "doc_20": 2, "doc_50": 1 } },
+    { "id": "q_21", "language": "pt-BR", "query": "Boas práticas para melhorar a qualidade do sono e evitar cafeína tarde", "relevant": { "doc_21": 2 } },
+    { "id": "q_22", "language": "pt-BR", "query": "Frequência recomendada de musculação e caminhada aeróbica semanal", "relevant": { "doc_22": 2, "doc_24": 1 } },
+    { "id": "q_23", "language": "pt-BR", "query": "Quais exames de check-up médico e dentista fazer anualmente?", "relevant": { "doc_23": 2 } },
+    { "id": "q_24", "language": "pt-BR", "query": "Alongamento no trabalho sentado para aliviar dor no pescoço", "relevant": { "doc_24": 2, "doc_22": 1 } },
+    { "id": "q_25", "language": "pt-BR", "query": "Diferença entre Dev Drive ReFS e partição NTFS comum na produção", "relevant": { "doc_25": 2 } },
+    { "id": "q_26", "language": "pt-BR", "query": "Por que usar fim de linha LF em vez de CRLF no repositório Rust?", "relevant": { "doc_26": 2 } },
+    { "id": "q_27", "language": "pt-BR", "query": "Como evitar travamento e deadlock ao lançar processos filhos no Windows em Rust?", "relevant": { "doc_27": 2 } },
+    { "id": "q_28", "language": "pt-BR", "query": "Como funciona o truncamento Matryoshka MRL de 1024 para 384 dimensões?", "relevant": { "doc_28": 2, "doc_01": 1 } },
+    { "id": "q_29", "language": "pt-BR", "query": "Firewall de licenças contra GPL e AGPL antes de usar biblioteca aberta", "relevant": { "doc_29": 2 } },
+    { "id": "q_30", "language": "pt-BR", "query": "Como prevenir XSS no painel web ao renderizar links e textos externos?", "relevant": { "doc_30": 2 } },
+    { "id": "q_31", "language": "pt-BR", "query": "Estrutura de pastas raw e wiki no cofre LLM Wiki", "relevant": { "doc_31": 2, "doc_32": 1 } },
+    { "id": "q_32", "language": "pt-BR", "query": "Como modelos pequenos em CPU fazem síntese preservando proveniência?", "relevant": { "doc_32": 2, "doc_31": 1 } },
+    { "id": "q_33", "language": "pt-BR", "query": "Tamanho ideal de sobreposição entre trechos ao indexar PDFs", "relevant": { "doc_33": 2 } },
+    { "id": "q_34", "language": "pt-BR", "query": "Como o sistema registra fatos contraditórios antigos sem apagar o histórico?", "relevant": { "doc_34": 2, "doc_02": 1 } },
+    { "id": "q_35", "language": "pt-BR", "query": "Reconhecimento de voz PT-BR funciona offline sem usar VRAM?", "relevant": { "doc_35": 2, "doc_10": 1 } },
+    { "id": "q_36", "language": "pt-BR", "query": "Como ler telas no desktop economizando screenshots com árvore de acessibilidade?", "relevant": { "doc_36": 2 } },
+    { "id": "q_37", "language": "pt-BR", "query": "Qual modelo o Starter Pack recomenda para notebook só com CPU e 16 GB de RAM?", "relevant": { "doc_37": 2, "doc_38": 1 } },
+    { "id": "q_38", "language": "pt-BR", "query": "O que acontece em PCs com menos de 16 GB de memória?", "relevant": { "doc_38": 2, "doc_37": 1 } },
+    { "id": "q_39", "language": "pt-BR", "query": "Downloads grandes de GGUF suportam continuar de onde pararam se cair a internet?", "relevant": { "doc_39": 2, "doc_05": 1 } },
+    { "id": "q_40", "language": "pt-BR", "query": "Qual modelo cabe bem em GPU de 8 GB ou 12 GB de VRAM?", "relevant": { "doc_40": 2, "doc_09": 1 } },
+    { "id": "q_41", "language": "en", "query": "How does ParetoBandit avoid breaking prompt prefix caching in the main chat?", "relevant": { "doc_51": 2, "doc_06": 1 } },
+    { "id": "q_42", "language": "en", "query": "What backend enables local LLM inference on AMD or Intel GPUs on Windows 11?", "relevant": { "doc_52": 2, "doc_04": 1 } },
+    { "id": "q_43", "language": "pt-BR", "query": "Qual a diferença entre financiamento pela tabela SAC e Price para pagar menos juros?", "relevant": { "doc_48": 2 } },
+    { "id": "q_44", "language": "pt-BR", "query": "O que a LGPD exige sobre anonimização e minimização de dados pessoais?", "relevant": { "doc_45": 2, "doc_06": 1 } },
+    { "id": "q_45", "language": "pt-BR", "query": "Como proteger chaves dotenv e bloqueios contra SSRF em OAuth?", "relevant": { "doc_55": 2, "doc_56": 2 } }
+  ]
+}

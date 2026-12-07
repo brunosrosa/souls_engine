@@ -962,3 +962,22 @@ Nenhum commit/push foi feito por mim — fica com Bruno.
 - **Pastas Agnósticas, OneDrive Guard & Galeria Pública — RESOLVIDO:** Onda Transversal 1 com gate `11/11` zero `Z:`, suporte NTFS (`VACUUM INTO` + PRAGMAs), `user_notes_dir()` sem dependencia de Obsidian, `recommended_user_models_dir()` desviando de pastas OneDrive, `GET /api/v1/personas/templates` (6 templates publicos) e purga de residuos pessoais em codigo Rust e templates HTML/JS.
 - **Realocados para `v0.9.7` (Silicio Universal) & calibracao Arena:** `A10` (validar `Qwen3-Embedding-0.6B` MRL `384d` contra baseline `multilingual-e5-small` no golden set pt-BR), `A5`, `A7`, `A4` e `A8`.
 
+---
+
+## QUITACAO v0.9.7 — Silicio Universal (2026-12-07)
+
+- **`A5` (Separação de utilitários/encoders vs catálogo generativo) — RESOLVIDO:** Implementado `ModelRoleCategory` (`GenerativeChat`, `UtilityEncoder`, `VisionProjector`, `SpeculativeDraft`) e `classify_hf_repo_role` em `souls_llm_inventory`, além de filtro dedicado `scan_utility_models` / `"ENCODER"` / `"UTILITY"` em `souls_llm_local_arena` e exposição isolada no endpoint `GET /api/v1/inventory/utilities` (preservando modelos generativos/VLMs limpos na arena e roteamento).
+- **`A7` (KV cache `f16` vs `q8_0` vs `f16/q4_0` em bloco contíguo na RTX 2060m) — MEDIDO E RESOLVIDO:** `WarmServerConfig` em `souls_inference_runtime` recebeu parametrização real de `-ctk`/`-ctv`. Execução contígua com cooldown `< 60°C` em `Hermes-3-Llama-3.2-3B.Q4_K_M.gguf` (`-ngl 99 -fa on -c 16384`, 3 repetições por perna):
+  - `ctl_1 (f16/f16)`: mediana **68,15 tok/s** (prefill `65,21 tok/s`), pico VRAM **`4.375 MB`** (`50,6°C -> 55,0°C`).
+  - `cand (q8_0/q8_0)`: mediana **68,99 tok/s** (prefill `67,15 tok/s`), pico VRAM **`3.557 MB`** (**economia real de `818 MB` de VRAM** sem perda de velocidade; `53,9°C -> 56,5°C`).
+  - `cand (f16/q4_0)`: mediana **65,99 tok/s** (prefill `64,08 tok/s`), pico VRAM **`3.742 MB`** (`633 MB` economizados; `55,3°C -> 58,7°C`).
+  - `ctl_2 (f16/f16)`: mediana **67,93 tok/s** (prefill `66,56 tok/s`), pico VRAM **`4.367 MB`** (**drift de controle = `0,32%`**, amplamente abaixo do limite de `5%`).
+  - **Nota operacional (`LFM3`):** `LFM3-1.7B-Q4_K_M.gguf` executou normalmente em `llama-bench` (`104,34 tok/s`), mas travou em modo `reasoning-preserve` no `llama-server` `b12144`; benchmarks `A7` de `llama-server` com janelas longas devem usar modelos densos/Transformer padrão sem `reasoning-preserve` implícito.
+- **`A10` (Encoder PT-BR `0 MB VRAM` — `Qwen3-Embedding-0.6B` MRL `384d` vs `multilingual-e5-small`) — VALIDADO E RATIFICADO:** Medido em `docs/telemetry/benchmarks/golden_set_ptbr_v1.json` (56 docs, 45 queries PT-BR/EN, `llama-server --embedding -ngl 0`):
+  - `multilingual-e5-small-q8_0` (`384d`, pooling `mean`): `nDCG@10 = 0,9015` | `MRR@10 = 0,9667` | `Recall@5 = 0,8333` | p95 `34,72 ms` | RSS `598,9 MB`.
+  - `Qwen3-Embedding-0.6B-Q8_0` (`384d` MRL+L2, modo `instruct`): **`nDCG@10 = 0,9414`** | **`MRR@10 = 0,9852`** | **`Recall@5 = 0,8630`** | p95 `244,92 ms` | RSS `1.141,5 MB` (`512d`: `0,9428`; `1024d`: `0,9340`).
+  - `Qwen3-Embedding-0.6B-Q8_0` (`384d` MRL+L2, modo `bare`): **`nDCG@10 = 0,9385`** | **`MRR@10 = 0,9833`** | **`Recall@5 = 0,8556`** | p95 `236,30 ms` | RSS `1.123,1 MB` (`1024d`: `0,9476`, perda MRL `-0,91 pp` << `5 pp`).
+  - **Veredito:** `Qwen3-Embedding-0.6B-Q8_0` com truncagem MRL `384d` + L2-norm vence o baseline `multilingual-e5-small` em todas as métricas (`+3,70` a `+3,99 pp` em `nDCG@10`), mantém latência CPU `< 250 ms` p95 e RAM `< 1,2 GB` (`0 MB VRAM`), mantendo compatibilidade drop-in com `VECTOR_DIMENSION = 384` em `lancedb.rs`.
+- **Pendências remanescentes para `v0.9.8`+:** calibração `A4` (`Type 2` HardEval) e re-execução ociosa de `A8` na Arena Local.
+
+

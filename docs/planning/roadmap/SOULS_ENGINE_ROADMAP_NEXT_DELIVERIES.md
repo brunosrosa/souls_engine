@@ -703,19 +703,18 @@ flowchart LR
 
 ---
 
-### MILESTONE v0.9.7: SILÍCIO UNIVERSAL (WINDOWS 11 — NVIDIA, AMD, INTEL & CPU)
+### MILESTONE v0.9.7: SILÍCIO UNIVERSAL (WINDOWS 11 — NVIDIA, AMD, INTEL & CPU) — ✅ CONCLUÍDA (2026-12-07)
 
 **Meta para o usuário:** *"Ele entende meu computador e baixa sozinho o motor e os modelos certos para o meu hardware."*
 
-1. **Profiler de Hardware 2.0 ("Raio-X do PC"):**
-   * Enumeração de todas as GPUs (NVIDIA via NVML; AMD/Intel dedicada ou integrada via spike validado com `windows-sys = "0.59"` — Registro `HardwareInformation.qwMemorySize` + contadores PDH, ou pedido de emenda DXGI se o spike apontar imprecisão), separando VRAM dedicada e memória compartilhada/unificada, além de RAM, CPU (núcleos, AVX2/AVX-512), disco livre e **NPU** (apenas detecção e exibição na v1.0; uso real na v1.1+).
-2. **Faixas Automáticas de Hardware (`HardwareTier`):**
-   * Classificação em *Modo CPU (16 GB+)*, *GPU Integrada / Memória Compartilhada (Vulkan)*, *GPU Dedicada 4–6 GB (referência)*, *GPU Dedicada 8–12 GB* e *GPU Topo de Linha 16 GB+*, ajustando automaticamente quantização, camadas na GPU (`-ngl`), orçamento de contexto e teto de memória.
-3. **Gerenciador Automático de `llama.cpp`:**
-   * Download automático da variante correta (**CUDA 12**, **Vulkan** ou **CPU AVX2**) das Releases oficiais para `<data_dir>/runtime/` com verificação SHA-256 e versão pinada/atualizável pelo painel (pasta do Hermes apenas como fallback).
-4. **Watchdog Agnóstico, Starter Packs & Encoder PT-BR (`A10`/`A5`/`A7`):**
-   * Generalização do teto seguro de memória para qualquer fabricante/CPU e pacotes iniciais curados por faixa (modelo principal PT-BR + mini-worker CPU + embedding + voz opcional), exibindo tamanho, licença e retomada HTTP Range antes do download.
-   * **Validação Empírica `A10` (Encoder PT-BR):** validar `Qwen3-Embedding-0.6B` com `dimensions=384` (MRL, Apache-2.0, drop-in compatível com `VECTOR_DIMENSION = 384` de `lancedb.rs` sem migração de schema) no golden set pt-BR tendo `multilingual-e5-small` como baseline, além da separação de utilitários/encoders (`A5`) e A/B de KV cache (`A7`).
+1. **Profiler de Hardware 2.0 ("Raio-X do PC") — Entregue:**
+   * Enumeração nativa multi-GPU via DXGI (`dxgi_probe.rs` com `windows-sys = "0.59"`) + NVML (NVIDIA) + fallback Registro, separando VRAM dedicada de memória compartilhada, CPU (núcleos, AVX2/AVX-512), disco livre (`>= 15 GB` mínimo) e **NPU** (exibição informativa na v1.0). Validado no host real: `NVIDIA GeForce RTX 2060` + `Intel(R) UHD Graphics 630`.
+2. **Faixas Automáticas de Hardware (`HardwareTier`) & Modo Ultraleve — Entregue:**
+   * Classificação em `CpuOnly`, `IntegratedGpu`, `DedicatedEntry`, `DedicatedMid`, `DedicatedHigh` (`evaluate_operational_zone_agnostic` + `EngineType::LlamaCppVulkan`), ajustando quantização, `-ngl`, contexto, suporte MoE híbrido (`>= 24 GB RAM`) e aviso amigável Ultraleve abaixo de `16 GB RAM`.
+3. **Gerenciador Automático de `llama.cpp` — Entregue:**
+   * Consulta `/releases?per_page=10` (aceitando `prerelease: true` com cache `ETag`), seleciona **CUDA 12**, **Vulkan** ou **CPU AVX2**, reutiliza cache `cudart` por SHA-256, valida `asset.digest` *fail-closed*, extrai contra *Zip Slip* para `<data_dir>/runtime/`, executa smoke test acotado com fallback automático (`Cuda -> Vulkan -> CpuAvx2`) e expõe `/api/v1/runtime/{status,check-update,install}`.
+4. **Watchdog Agnóstico, Starter Packs, Alfândega Reversível & Validações `A5`/`A7`/`A10` — Entregues:**
+   * Starter Packs curados por faixa em `/api/v1/inventory/starter-pack{,/install}`, separação `A5` (`/api/v1/inventory/utilities` + Arena `ENCODER`/`UTILITY`), A/B `A7` validado (`q8_0/q8_0` economizou `818 MB` VRAM em `16384` ctx mantendo `68,99 tok/s` com drift `0,32%`), encoder PT-BR `A10` (`Qwen3-Embedding-0.6B-Q8_0` MRL `384d` @ `0 MB VRAM`: `nDCG@10 = 0,9414`, p95 `244,92 ms` em CPU), e Alfândega de Pseudonimização Reversível em 3 níveis (`standard`, `pseudonymized` bloqueando `:free`, `local_only`) conectada de ponta a ponta (HTTP `/api/v1/privacy/*`, `/api/v1/memory/recall`, MCP `privacy_customs` = 105 tools).
 
 ---
 
