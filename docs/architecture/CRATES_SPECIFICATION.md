@@ -94,11 +94,12 @@ Prover serviços bare-metal de baixo nível, inicialização do Tokio Runtime, t
 #### Estrutura Canônica de Módulos (`crates/souls_core/src/`)
 
 - `lib.rs`: Ponto de entrada da infraestrutura e exportação de guardrails de inicialização.
-- `config.rs`: Leitor e validador de configurações centrais com ancoragem estrita em `Z:\souls_engine\.souls_data\`.
+- `paths.rs` & `llm_wiki.rs`: Resolvedor único de caminhos canônicos (`SOULS_DATA_DIR` ➔ dev `.souls_data` ➔ `%LOCALAPPDATA%\SoulsEngine\data`, `ADR-038`), guarda anti-OneDrive para modelos pesados e *scaffolder* idempotente de **LLM Wiki** com Obsidian Bases (`.base`) (`#![forbid(unsafe_code)]`).
+- `config.rs`: Leitor e validador de configurações centrais ancorado dinamicamente via `souls_core::paths`.
 - `logging.rs`: Tracing estruturado assíncrono com rotação não bloqueante.
 - `panic.rs`: Envoltórios `catch_unwind` assíncronos para contenção de pânicos em tarefas do Tokio.
 - `mpsc_flusher.rs`: Canal produtor-consumidor MPSC para amortização de escritas em disco (Batch Flushing de 5s).
-- `fs.rs`: Primitivos de manipulação no Dev Drive ReFS (incluindo Block Cloning CoW via `FSCTL_DUPLICATE_EXTENTS_TO_FILE`) com validação de caminho contra vazamento para `C:\`.
+- `fs.rs`: Primitivos de manipulação de arquivos com detecção dinâmica de volume (`GetVolumeInformationW`): ReFS Block Cloning CoW (`FSCTL_DUPLICATE_EXTENTS_TO_FILE`) em ReFS e fallback seguro/snapshots `VACUUM INTO` em **NTFS de primeira classe (`ADR-038`)**, com validação de caminho confinada a `data_dir()` e `workspace_root()`.
 - `subprocess_guard.rs` & `file_locker.rs`: Isolamento de subprocessos Windows NT via `WindowsJobGuard` (`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`) com timeout/dreno de pipes e travamento de arquivos.
 - **Fronteira `unsafe` (`ADR-037`):** Exceção Win32 FFI (`windows-sys = "0.59"`) restrita estritamente a `fs.rs` e `subprocess_guard.rs`; módulos de lógica pura (`google_bridge/*`, `harness/*`) mantêm `#[forbid(unsafe_code)]` / `#![forbid(unsafe_code)]`.
 - `vision/`: Percepção cognitiva híbrida O(1) (`ax_tree.rs` UIA `-STA`/LEAN, `diff.rs` estrutural, `snapshot.rs` SoM + Blind-Spot + GDI `0 MB VRAM`).
@@ -466,6 +467,7 @@ Atuar como o daemon executável bare-metal **100% headless** (`souls_server.exe`
 #### Estrutura Canônica de Módulos (`crates/souls_server/src/`)
 
 - `main.rs`: Ponto de entrada Win32, inicialização do Tokio Runtime bare-metal e orquestração de shutdown.
+- `branding.rs` & `llm_wiki_bridge.rs`: Ativos visuais oficiais embutidos via `include_bytes!` (MCP `serverInfo.icons` base64, `/favicon.ico`, `/dashboard/icon/:color`) e vínculo seguro da LLM Wiki com a skill oficial `llm-wiki` do Hermes (`WIKI_PATH`).
 - `mcp/`: Catálogo de **104** ferramentas (`8` Boot Level 0 + `96` progressivas), `registry.rs`, `dispatcher.rs`, `switchboard.rs` (**19** skills), `tools_multimodal.rs` (`ui_*` / `voice_*`), `tools_harness.rs` (`harness_*`) e `tools_anthropophagy.rs` (`anthropophagy_*`).
 - `routes/`: Submódulos de rotas Axum (`dashboard.rs`, `inventory.rs`, `models.rs`, `telemetry.rs`, `chat.rs`, `vision.rs`, `audio.rs` com gateway OpenAI `/v1/audio/*` e Alfândega de Voz multi-perfil, `harness.rs` `/api/v1/harness/*`, `anthropophagy.rs` `/api/v1/anthropophagy/*`, além de `google/*` e `inbox/*`).
 - `anthropophagy_hub.rs`: Orquestrador de execuções em lote, stream SSE, matriz de 7 slots, pré-voo FinOps e exportação Dossiê 360° (`souls_anthropophagy.db` <-> `souls_memory::anthropophagy_bridge`).
