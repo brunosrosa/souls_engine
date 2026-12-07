@@ -47,8 +47,9 @@ pub use fs::{
 };
 pub use paths::{
     config_dir, config_path, data_dir, db_dir, default_log_file_path, google_dir,
-    google_vault_path, logs_dir, memory_db_path, models_dir, runtime_dir, spool_dir,
-    workspace_root,
+    google_vault_path, is_path_inside_onedrive, logs_dir, memory_db_path, models_dir,
+    recommended_user_models_dir, runtime_dir, spool_dir, user_documents_dir, user_notes_dir,
+    user_research_dir, user_workspace_dir, workspace_root,
 };
 pub use logging::{
     init_tracing, init_tracing_with_mpsc, sanitize_terminal_buffer, LogCommand, MpscBatchLogConfig,

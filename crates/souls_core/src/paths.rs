@@ -229,6 +229,168 @@ pub fn spool_dir() -> PathBuf {
     data_dir().join("spool")
 }
 
+fn user_home_dir() -> Option<PathBuf> {
+    #[cfg(windows)]
+    {
+        std::env::var("USERPROFILE")
+            .ok()
+            .filter(|s| !s.trim().is_empty())
+            .map(|s| PathBuf::from(s.trim()))
+            .or_else(|| {
+                std::env::var("HOME")
+                    .ok()
+                    .filter(|s| !s.trim().is_empty())
+                    .map(|s| PathBuf::from(s.trim()))
+            })
+    }
+    #[cfg(not(windows))]
+    {
+        std::env::var("HOME")
+            .ok()
+            .filter(|s| !s.trim().is_empty())
+            .map(|s| PathBuf::from(s.trim()))
+    }
+}
+
+fn normalize_slashes_lower(path: &Path) -> String {
+    path.to_string_lossy()
+        .trim()
+        .replace('/', "\\")
+        .trim_end_matches('\\')
+        .to_ascii_lowercase()
+}
+
+pub(crate) fn is_path_inside_onedrive_with(path: &Path, env_roots: &[Option<&str>]) -> bool {
+    let norm_path = normalize_slashes_lower(path);
+    if !norm_path.is_empty() {
+        for root_opt in env_roots {
+            if let Some(root_raw) = root_opt {
+                let norm_root = normalize_slashes_lower(Path::new(root_raw));
+                if !norm_root.is_empty()
+                    && (norm_path == norm_root
+                        || norm_path.starts_with(&format!("{norm_root}\\")))
+                {
+                    return true;
+                }
+            }
+        }
+    }
+
+    for comp in path.components() {
+        if let std::path::Component::Normal(seg) = comp {
+            let lower = seg.to_string_lossy().to_ascii_lowercase();
+            if lower == "onedrive" || lower.starts_with("onedrive - ") {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// Detects whether `path` resides inside a personal or corporate Microsoft OneDrive folder.
+pub fn is_path_inside_onedrive(path: &Path) -> bool {
+    let od = std::env::var("OneDrive").ok();
+    let od_consumer = std::env::var("OneDriveConsumer").ok();
+    let od_commercial = std::env::var("OneDriveCommercial").ok();
+    let roots = [
+        od.as_deref(),
+        od_consumer.as_deref(),
+        od_commercial.as_deref(),
+    ];
+    is_path_inside_onedrive_with(path, &roots)
+}
+
+/// Resolves the human-visible Documents directory on the host (`Documents`, `Documentos`,
+/// or active OneDrive Documents if local Documents does not exist).
+pub fn user_documents_dir() -> PathBuf {
+    let home = user_home_dir();
+    if let Some(ref h) = home {
+        let docs_en = h.join("Documents");
+        if docs_en.is_dir() {
+            return docs_en;
+        }
+        let docs_pt = h.join("Documentos");
+        if docs_pt.is_dir() {
+            return docs_pt;
+        }
+    }
+
+    for var in ["OneDrive", "OneDriveConsumer", "OneDriveCommercial"] {
+        if let Ok(od_raw) = std::env::var(var) {
+            let trimmed = od_raw.trim();
+            if !trimmed.is_empty() {
+                let od_path = PathBuf::from(trimmed);
+                for sub in ["Documentos", "Documents"] {
+                    let cand = od_path.join(sub);
+                    if cand.is_dir() {
+                        return cand;
+                    }
+                }
+            }
+        }
+    }
+
+    home.map(|h| h.join("Documents"))
+        .unwrap_or_else(|| data_dir().join("Documents"))
+}
+
+/// Human-visible Souls Engine folder inside the user's Documents directory (`.../Souls Engine`).
+pub fn user_workspace_dir() -> PathBuf {
+    user_documents_dir().join("Souls Engine")
+}
+
+/// Default human-visible personal notes directory (`.../Souls Engine/Notas`).
+/// Works out of the box with plain Markdown files (no Obsidian required).
+pub fn user_notes_dir() -> PathBuf {
+    user_workspace_dir().join("Notas")
+}
+
+/// Default human-visible deep research reports directory (`.../Souls Engine/Pesquisas`).
+pub fn user_research_dir() -> PathBuf {
+    user_workspace_dir().join("Pesquisas")
+}
+
+/// Pure resolver for the recommended local GGUF/ONNX models directory.
+/// Protects users whose Documents folder is synced by OneDrive by diverting
+/// large model weights to `<USERPROFILE>/Souls Engine/Modelos` (`diverted_from_onedrive = true`).
+pub(crate) fn resolve_recommended_models_dir_with(
+    env_models: Option<&str>,
+    user_home: Option<&Path>,
+    docs_dir: &Path,
+    docs_in_onedrive: bool,
+) -> (PathBuf, bool) {
+    if let Some(raw) = env_models {
+        let trimmed = raw.trim();
+        if !trimmed.is_empty() {
+            return (PathBuf::from(trimmed), false);
+        }
+    }
+
+    if docs_in_onedrive {
+        if let Some(home) = user_home {
+            return (home.join("Souls Engine").join("Modelos"), true);
+        }
+    }
+
+    (docs_dir.join("Souls Engine").join("Modelos"), false)
+}
+
+/// Returns the recommended human-visible directory for storing local AI models,
+/// automatically avoiding OneDrive-synced Documents folders.
+pub fn recommended_user_models_dir() -> PathBuf {
+    let env_models = std::env::var("SOULS_MODELS_DIR").ok();
+    let home = user_home_dir();
+    let docs = user_documents_dir();
+    let in_onedrive = is_path_inside_onedrive(&docs);
+    let (dir, _) = resolve_recommended_models_dir_with(
+        env_models.as_deref(),
+        home.as_deref(),
+        &docs,
+        in_onedrive,
+    );
+    dir
+}
+
 fn read_workspace_root_from_toml(cfg_path: &Path) -> Option<PathBuf> {
     if !cfg_path.exists() {
         return None;
@@ -438,5 +600,55 @@ mod tests {
 
         let parsed = read_workspace_root_from_toml(&cfg).expect("should parse workspace root");
         assert_eq!(parsed, PathBuf::from("C:\\Work\\Souls"));
+    }
+
+    #[test]
+    fn test_is_path_inside_onedrive_detects_consumer_corporate_and_env_roots() {
+        assert!(is_path_inside_onedrive_with(
+            Path::new("C:\\Users\\Alice\\OneDrive\\Documentos\\Souls Engine"),
+            &[None, None, None],
+        ));
+        assert!(is_path_inside_onedrive_with(
+            Path::new("C:\\Users\\Alice\\OneDrive - Acme Corp\\Documents"),
+            &[None, None, None],
+        ));
+        assert!(is_path_inside_onedrive_with(
+            Path::new("D:\\SyncedDrive\\Docs"),
+            &[Some("D:\\SyncedDrive"), None, None],
+        ));
+        assert!(!is_path_inside_onedrive_with(
+            Path::new("C:\\Users\\Alice\\Documents\\Souls Engine"),
+            &[Some("C:\\Users\\Alice\\OneDrive"), None, None],
+        ));
+    }
+
+    #[test]
+    fn test_resolve_recommended_models_dir_avoids_onedrive_and_respects_override() {
+        let home = Path::new("C:\\Users\\Alice");
+        let od_docs = Path::new("C:\\Users\\Alice\\OneDrive\\Documentos");
+        let local_docs = Path::new("C:\\Users\\Alice\\Documents");
+
+        let (diverted, was_diverted) =
+            resolve_recommended_models_dir_with(None, Some(home), od_docs, true);
+        assert!(was_diverted);
+        assert_eq!(diverted, home.join("Souls Engine").join("Modelos"));
+
+        let (direct, was_diverted_local) =
+            resolve_recommended_models_dir_with(None, Some(home), local_docs, false);
+        assert!(!was_diverted_local);
+        assert_eq!(direct, local_docs.join("Souls Engine").join("Modelos"));
+
+        let (override_dir, was_diverted_override) =
+            resolve_recommended_models_dir_with(Some("D:\\IA\\Modelos"), Some(home), od_docs, true);
+        assert!(!was_diverted_override);
+        assert_eq!(override_dir, PathBuf::from("D:\\IA\\Modelos"));
+    }
+
+    #[test]
+    fn test_user_notes_and_research_dirs_live_under_user_workspace() {
+        let ws = user_workspace_dir();
+        assert!(ws.ends_with("Souls Engine"));
+        assert_eq!(user_notes_dir(), ws.join("Notas"));
+        assert_eq!(user_research_dir(), ws.join("Pesquisas"));
     }
 }
