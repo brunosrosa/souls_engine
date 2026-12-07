@@ -72,9 +72,9 @@ impl LanceDbVectorStore {
         }
     }
 
-    /// Returns the canonical Dev Drive ReFS store path.
+    /// Returns the canonical vector store path resolved via `souls_core::paths`.
     pub fn default_store() -> Self {
-        Self::new(PathBuf::from(r"Z:\souls_engine\.souls_data\souls_vectors.lance"))
+        Self::new(souls_core::paths::data_dir().join("souls_vectors.lance"))
     }
 
     /// Path to the LanceDB directory.

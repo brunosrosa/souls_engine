@@ -69,8 +69,8 @@ pub use snapshot::{
     SnapshotCoordinator, DEFAULT_PREFETCH_MAX_CHARS, DEFAULT_PREFETCH_TOP_K,
 };
 pub use sqlite::{
-    count_epistemic_partitions, create_in_memory_sqlite_pool, create_sqlite_pool,
-    delete_epistemic_memory, execute_read_only_query, get_epistemic_memory,
+    count_epistemic_partitions, create_atomic_db_snapshot, create_in_memory_sqlite_pool,
+    create_sqlite_pool, delete_epistemic_memory, execute_read_only_query, get_epistemic_memory,
     get_organ_vault_record, insert_session_checkpoint, list_epistemic_memories,
     list_organ_vault_records, list_session_checkpoints, search_epistemic_fts5,
     upsert_epistemic_memory, upsert_organ_vault_record, OrganVaultRecord,
@@ -117,7 +117,7 @@ impl SoulsMemoryStore {
         let lance_dir = path
             .parent()
             .map(|p| p.join("souls_vectors.lance"))
-            .unwrap_or_else(|| PathBuf::from(r"Z:\souls_engine\.souls_data\souls_vectors.lance"));
+            .unwrap_or_else(|| souls_core::paths::data_dir().join("souls_vectors.lance"));
         let lance_store = LanceDbVectorStore::new(lance_dir);
 
         let chyros = Arc::new(ChyrosDaemon::new(&path)?);

@@ -365,6 +365,7 @@ pub async fn create_sqlite_pool<P: AsRef<Path>>(
         .busy_timeout(Duration::from_millis(5000))
         .foreign_keys(true)
         .pragma("temp_store", "MEMORY")
+        .pragma("mmap_size", "268435456")
         .pragma("cache_size", "-64000")
         .pragma("auto_vacuum", "NONE");
 
@@ -513,6 +514,44 @@ pub async fn wal_checkpoint_truncate(pool: &Pool<Sqlite>) -> Result<(), MemoryEr
         .execute(pool)
         .await?;
     info!("Executed PRAGMA wal_checkpoint(TRUNCATE) successfully.");
+    Ok(())
+}
+
+/// Creates a consistent atomic database snapshot using adaptive filesystem strategy (`ADR-038`):
+/// - On ReFS volumes, checkpoints WAL and clones extents via Copy-on-Write (`clone_file_refs`),
+///   falling back to online `VACUUM INTO` if cloning fails.
+/// - On NTFS and other filesystems, executes SQLite's native online `VACUUM INTO` directly
+///   without blocking concurrent readers.
+#[instrument(skip(pool))]
+pub async fn create_atomic_db_snapshot(
+    pool: &Pool<Sqlite>,
+    db_path: &Path,
+    dest_path: &Path,
+) -> Result<(), MemoryError> {
+    if let Some(parent) = dest_path.parent() {
+        if !parent.as_os_str().is_empty() {
+            std::fs::create_dir_all(parent)?;
+        }
+    }
+    if dest_path.exists() {
+        std::fs::remove_file(dest_path)?;
+    }
+
+    if souls_core::fs::is_refs_volume(db_path) && souls_core::fs::is_refs_volume(dest_path) {
+        wal_checkpoint_truncate(pool).await?;
+        if souls_core::fs::clone_file_refs(db_path, dest_path)
+            .await
+            .is_ok()
+        {
+            return Ok(());
+        }
+    }
+
+    let dest_str = dest_path.to_string_lossy().into_owned();
+    sqlx::query("VACUUM INTO ?")
+        .bind(&dest_str)
+        .execute(pool)
+        .await?;
     Ok(())
 }
 
@@ -1298,6 +1337,65 @@ mod tests {
         .execute(&pool)
         .await;
         assert!(bad_thought.is_err(), "Non-integer must violate STRICT mode");
+    }
+
+    #[tokio::test]
+    async fn test_create_atomic_db_snapshot_on_ntfs_tempdir() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let src_db = tmp.path().join("source_ntfs.db");
+        let snap_db = tmp.path().join("snapshot_ntfs.db");
+
+        let opts = SqliteConnectOptions::new()
+            .filename(&src_db)
+            .create_if_missing(true)
+            .journal_mode(SqliteJournalMode::Wal)
+            .synchronous(SqliteSynchronous::Normal)
+            .busy_timeout(Duration::from_millis(5000))
+            .pragma("temp_store", "MEMORY")
+            .pragma("mmap_size", "268435456");
+        let pool = SqlitePoolOptions::new()
+            .max_connections(2)
+            .connect_with(opts)
+            .await
+            .expect("open source pool");
+        init_schema(&pool).await.expect("init schema");
+
+        let rec = souls_protocol::EpistemicMemoryRecord {
+            id: "snap_mem_1".to_string(),
+            session_id: "snap_sess".to_string(),
+            category: "snapshot_test".to_string(),
+            content: "NTFS VACUUM INTO verification".to_string(),
+            partition: souls_protocol::EpistemicPartition::Stable,
+            salience: 1.0,
+            access_count: 1,
+            source_ref: None,
+            created_at: 123,
+            last_accessed_at: 123,
+            updated_at: 123,
+        };
+        upsert_epistemic_memory(&pool, &rec).await.expect("upsert");
+
+        create_atomic_db_snapshot(&pool, &src_db, &snap_db)
+            .await
+            .expect("snapshot must succeed on NTFS");
+        assert!(snap_db.exists());
+
+        let snap_opts = SqliteConnectOptions::new()
+            .filename(&snap_db)
+            .read_only(true);
+        let snap_pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect_with(snap_opts)
+            .await
+            .expect("open snapshot pool");
+        let loaded = get_epistemic_memory(&snap_pool, "snap_mem_1")
+            .await
+            .expect("query snapshot")
+            .expect("record must exist in snapshot");
+        assert_eq!(loaded.content, "NTFS VACUUM INTO verification");
+
+        snap_pool.close().await;
+        pool.close().await;
     }
 }
 
