@@ -8,7 +8,9 @@
 #![forbid(unsafe_code)]
 
 pub mod anthropophagy_hub;
+pub mod branding;
 pub mod google_hub;
+pub mod llm_wiki_bridge;
 mod mcp;
 pub mod personas_hub;
 pub mod profiles;

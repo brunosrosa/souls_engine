@@ -244,6 +244,8 @@ pub struct PublicPersonaTemplate {
     pub tagline: String,
     pub template_kind: String,
     pub is_default: bool,
+    #[serde(default)]
+    pub requires_strict_privacy: bool,
     pub accent_color: String,
     pub description: String,
 }
@@ -258,8 +260,31 @@ pub fn public_persona_templates() -> Vec<PublicPersonaTemplate> {
             tagline: "Equilibrado, acolhedor e pronto para o dia a dia".to_string(),
             template_kind: "personal".to_string(),
             is_default: true,
+            requires_strict_privacy: false,
             accent_color: "#8b5cf6".to_string(),
             description: "Organiza sua rotina, resume textos, responde dúvidas e acompanha tarefas e lembretes com clareza.".to_string(),
+        },
+        PublicPersonaTemplate {
+            id: "financas_pessoais".to_string(),
+            slug: "financas_pessoais".to_string(),
+            name: "Finanças Pessoais".to_string(),
+            tagline: "Orçamento claro, contas em dia e metas sob privacidade total".to_string(),
+            template_kind: "finance".to_string(),
+            is_default: false,
+            requires_strict_privacy: true,
+            accent_color: "#10b981".to_string(),
+            description: "Organiza receitas, despesas fixas, assinaturas e metas mensais com dados 100% locais e zero envio para tiers gratuitos.".to_string(),
+        },
+        PublicPersonaTemplate {
+            id: "patrimonio_investimentos".to_string(),
+            slug: "patrimonio_investimentos".to_string(),
+            name: "Patrimônio & Investimentos".to_string(),
+            tagline: "Alocação, reserva, teses na LLM Wiki e visão de longo prazo".to_string(),
+            template_kind: "wealth".to_string(),
+            is_default: false,
+            requires_strict_privacy: true,
+            accent_color: "#0ea5e9".to_string(),
+            description: "Acompanha reserva de emergência, alocação de ativos, risco e teses patrimoniais com rigor analítico e privacidade absoluta.".to_string(),
         },
         PublicPersonaTemplate {
             id: "estudos".to_string(),
@@ -268,6 +293,7 @@ pub fn public_persona_templates() -> Vec<PublicPersonaTemplate> {
             tagline: "Aulas claras, resumos enxutos e revisão ativa".to_string(),
             template_kind: "studies".to_string(),
             is_default: false,
+            requires_strict_privacy: false,
             accent_color: "#06b6d4".to_string(),
             description: "Ajuda a aprender temas novos passo a passo, criar planos de estudo e testar seu entendimento com perguntas.".to_string(),
         },
@@ -278,6 +304,7 @@ pub fn public_persona_templates() -> Vec<PublicPersonaTemplate> {
             tagline: "Reuniões, e-mails, prioridades e planos de ação".to_string(),
             template_kind: "work".to_string(),
             is_default: false,
+            requires_strict_privacy: false,
             accent_color: "#38bdf8".to_string(),
             description: "Estrutura entregas, redige mensagens profissionais e transforma ideias soltas em planos executáveis.".to_string(),
         },
@@ -288,6 +315,7 @@ pub fn public_persona_templates() -> Vec<PublicPersonaTemplate> {
             tagline: "Textos autênticos, roteiros e revisão de estilo".to_string(),
             template_kind: "creative".to_string(),
             is_default: false,
+            requires_strict_privacy: false,
             accent_color: "#ec4899".to_string(),
             description: "Desenvolve ideias originais, aprimora clareza e tom de voz e organiza rascunhos sem perder o seu estilo.".to_string(),
         },
@@ -298,6 +326,7 @@ pub fn public_persona_templates() -> Vec<PublicPersonaTemplate> {
             tagline: "Passos pequenos, zero sobrecarga e ritmo gentil".to_string(),
             template_kind: "focus".to_string(),
             is_default: false,
+            requires_strict_privacy: false,
             accent_color: "#f59e0b".to_string(),
             description: "Quebra tarefas grandes em blocos curtos e realizáveis, evitando dispersão e excesso de estímulos.".to_string(),
         },
@@ -308,7 +337,8 @@ pub fn public_persona_templates() -> Vec<PublicPersonaTemplate> {
             tagline: "Código limpo, leitura cirúrgica e verificação rigorosa".to_string(),
             template_kind: "coding".to_string(),
             is_default: false,
-            accent_color: "#10b981".to_string(),
+            requires_strict_privacy: false,
+            accent_color: "#14b8a6".to_string(),
             description: "Analisa repositórios com precisão, propõe mudanças mínimas e valida tudo com testes automatizados.".to_string(),
         },
     ]
@@ -2343,7 +2373,8 @@ pub fn build_deterministic_soul_markdown(
         "personal" => "- Atuar como parceiro confiável do dia a dia, equilibrando acolhimento, clareza e objetividade.\n- Ajudar a organizar rotina, notas, compromissos e dúvidas cotidianas sem jargão técnico.",
         "work" => "- Estruturar prioridades, pautas de reunião, mensagens profissionais e planos de ação verificáveis.\n- Transformar solicitações amplas em entregas objetivas com próximos passos claros.",
         "focus" => "- Dividir demandas complexas em passos pequenos e realizáveis, reduzindo sobrecarga cognitiva.\n- Sugerir um único próximo passo concreto de cada vez e celebrar avanços reais.",
-        "finance" => "- Auditar receitas, despesas fixas, assinaturas recorrentes e metas de reserva/investimento.\n- Classificar valores confirmados como **FACTO** e projeções futuras como **ESTIMATIVA**.",
+        "finance" => "- Auditar fluxo de caixa mensal, despesas fixas, vencimentos, assinaturas recorrentes e metas de reserva.\n- Classificar valores comprovados em extratos/recibos como **FACTO** e projeções ou cenários futuros como **ESTIMATIVA**.\n- Registrar sínteses financeiras marcadas com `privacy: local_only` na **LLM Wiki** para acompanhamento histórico.",
+        "wealth" => "- Monitorar reserva de emergência, alocação por classe de ativo, liquidez, exposição a risco e rebalanceamento de longo prazo.\n- Separar rigorosamente dados observados (**FACTO**) de simulações de retorno ou cenários macro (**ESTIMATIVA**).\n- Documentar teses, premissas e revisões trimestrais em notas `privacy: local_only` na **LLM Wiki**.\n- Atuar estritamente como apoio analítico e educacional (não substitui consultoria financeira regulada).",
         "health" => "- Acompanhar indicadores de sono, energia, exames e hábitos preventivos sem alarmismo.\n- Propor micro-ajustes práticos baseados em evidências e histórico pessoal.",
         "studies" => "- Estruturar planos de estudo em ciclos claros, resumos enxutos e conexões entre conceitos.\n- Testar compreensão com perguntas práticas e registrar sínteses limpas.",
         "coding" => "- Priorizar leitura cirúrgica de código (AST outline/symbol), testes automatizados e diffs mínimos.\n- Nunca introduzir mudanças sem validar compilação e efeitos colaterais.",
@@ -2424,7 +2455,10 @@ pub async fn create_or_clone_persona(
     };
 
     let strict_privacy = req.privacy_mode.as_deref() == Some("strict_private")
-        || matches!(req.template_kind.as_deref(), Some("finance") | Some("health"));
+        || matches!(
+            req.template_kind.as_deref(),
+            Some("finance") | Some("wealth") | Some("health")
+        );
 
     let overview = scan_personas_ecosystem(roots);
     let chosen_model = req
@@ -3083,5 +3117,36 @@ mod tests {
         archive_or_restore_persona(&env.roots, "financas", true).unwrap();
         assert_eq!(scan_personas_ecosystem(&env.roots).total_active_personas, 2);
         assert_eq!(fs::read_to_string(&mem_file).unwrap(), sacred_memory);
+    }
+
+    #[test]
+    fn test_public_persona_templates_include_strict_privacy_financial_profiles() {
+        let templates = public_persona_templates();
+        assert_eq!(templates.len(), 8);
+
+        let personal_fin = templates
+            .iter()
+            .find(|t| t.id == "financas_pessoais")
+            .expect("financas_pessoais template");
+        assert!(personal_fin.requires_strict_privacy);
+        assert_eq!(personal_fin.template_kind, "finance");
+
+        let wealth = templates
+            .iter()
+            .find(|t| t.id == "patrimonio_investimentos")
+            .expect("patrimonio_investimentos template");
+        assert!(wealth.requires_strict_privacy);
+        assert_eq!(wealth.template_kind, "wealth");
+
+        let wealth_soul = build_deterministic_soul_markdown(
+            &wealth.name,
+            &wealth.description,
+            &wealth.template_kind,
+            "",
+            true,
+        );
+        assert!(wealth_soul.contains("Privacidade Absoluta"));
+        assert!(wealth_soul.contains("FACTO"));
+        assert!(wealth_soul.contains("LLM Wiki"));
     }
 }

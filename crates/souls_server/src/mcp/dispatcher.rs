@@ -127,7 +127,17 @@ pub async fn dispatch_jsonrpc(
                 },
                 "serverInfo": {
                     "name": "souls_mcp",
-                    "version": "7.2.0"
+                    "title": "Souls Engine",
+                    "version": "7.2.0",
+                    "description": "Bare-metal local AI runtime, sovereign L3 memory (SQLite FTS5 + LanceDB + LadybugDB), LLM Wiki sync, and AST code intelligence.",
+                    "websiteUrl": "http://127.0.0.1:9123/dashboard",
+                    "icons": [
+                        {
+                            "src": crate::branding::mcp_icon_data_uri(),
+                            "mimeType": "image/png",
+                            "sizes": ["48x48"]
+                        }
+                    ]
                 }
             }))
         }
@@ -714,4 +724,32 @@ pub async fn dispatch_jsonrpc(
     };
 
     Some(serde_json::to_value(response).unwrap_or_default())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn test_mcp_initialize_exposes_branding_icons_and_title() {
+        let state = crate::tests::create_test_state().await;
+        let req = json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "initialize",
+            "params": { "protocolVersion": "2025-11-25" }
+        });
+        let resp = dispatch_jsonrpc(&state, req, None)
+            .await
+            .expect("initialize returns response");
+        let server_info = &resp["result"]["serverInfo"];
+        assert_eq!(server_info["name"], "souls_mcp");
+        assert_eq!(server_info["title"], "Souls Engine");
+        assert_eq!(server_info["version"], "7.2.0");
+        let icon_src = server_info["icons"][0]["src"]
+            .as_str()
+            .expect("icons[0].src must be present");
+        assert!(icon_src.starts_with("data:image/png;base64,"));
+        assert_eq!(server_info["icons"][0]["mimeType"], "image/png");
+    }
 }

@@ -35,7 +35,7 @@ pub async fn dashboard_html_handler() -> Html<&'static str> {
     Html(dashboard_html())
 }
 
-/// Serves the reactive brand icon in PNG format for a given color.
+/// Serves the reactive brand icon in PNG format for a given color (embedded via `include_bytes!`).
 pub async fn dashboard_icon_handler(AxumPath(color): AxumPath<String>) -> Response {
     let clean_color = match color.as_str() {
         "green" => "green",
@@ -46,47 +46,41 @@ pub async fn dashboard_icon_handler(AxumPath(color): AxumPath<String>) -> Respon
         _ => "cyan",
     };
 
-    let filename = format!("souls_icon_{}_128.png", clean_color);
-    let ws_icon = souls_core::paths::workspace_root()
-        .join("assets")
-        .join("branding")
-        .join(&filename);
-    let path = if ws_icon.is_file() {
-        ws_icon
-    } else if let Some(exe_icon) = std::env::current_exe()
-        .ok()
-        .and_then(|p| p.parent().map(|d| d.join("assets").join("branding").join(&filename)))
-        .filter(|p| p.is_file())
-    {
-        exe_icon
-    } else {
-        ws_icon
-    };
+    (
+        StatusCode::OK,
+        [
+            (header::CONTENT_TYPE, "image/png"),
+            (header::CACHE_CONTROL, "public, max-age=3600"),
+        ],
+        crate::branding::icon_png_bytes(clean_color),
+    )
+        .into_response()
+}
 
-    if let Ok(bytes) = fs::read(&path) {
-        (
-            StatusCode::OK,
-            [(header::CONTENT_TYPE, "image/png")],
-            bytes,
-        )
-            .into_response()
-    } else {
-        // Fallback: 1x1 transparent PNG if file is missing
-        let fallback = [
-            0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D,
-            0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
-            0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4, 0x89, 0x00, 0x00, 0x00,
-            0x0A, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9C, 0x63, 0x00, 0x01, 0x00, 0x00,
-            0x05, 0x00, 0x01, 0x0D, 0x0A, 0x2D, 0xB4, 0x00, 0x00, 0x00, 0x00, 0x49,
-            0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
-        ];
-        (
-            StatusCode::OK,
-            [(header::CONTENT_TYPE, "image/png")],
-            fallback.to_vec(),
-        )
-            .into_response()
-    }
+/// Serves the embedded multi-resolution `.ico` branding favicon at `/favicon.ico`.
+pub async fn favicon_ico_handler() -> Response {
+    (
+        StatusCode::OK,
+        [
+            (header::CONTENT_TYPE, "image/x-icon"),
+            (header::CACHE_CONTROL, "public, max-age=86400"),
+        ],
+        crate::branding::favicon_ico_bytes(),
+    )
+        .into_response()
+}
+
+/// Serves the embedded 128x128 PNG icon at `/apple-touch-icon.png`.
+pub async fn apple_touch_icon_handler() -> Response {
+    (
+        StatusCode::OK,
+        [
+            (header::CONTENT_TYPE, "image/png"),
+            (header::CACHE_CONTROL, "public, max-age=86400"),
+        ],
+        crate::branding::icon_png_bytes("cyan"),
+    )
+        .into_response()
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -167,8 +161,8 @@ fn read_finops_config_limits() -> FinopsConfigLimits {
     limits
 }
 
-/// Resolves the active Notes / Obsidian vault root dynamically (`OBSIDIAN_VAULT_PATH`,
-/// `souls_config.toml`, default `Documentos/Souls Engine/Notas`, or existing `wiki/` vault scan).
+/// Resolves the active LLM Wiki / Notes vault root dynamically (`OBSIDIAN_VAULT_PATH`,
+/// `souls_config.toml`, default `Documentos/Souls Engine/LLM Wiki`, or existing `wiki/` vault scan).
 pub fn resolve_obsidian_vault_path() -> Option<PathBuf> {
     if let Ok(env_path) = std::env::var("OBSIDIAN_VAULT_PATH") {
         let trimmed = env_path.trim();
@@ -2332,6 +2326,8 @@ pub async fn vault_sample_note_handler(
             let notes_base = resolve_obsidian_vault_path()
                 .unwrap_or_else(souls_core::paths::user_notes_dir);
             let sample_candidates = [
+                notes_base.join("index.md"),
+                notes_base.join("SCHEMA.md"),
                 notes_base.join("README.md"),
                 notes_base.join("wiki").join("index.md"),
             ];
@@ -5134,6 +5130,51 @@ pub async fn system_vault_validate_handler() -> Json<serde_json::Value> {
     }))
 }
 
+/// Inspects the LLM Wiki workspace and Hermes Agent `llm-wiki` integration (`GET /api/v1/llm-wiki/status`).
+pub async fn llm_wiki_status_handler() -> Json<serde_json::Value> {
+    let configured_vault = resolve_obsidian_vault_path();
+    let hermes_home = crate::profiles::resolve_hermes_root_dir(None);
+    let status = crate::llm_wiki_bridge::inspect_llm_wiki_status(
+        configured_vault.as_deref(),
+        Some(&hermes_home),
+    );
+    Json(json!({
+        "status": "success",
+        "ok": true,
+        "llm_wiki": status
+    }))
+}
+
+/// Provisions the LLM Wiki folder structure + `.base` files idempotently and wires Hermes (`POST /api/v1/llm-wiki/provision`).
+pub async fn llm_wiki_provision_handler(
+    Json(req): Json<crate::llm_wiki_bridge::LlmWikiProvisionRequest>,
+) -> Json<serde_json::Value> {
+    let configured_vault = resolve_obsidian_vault_path();
+    let cfg_path = get_config_file_path();
+    let default_cfg = get_default_config_toml();
+    let hermes_home = crate::profiles::resolve_hermes_root_dir(None);
+
+    match crate::llm_wiki_bridge::provision_and_link_llm_wiki(
+        configured_vault.as_deref(),
+        Some(&cfg_path),
+        &default_cfg,
+        Some(&hermes_home),
+        req,
+    ) {
+        Ok(result) => Json(json!({
+            "status": "success",
+            "ok": true,
+            "result": result
+        })),
+        Err(err) => Json(json!({
+            "status": "error",
+            "ok": false,
+            "error": err.clone(),
+            "message": err
+        })),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -5167,16 +5208,31 @@ mod tests {
     async fn test_public_persona_templates_and_agnostic_sample_note() {
         let resp = personas_hub_templates_handler().await.0;
         let templates = resp["templates"].as_array().expect("templates array");
-        assert_eq!(templates.len(), 6);
+        assert_eq!(templates.len(), 8);
         assert_eq!(
             templates.iter().filter(|t| t["is_default"] == true).count(),
             1
         );
+        let fin_pessoal = templates
+            .iter()
+            .find(|t| t["id"] == "financas_pessoais")
+            .expect("financas_pessoais template must be exposed");
+        assert_eq!(fin_pessoal["requires_strict_privacy"], true);
+        let patrimonio = templates
+            .iter()
+            .find(|t| t["id"] == "patrimonio_investimentos")
+            .expect("patrimonio_investimentos template must be exposed");
+        assert_eq!(patrimonio["requires_strict_privacy"], true);
+
+        assert!(!templates.iter().any(|t| matches!(
+            t["slug"].as_str(),
+            Some("financas" | "saude" | "hiperfocos")
+        )));
         let raw_json = resp.to_string().to_ascii_lowercase();
-        for personal in ["financas", "saude", "hiperfocos", "bruno", "rosas"] {
+        for personal in ["saude", "hiperfocos", "bruno", "rosas"] {
             assert!(
                 !raw_json.contains(personal),
-                "Public persona gallery must not contain personal slug '{personal}'"
+                "Public persona gallery must not contain personal identifier '{personal}'"
             );
         }
 
