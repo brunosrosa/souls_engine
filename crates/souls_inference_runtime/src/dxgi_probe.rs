@@ -403,7 +403,7 @@ fn enumerate_gpu_adapters_dxgi() -> Vec<GpuAdapterInfoDto> {
     let _dll = DllGuard(module);
 
     // SAFETY: Resolving `CreateDXGIFactory1` exported by `dxgi.dll`.
-    let proc = unsafe { GetProcAddress(module, b"CreateDXGIFactory1\0".as_ptr()) };
+    let proc = unsafe { GetProcAddress(module, c"CreateDXGIFactory1".as_ptr().cast()) };
     let Some(proc_fn) = proc else {
         return Vec::new();
     };

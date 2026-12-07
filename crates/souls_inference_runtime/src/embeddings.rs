@@ -129,6 +129,17 @@ pub fn discover_local_embedding_model() -> Option<PathBuf> {
     }
     roots.push(souls_core::paths::models_dir());
     roots.push(souls_core::paths::recommended_user_models_dir());
+    if let Ok(local_appdata) = std::env::var("LOCALAPPDATA") {
+        let trim = local_appdata.trim();
+        if !trim.is_empty() {
+            roots.push(
+                PathBuf::from(trim)
+                    .join("SoulsEngine")
+                    .join("data")
+                    .join("models"),
+            );
+        }
+    }
 
     let mut candidates = Vec::new();
     for root in roots {
@@ -433,6 +444,38 @@ impl ManagedEmbeddingServer {
         }
     }
 
+    /// Formats query/document text according to empirical A10 model prefixing rules.
+    ///
+    /// - `Qwen3-Embedding` queries receive the retrieval `Instruct:` wrapper validated
+    ///   in A10 (`nDCG@10 = 0.9414`); documents pass raw.
+    /// - `E5` models receive `"query: "` vs `"passage: "`.
+    /// - Other encoders receive unmodified text.
+    #[must_use]
+    pub fn format_embedding_input(model_path: &Path, text: &str, is_query: bool) -> String {
+        let lower = model_path
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or_default()
+            .to_ascii_lowercase();
+        if lower.contains("qwen3") && lower.contains("embed") {
+            if is_query {
+                format!(
+                    "Instruct: Given a personal memory or technical documentation search query, retrieve relevant passages that answer the query.\nQuery: {text}"
+                )
+            } else {
+                text.to_string()
+            }
+        } else if lower.contains("e5-") || lower.contains("multilingual-e5") {
+            if is_query {
+                format!("query: {text}")
+            } else {
+                format!("passage: {text}")
+            }
+        } else {
+            text.to_string()
+        }
+    }
+
     /// Generates an L2-normalized MRL embedding vector using the discovered local GGUF encoder.
     pub async fn embed_single(&self, text: &str) -> Result<Vec<f32>, InferenceError> {
         let model_path = discover_local_embedding_model().ok_or_else(|| {
@@ -446,6 +489,50 @@ impl ManagedEmbeddingServer {
                 &model_path,
                 Some(pooling),
                 &[text.to_string()],
+                self.config.target_dimension,
+            )
+            .await?;
+        vecs.into_iter().next().ok_or_else(|| {
+            InferenceError::LlamaCppError("Empty embedding response".to_string())
+        })
+    }
+
+    /// Generates an L2-normalized MRL query vector with model-appropriate prefixing (`A10`).
+    pub async fn embed_query(&self, query: &str) -> Result<Vec<f32>, InferenceError> {
+        let model_path = discover_local_embedding_model().ok_or_else(|| {
+            InferenceError::LlamaCppError(
+                "No local GGUF embedding model discovered".to_string(),
+            )
+        })?;
+        let pooling = infer_pooling_for_model(&model_path);
+        let formatted = Self::format_embedding_input(&model_path, query, true);
+        let vecs = self
+            .embed_batch_with_model(
+                &model_path,
+                Some(pooling),
+                &[formatted],
+                self.config.target_dimension,
+            )
+            .await?;
+        vecs.into_iter().next().ok_or_else(|| {
+            InferenceError::LlamaCppError("Empty embedding response".to_string())
+        })
+    }
+
+    /// Generates an L2-normalized MRL document vector with model-appropriate prefixing (`A10`).
+    pub async fn embed_document(&self, document: &str) -> Result<Vec<f32>, InferenceError> {
+        let model_path = discover_local_embedding_model().ok_or_else(|| {
+            InferenceError::LlamaCppError(
+                "No local GGUF embedding model discovered".to_string(),
+            )
+        })?;
+        let pooling = infer_pooling_for_model(&model_path);
+        let formatted = Self::format_embedding_input(&model_path, document, false);
+        let vecs = self
+            .embed_batch_with_model(
+                &model_path,
+                Some(pooling),
+                &[formatted],
                 self.config.target_dimension,
             )
             .await?;
@@ -620,6 +707,12 @@ fn decode_http_chunked(body: &str) -> Option<String> {
     Some(out)
 }
 
+/// Convenience wrapper forwarding to `ManagedEmbeddingServer::format_embedding_input`.
+#[must_use]
+pub fn format_embedding_input(model_path: &Path, text: &str, is_query: bool) -> String {
+    ManagedEmbeddingServer::format_embedding_input(model_path, text, is_query)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -640,5 +733,25 @@ mod tests {
 
         let zeros = vec![0.0f32; 512];
         assert!(truncate_mrl_and_l2_normalize(&zeros, 384).is_err());
+    }
+
+    #[test]
+    fn test_format_embedding_input_applies_a10_prefixes() {
+        let qwen_path = Path::new("Qwen3-Embedding-0.6B-Q8_0.gguf");
+        let q = ManagedEmbeddingServer::format_embedding_input(qwen_path, "teste", true);
+        let d = ManagedEmbeddingServer::format_embedding_input(qwen_path, "documento", false);
+        assert!(q.starts_with("Instruct:"));
+        assert!(q.ends_with("Query: teste"));
+        assert_eq!(d, "documento");
+
+        let e5_path = Path::new("multilingual-e5-small-q8_0.gguf");
+        assert_eq!(
+            ManagedEmbeddingServer::format_embedding_input(e5_path, "oi", true),
+            "query: oi"
+        );
+        assert_eq!(
+            ManagedEmbeddingServer::format_embedding_input(e5_path, "nota", false),
+            "passage: nota"
+        );
     }
 }

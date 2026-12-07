@@ -160,9 +160,11 @@ pub fn compute_warm_server_plan_with_alias(
     port: u16,
     parallel_slots: u32,
 ) -> WarmServerLaunchPlan {
-    let mut cfg = WarmServerConfig::default();
-    cfg.port = port;
-    cfg.parallel_slots = parallel_slots;
+    let cfg = WarmServerConfig {
+        port,
+        parallel_slots,
+        ..Default::default()
+    };
     compute_warm_server_plan_with_config(model_path, model_alias, snap, requested_ctx, &cfg)
 }
 
@@ -239,11 +241,25 @@ pub fn compute_warm_server_plan_with_config(
         "auto".to_string(),
         "--cache-prompt".to_string(),
     ];
-    if let Some(tk) = config.kv_type_k {
+    // Apply empirical A7 rule: on GPUs with <= 6.5 GB VRAM at >= 8k context,
+    // default both KV cache tensors to q8_0 unless caller explicitly overrode them.
+    let (eff_kv_k, eff_kv_v) = if config.kv_type_k.is_none()
+        && config.kv_type_v.is_none()
+        && !cpu_fallback_active
+        && context_size >= 8_192
+        && snap.vram_total_mb > 0
+        && snap.vram_total_mb <= 6_500
+    {
+        (Some(KvCacheType::Q8_0), Some(KvCacheType::Q8_0))
+    } else {
+        (config.kv_type_k, config.kv_type_v)
+    };
+
+    if let Some(tk) = eff_kv_k {
         args.push("--cache-type-k".to_string());
         args.push(tk.as_str().to_string());
     }
-    if let Some(tv) = config.kv_type_v {
+    if let Some(tv) = eff_kv_v {
         args.push("--cache-type-v".to_string());
         args.push(tv.as_str().to_string());
     }
@@ -774,10 +790,12 @@ mod tests {
         snap.vram_free_mb = 4_600;
         snap.operational_zone = OperationalZone::Nominal;
 
-        let mut cfg = WarmServerConfig::default();
-        cfg.kv_type_k = Some(KvCacheType::Q8_0);
-        cfg.kv_type_v = Some(KvCacheType::Q8_0);
-        cfg.gpu_layers_override = Some(24);
+        let cfg = WarmServerConfig {
+            kv_type_k: Some(KvCacheType::Q8_0),
+            kv_type_v: Some(KvCacheType::Q8_0),
+            gpu_layers_override: Some(24),
+            ..Default::default()
+        };
 
         let plan = compute_warm_server_plan_with_config(
             Path::new("Z:/models/missing_placeholder.gguf"),
@@ -789,5 +807,16 @@ mod tests {
         assert_eq!(plan.gpu_layers, 24);
         assert!(plan.args.windows(2).any(|w| w == ["--cache-type-k", "q8_0"]));
         assert!(plan.args.windows(2).any(|w| w == ["--cache-type-v", "q8_0"]));
+
+        // Auto A7 rule: without explicit overrides on 6GB dGPU >= 8k ctx, defaults to q8_0/q8_0
+        let auto_plan = compute_warm_server_plan_with_config(
+            Path::new("Z:/models/missing_placeholder.gguf"),
+            Some("test-model"),
+            &snap,
+            Some(16_384),
+            &WarmServerConfig::default(),
+        );
+        assert!(auto_plan.args.windows(2).any(|w| w == ["--cache-type-k", "q8_0"]));
+        assert!(auto_plan.args.windows(2).any(|w| w == ["--cache-type-v", "q8_0"]));
     }
 }

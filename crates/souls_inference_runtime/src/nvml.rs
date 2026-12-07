@@ -6,11 +6,14 @@
 //! - Thermodynamic barrier function \Phi(T_GPU, V_free, k)
 //! - Graceful fail-soft when NVML is not available (e.g. CI / CPU-only hosts)
 
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Instant;
 use serde::{Deserialize, Serialize};
-use tracing::{info, warn};
+use tracing::{debug, info, warn};
+
+static NVML_INIT_LOGGED: AtomicBool = AtomicBool::new(false);
+static DXGI_WATCHDOG_INIT_LOGGED: AtomicBool = AtomicBool::new(false);
 
 /// Canonical VRAM capacity of the target NVIDIA GeForce RTX 2060m.
 pub const RTX_2060M_VRAM_TOTAL_MB: u32 = 6_144;
@@ -298,6 +301,117 @@ pub(crate) fn compute_idle_seconds_from_ticks(
     (elapsed_ms / 1_000) as u64
 }
 
+/// Converts a `(idle, kernel, user)` OS CPU tick delta into `[0.0, 100.0]` utilization.
+///
+/// Under Win32 `GetSystemTimes`, `kernel` time ALREADY includes `idle` time, so
+/// `total = kernel_delta + user_delta` and `busy = total.saturating_sub(idle_delta)`.
+#[must_use]
+pub(crate) fn compute_cpu_delta_pct(
+    prev: (u64, u64, u64),
+    curr: (u64, u64, u64),
+) -> f32 {
+    let d_idle = curr.0.saturating_sub(prev.0);
+    let d_kernel = curr.1.saturating_sub(prev.1);
+    let d_user = curr.2.saturating_sub(prev.2);
+    let total = d_kernel.saturating_add(d_user);
+    if total == 0 {
+        return 0.0;
+    }
+    let busy = total.saturating_sub(d_idle);
+    ((busy as f64 / total as f64) * 100.0).clamp(0.0, 100.0) as f32
+}
+
+#[cfg(windows)]
+fn read_host_cpu_ticks() -> Option<(u64, u64, u64)> {
+    use windows_sys::Win32::Foundation::FILETIME;
+    use windows_sys::Win32::System::Threading::GetSystemTimes;
+
+    #[inline]
+    fn ft_to_u64(ft: FILETIME) -> u64 {
+        ((ft.dwHighDateTime as u64) << 32) | (ft.dwLowDateTime as u64)
+    }
+
+    let mut idle = FILETIME {
+        dwLowDateTime: 0,
+        dwHighDateTime: 0,
+    };
+    let mut kernel = FILETIME {
+        dwLowDateTime: 0,
+        dwHighDateTime: 0,
+    };
+    let mut user = FILETIME {
+        dwLowDateTime: 0,
+        dwHighDateTime: 0,
+    };
+    // SAFETY: Caller passes valid pointers to stack-allocated `FILETIME` structs;
+    // `GetSystemTimes` writes 8 bytes into each struct without retaining pointers.
+    let ok = unsafe { GetSystemTimes(&mut idle, &mut kernel, &mut user) };
+    if ok != 0 {
+        Some((ft_to_u64(idle), ft_to_u64(kernel), ft_to_u64(user)))
+    } else {
+        None
+    }
+}
+
+#[cfg(not(windows))]
+fn read_host_cpu_ticks() -> Option<(u64, u64, u64)> {
+    None
+}
+
+/// Real OS host CPU load sampler using Win32 `GetSystemTimes` with EMA smoothing (`alpha = 0.30`).
+#[derive(Debug, Clone)]
+pub struct HostCpuLoadSampler {
+    prev_ticks: Option<(u64, u64, u64)>,
+    ema_pct: f32,
+    alpha: f32,
+}
+
+impl Default for HostCpuLoadSampler {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl HostCpuLoadSampler {
+    /// Initializes the sampler and records the baseline CPU counters (`O(1)` syscall).
+    #[must_use]
+    pub fn new() -> Self {
+        Self {
+            prev_ticks: read_host_cpu_ticks(),
+            ema_pct: 0.0,
+            alpha: 0.30,
+        }
+    }
+
+    /// Samples host CPU utilization since the previous tick and returns `(instant_pct, ema_pct)`.
+    pub fn sample(&mut self) -> (f32, f32) {
+        let Some(curr) = read_host_cpu_ticks() else {
+            return (0.0, self.ema_pct);
+        };
+        let instant = match self.prev_ticks {
+            Some(prev) => compute_cpu_delta_pct(prev, curr),
+            None => 0.0,
+        };
+        self.prev_ticks = Some(curr);
+        self.ema_pct = self.alpha * instant + (1.0 - self.alpha) * self.ema_pct;
+        (instant, self.ema_pct)
+    }
+
+    /// Feeds synthetic ticks for deterministic tests without OS timing nondeterminism.
+    pub fn record_ticks_for_test(&mut self, prev: (u64, u64, u64), curr: (u64, u64, u64)) -> (f32, f32) {
+        let instant = compute_cpu_delta_pct(prev, curr);
+        self.prev_ticks = Some(curr);
+        self.ema_pct = self.alpha * instant + (1.0 - self.alpha) * self.ema_pct;
+        (instant, self.ema_pct)
+    }
+
+    /// Current smoothed EMA percentage `[0.0, 100.0]`.
+    #[must_use]
+    pub fn ema_pct(&self) -> f32 {
+        self.ema_pct
+    }
+}
+
 /// Returns host user idle time in seconds in O(1) via Win32 `GetLastInputInfo`
 /// and `GetTickCount64`, returning `0` on fail-soft error or non-Windows targets.
 #[cfg(windows)]
@@ -507,6 +621,7 @@ pub struct HardwareWatchdog {
     last_sample_time: Instant,
     temp_ewma_rate: f32,
     vram_ewma_mb: f32,
+    last_gpu_util_pct: f32,
     current_snapshot: GpuTelemetrySnapshot,
     nvml_available: bool,
     dxgi_gpu_active: bool,
@@ -516,7 +631,8 @@ pub struct HardwareWatchdog {
 impl HardwareWatchdog {
     /// Creates a new watchdog instance, safely probing NVML and DXGI fallback.
     pub fn new() -> Self {
-        let (nvml_available, dxgi_gpu_active, initial_snapshot) = Self::probe_universal_safe();
+        let (nvml_available, dxgi_gpu_active, initial_gpu_util_pct, initial_snapshot) =
+            Self::probe_universal_safe();
         let packed = Arc::new(AtomicU64::new(Self::pack_state(
             initial_snapshot.vram_allocated_mb,
             initial_snapshot.gpu_temp_c,
@@ -528,6 +644,7 @@ impl HardwareWatchdog {
             last_sample_time: Instant::now(),
             temp_ewma_rate: 0.0,
             vram_ewma_mb: initial_snapshot.vram_allocated_mb as f32,
+            last_gpu_util_pct: initial_gpu_util_pct,
             current_snapshot: initial_snapshot,
             nvml_available,
             dxgi_gpu_active,
@@ -571,6 +688,7 @@ impl HardwareWatchdog {
             last_sample_time: Instant::now(),
             temp_ewma_rate: 0.0,
             vram_ewma_mb: initial_vram_allocated_mb as f32,
+            last_gpu_util_pct: 0.0,
             current_snapshot: snapshot,
             nvml_available: false,
             dxgi_gpu_active: false,
@@ -579,10 +697,10 @@ impl HardwareWatchdog {
     }
 
     /// Probes NVML first (for NVIDIA thermal/power/VRAM), then falls back to universal DXGI (AMD/Intel).
-    fn probe_universal_safe() -> (bool, bool, GpuTelemetrySnapshot) {
-        let (nvml_ok, snap) = Self::probe_nvml_safe();
+    fn probe_universal_safe() -> (bool, bool, f32, GpuTelemetrySnapshot) {
+        let (nvml_ok, gpu_util_pct, snap) = Self::probe_nvml_safe();
         if nvml_ok {
-            return (true, false, snap);
+            return (true, false, gpu_util_pct, snap);
         }
         let gpus = crate::dxgi_probe::enumerate_gpu_adapters();
         let chosen = gpus
@@ -607,15 +725,25 @@ impl HardwareWatchdog {
             };
             let free_mb = total_mb.saturating_sub(used_mb);
             let zone = evaluate_operational_zone_agnostic(45.0, 45.0, free_mb, total_mb);
-            info!(
-                gpu = %gpu.name,
-                total_mb,
-                free_mb,
-                "DXGI Universal Hardware Watchdog initialized on non-NVML GPU."
-            );
+            if !DXGI_WATCHDOG_INIT_LOGGED.swap(true, Ordering::Relaxed) {
+                info!(
+                    gpu = %gpu.name,
+                    total_mb,
+                    free_mb,
+                    "DXGI Universal Hardware Watchdog initialized on non-NVML GPU."
+                );
+            } else {
+                debug!(
+                    gpu = %gpu.name,
+                    total_mb,
+                    free_mb,
+                    "DXGI Universal Hardware Watchdog initialized on non-NVML GPU."
+                );
+            }
             return (
                 false,
                 true,
+                0.0,
                 GpuTelemetrySnapshot {
                     gpu_name: gpu.name.clone(),
                     cpu_name: query_host_cpu_name(),
@@ -635,11 +763,11 @@ impl HardwareWatchdog {
                 },
             );
         }
-        (false, false, snap)
+        (false, false, 0.0, snap)
     }
 
     /// Safely attempts to probe NVML without crashing if DLL or device is absent.
-    fn probe_nvml_safe() -> (bool, GpuTelemetrySnapshot) {
+    fn probe_nvml_safe() -> (bool, f32, GpuTelemetrySnapshot) {
         // SAFETY: NVML dynamically queries nvml.dll via nvml-wrapper C FFI.
         // We catch errors and fail-soft into synthetic safe metrics.
         match nvml_wrapper::Nvml::init() {
@@ -674,6 +802,10 @@ impl HardwareWatchdog {
                         .power_usage()
                         .map(|p| p as f32 / 1000.0)
                         .unwrap_or(15.0);
+                    let gpu_util = device
+                        .utilization_rates()
+                        .map(|u| u.gpu as f32)
+                        .unwrap_or(0.0);
 
                     let (zone, barrier) = if vram_total_mb == 0 {
                         (OperationalZone::Nominal, 0.0)
@@ -684,9 +816,14 @@ impl HardwareWatchdog {
                         )
                     };
 
-                    info!("NVML Hardware Watchdog initialized successfully on dGPU ({gpu_name} / {cpu_name}).");
+                    if !NVML_INIT_LOGGED.swap(true, Ordering::Relaxed) {
+                        info!("NVML Hardware Watchdog initialized successfully on dGPU ({gpu_name} / {cpu_name}).");
+                    } else {
+                        debug!("NVML Hardware Watchdog probed on dGPU ({gpu_name} / {cpu_name}).");
+                    }
                     (
                         true,
+                        gpu_util,
                         GpuTelemetrySnapshot {
                             gpu_name,
                             cpu_name,
@@ -708,7 +845,7 @@ impl HardwareWatchdog {
                 }
                 Err(err) => {
                     warn!("NVML device query failed: {}. Entering fail-soft mode.", err);
-                    (false, GpuTelemetrySnapshot::default())
+                    (false, 0.0, GpuTelemetrySnapshot::default())
                 }
             },
             Err(err) => {
@@ -716,7 +853,7 @@ impl HardwareWatchdog {
                     "NVML driver init failed: {}. Host running in CPU/Dev fail-soft mode.",
                     err
                 );
-                (false, GpuTelemetrySnapshot::default())
+                (false, 0.0, GpuTelemetrySnapshot::default())
             }
         }
     }
@@ -820,6 +957,9 @@ impl HardwareWatchdog {
                         .power_usage()
                         .map(|p| p as f32 / 1000.0)
                         .unwrap_or(self.current_snapshot.power_usage_w);
+                    if let Ok(util) = device.utilization_rates() {
+                        self.last_gpu_util_pct = util.gpu as f32;
+                    }
 
                     let dt = self.last_sample_time.elapsed().as_secs_f32();
                     return self.record_sample(temp, vram_allocated_mb, vram_total_mb, dt);
@@ -862,6 +1002,12 @@ impl HardwareWatchdog {
     /// Returns the most recent telemetry snapshot.
     pub fn snapshot(&self) -> GpuTelemetrySnapshot {
         self.current_snapshot.clone()
+    }
+
+    /// Returns the most recent GPU core utilization percentage `[0.0, 100.0]`.
+    #[must_use]
+    pub fn gpu_utilization_pct(&self) -> f32 {
+        self.last_gpu_util_pct
     }
 
     /// Checks if Tier 1 local GPU inference is safe to run.
@@ -1036,5 +1182,18 @@ mod tests {
             avail_mb <= total_mb,
             "available RAM ({avail_mb}) exceeded total ({total_mb})"
         );
+    }
+
+    #[test]
+    fn test_host_cpu_load_sampler_delta_and_ema() {
+        // Win32 FILETIME: kernel ALREADY includes idle.
+        // d_idle = 700, d_kernel = 900, d_user = 100 => total = 1000, busy = 300 => 30.0%
+        let pct = compute_cpu_delta_pct((1000, 2000, 500), (1700, 2900, 600));
+        assert!((pct - 30.0).abs() < 1e-4, "expected 30.0%, got {pct}");
+
+        let mut sampler = HostCpuLoadSampler::new();
+        let (inst, ema) = sampler.record_ticks_for_test((1000, 2000, 500), (1700, 2900, 600));
+        assert!((inst - 30.0).abs() < 1e-4);
+        assert!((ema - 9.0).abs() < 1e-4);
     }
 }

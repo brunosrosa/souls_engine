@@ -114,7 +114,7 @@ impl GgufMappedReader {
     pub fn unload(&mut self) {
         if let Some(mmap) = self.mmap.take() {
             drop(mmap);
-            tracing::info!("Explicitly unloaded GGUF memory map for: {:?}", self.path);
+            tracing::debug!("Explicitly unloaded GGUF memory map for: {:?}", self.path);
         }
     }
 

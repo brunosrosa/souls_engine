@@ -37,8 +37,9 @@ pub use dxgi_probe::{
     query_disk_space_info, recommend_backend_for_adapter,
 };
 pub use embeddings::{
-    discover_local_embedding_model, infer_pooling_for_model, truncate_mrl_and_l2_normalize,
-    EmbeddingServerConfig, LocalEmbeddingProvider, ManagedEmbeddingServer,
+    discover_local_embedding_model, format_embedding_input, infer_pooling_for_model,
+    truncate_mrl_and_l2_normalize, EmbeddingServerConfig, LocalEmbeddingProvider,
+    ManagedEmbeddingServer,
 };
 pub use error::InferenceError;
 pub use gguf_mmap::{
@@ -64,8 +65,8 @@ pub use minions::{
 pub use nvml::{
     compute_thermodynamic_barrier, current_process_ram_mb, evaluate_operational_zone,
     evaluate_operational_zone_agnostic, get_idle_seconds, query_system_ram_mb,
-    GpuTelemetrySnapshot, HardwareSnapshot, HardwareWatchdog, OperationalZone,
-    RTX_2060M_VRAM_TOTAL_MB, simulated_rtx2060m_snapshot,
+    GpuTelemetrySnapshot, HardwareSnapshot, HardwareWatchdog, HostCpuLoadSampler,
+    OperationalZone, RTX_2060M_VRAM_TOTAL_MB, simulated_rtx2060m_snapshot,
 };
 pub use onnx::{
     ClassificationLabel, ClassificationOutput, OrtClassifierEngine, OrtSessionBuilder,
