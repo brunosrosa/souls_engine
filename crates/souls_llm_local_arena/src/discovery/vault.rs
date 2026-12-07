@@ -26,6 +26,61 @@ pub fn resolve_vault_db_path() -> PathBuf {
     candidate_paths[0].clone()
 }
 
+/// Infers the functional `module_type` of a discovered model (`CLASSIFIER`, `PROJECTOR`, `DRAFTER`, or `PRIMARY_LLM`).
+pub fn infer_module_type(desc: &ModelDescriptor) -> &'static str {
+    let path_lower = desc.file_path.to_string_lossy().to_ascii_lowercase();
+    let name_lower = desc.name.to_ascii_lowercase();
+    let id_lower = desc.model_id.to_ascii_lowercase();
+    let arch_lower = desc
+        .architecture
+        .as_deref()
+        .unwrap_or("")
+        .to_ascii_lowercase();
+
+    if path_lower.ends_with(".onnx")
+        || id_lower.contains("gliclass")
+        || name_lower.contains("gliclass")
+        || id_lower.contains("classifier")
+        || name_lower.contains("classifier")
+        || arch_lower.contains("classifier")
+        || id_lower.contains("bge-")
+        || name_lower.contains("bge-")
+        || id_lower.contains("embed")
+        || name_lower.contains("embed")
+        || id_lower.contains("rerank")
+        || name_lower.contains("rerank")
+    {
+        return "CLASSIFIER";
+    }
+
+    if path_lower.contains("mmproj")
+        || name_lower.contains("mmproj")
+        || id_lower.contains("mmproj")
+        || name_lower.contains("projector")
+        || id_lower.contains("projector")
+    {
+        return "PROJECTOR";
+    }
+
+    if desc.manifest_spec_type.is_some()
+        || desc.manifest_drafter_for.is_some()
+        || id_lower.contains("dflash")
+        || name_lower.contains("dflash")
+        || id_lower.contains("dspark")
+        || name_lower.contains("dspark")
+        || id_lower.contains("-draft")
+        || name_lower.contains("-draft")
+        || id_lower.contains("_draft")
+        || name_lower.contains("_draft")
+        || id_lower.contains("speculative")
+        || name_lower.contains("speculative")
+    {
+        return "DRAFTER";
+    }
+
+    "PRIMARY_LLM"
+}
+
 /// Manages connection pool and queries on the Heuristic Vault.
 pub struct VaultManager {
     pool: Pool<Sqlite>,
@@ -65,16 +120,19 @@ impl VaultManager {
                 vram_peak_mb REAL DEFAULT 0.0,
                 e3_score REAL DEFAULT 0.0,
                 is_active INTEGER DEFAULT 1,
-                last_benchmarked_epoch INTEGER DEFAULT 0
+                last_benchmarked_epoch INTEGER DEFAULT 0,
+                tier1_passed INTEGER DEFAULT 0,
+                module_type TEXT DEFAULT 'PRIMARY_LLM'
             );"
         )
         .execute(&pool)
         .await?;
 
-        sqlx::query(
+                sqlx::query(
             "CREATE TABLE IF NOT EXISTS arena_telemetry (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 file_path TEXT,
+                prompt_id TEXT,
                 model_id TEXT,
                 benchmark_type TEXT,
                 engine TEXT,
@@ -98,6 +156,7 @@ impl VaultManager {
             "ALTER TABLE model_registry ADD COLUMN tps REAL DEFAULT 0.0;",
             "ALTER TABLE model_registry ADD COLUMN engine_selected TEXT;",
             "ALTER TABLE model_registry ADD COLUMN last_benchmarked_epoch INTEGER DEFAULT 0;",
+            "ALTER TABLE arena_telemetry ADD COLUMN prompt_id TEXT;",
             "ALTER TABLE arena_telemetry ADD COLUMN model_id TEXT;",
             "ALTER TABLE arena_telemetry ADD COLUMN benchmark_type TEXT;",
             "ALTER TABLE arena_telemetry ADD COLUMN engine TEXT;",
@@ -117,6 +176,12 @@ impl VaultManager {
             "ALTER TABLE model_registry ADD COLUMN pareto_agentic_tag TEXT;",
             "ALTER TABLE model_registry ADD COLUMN pareto_reasoning_tag TEXT;",
             "ALTER TABLE model_registry ADD COLUMN pareto_fast_tag TEXT;",
+            "ALTER TABLE model_registry ADD COLUMN tier1_passed INTEGER DEFAULT 0;",
+            "ALTER TABLE model_registry ADD COLUMN module_type TEXT DEFAULT 'PRIMARY_LLM';",
+            "ALTER TABLE model_registry ADD COLUMN score_code_ast REAL DEFAULT 0.0;",
+            "ALTER TABLE model_registry ADD COLUMN score_json_tools REAL DEFAULT 0.0;",
+            "ALTER TABLE model_registry ADD COLUMN score_reasoning REAL DEFAULT 0.0;",
+            "ALTER TABLE model_registry ADD COLUMN mtp_acceptance_rate REAL DEFAULT 0.0;",
             "CREATE TABLE IF NOT EXISTS model_task_profiles (
                 model_id TEXT PRIMARY KEY,
                 file_path TEXT NOT NULL,
@@ -157,12 +222,13 @@ impl VaultManager {
             let path_str = desc.file_path.to_string_lossy().to_string();
             let size_bytes = (desc.size_mb * 1024.0 * 1024.0) as i64;
             let mmproj_str = desc.mmproj_path.as_ref().map(|p| p.to_string_lossy().to_string());
+            let module_type = infer_module_type(desc);
 
             sqlx::query(
                 "INSERT INTO model_registry (
                     file_path, model_name, model_id, tier_classified, parameters,
-                    quantization, file_size_bytes, context_length, has_mmproj_sidecar, mmproj_file_path, is_active
-                ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 1)
+                    quantization, file_size_bytes, context_length, has_mmproj_sidecar, mmproj_file_path, module_type, is_active
+                ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 1)
                 ON CONFLICT(file_path) DO UPDATE SET
                     model_name = excluded.model_name,
                     model_id = excluded.model_id,
@@ -172,7 +238,8 @@ impl VaultManager {
                     file_size_bytes = excluded.file_size_bytes,
                     context_length = excluded.context_length,
                     has_mmproj_sidecar = excluded.has_mmproj_sidecar,
-                    mmproj_file_path = excluded.mmproj_file_path;"
+                    mmproj_file_path = excluded.mmproj_file_path,
+                    module_type = excluded.module_type;"
             )
             .bind(&path_str)
             .bind(&desc.name)
@@ -184,6 +251,7 @@ impl VaultManager {
             .bind(desc.ctx_max as i64)
             .bind(if desc.has_mmproj { 1 } else { 0 })
             .bind(mmproj_str)
+            .bind(module_type)
             .execute(&self.pool)
             .await?;
 
@@ -265,7 +333,19 @@ impl VaultManager {
             .unwrap_or_default()
             .as_secs() as i64;
 
-        // 1. Update model_registry summary
+        let status_upper = res.status.to_ascii_uppercase();
+        let tier1_passed: i64 = if res.tps.is_finite()
+            && res.tps > 0.0
+            && !status_upper.contains("FAIL")
+            && !status_upper.contains("ERROR")
+            && !status_upper.contains("ABORT")
+        {
+            1
+        } else {
+            0
+        };
+
+        // 1. Update model_registry summary (including A1 tier1_passed flag)
         sqlx::query(
             "UPDATE model_registry SET
                 engine_selected = ?1,
@@ -274,7 +354,8 @@ impl VaultManager {
                 tps = ?4,
                 vram_peak_mb = ?5,
                 e3_score = ?6,
-                last_benchmarked_epoch = ?7
+                last_benchmarked_epoch = ?7,
+                tier1_passed = CASE WHEN ?10 = 1 THEN 1 ELSE COALESCE(tier1_passed, 0) END
              WHERE model_id = ?8 OR file_path = ?9;"
         )
         .bind(&res.engine)
@@ -286,6 +367,7 @@ impl VaultManager {
         .bind(now)
         .bind(&res.model_id)
         .bind(&res.model_path)
+        .bind(tier1_passed)
         .execute(&self.pool)
         .await?;
 
@@ -548,6 +630,21 @@ impl VaultManager {
             let quantization: String = r.get("quantization");
 
             let tps: f64 = r.get("tps");
+            if !tps.is_finite() || tps <= 0.0 {
+                // A3: Failed/unmeasured loads (tps == 0) must not emit synthetic 6.000 silicon_cost outliers.
+                let _ = sqlx::query("DELETE FROM model_task_profiles WHERE model_id = ?1;")
+                    .bind(&model_id)
+                    .execute(&self.pool)
+                    .await;
+                let _ = sqlx::query(
+                    "UPDATE model_registry SET silicon_cost_index = NULL WHERE model_id = ?1 OR file_path = ?2;",
+                )
+                .bind(&model_id)
+                .bind(&file_path)
+                .execute(&self.pool)
+                .await;
+                continue;
+            }
             let ttft: f64 = r.get("ttft_ms");
             let vram: f64 = r.get("vram_peak_mb");
 
@@ -803,6 +900,150 @@ impl VaultManager {
 
         info!("Recalculated task profiles and synced {} models to vault SSOT.", synced);
         Ok(synced)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::domain::model::ModelTier;
+
+    fn sample_descriptor(model_id: &str, name: &str, path: &str) -> ModelDescriptor {
+        ModelDescriptor {
+            model_id: model_id.to_string(),
+            name: name.to_string(),
+            file_path: PathBuf::from(path),
+            tier: ModelTier::Tier1Master,
+            parameters: "4B".to_string(),
+            quant: "Q4_K_M".to_string(),
+            size_mb: 2048.0,
+            ctx_max: 8192,
+            has_mmproj: false,
+            mmproj_path: None,
+            architecture: None,
+            embedding_length: 0,
+            block_count: 0,
+            tokenizer_model: None,
+            tokenizer_pre: None,
+            bos_token_id: None,
+            eos_token_id: None,
+            vocab_size: 0,
+            vocab_fingerprint: None,
+            target_layers: Vec::new(),
+            has_mtp_heads: false,
+            has_markov_head: false,
+            manifest_drafter_for: None,
+            manifest_spec_type: None,
+        }
+    }
+
+    #[test]
+    fn test_a2_infer_module_type_separates_classifier_projector_drafter_and_primary() {
+        let cls = sample_descriptor("gliclass-multilang", "gliclass", "models/gliclass_multilang.onnx");
+        assert_eq!(infer_module_type(&cls), "CLASSIFIER");
+
+        let proj = sample_descriptor("qwen-vl-mmproj", "mmproj-f16", "models/mmproj-model-f16.gguf");
+        assert_eq!(infer_module_type(&proj), "PROJECTOR");
+
+        let mut drafter = sample_descriptor("spark-dspark", "spark-x2-dspark", "models/spark-dspark.gguf");
+        drafter.manifest_spec_type = Some("dspark".to_string());
+        assert_eq!(infer_module_type(&drafter), "DRAFTER");
+
+        let primary = sample_descriptor("qwen3-5-4b", "Qwen3.5-4B", "models/qwen3.5-4b.gguf");
+        assert_eq!(infer_module_type(&primary), "PRIMARY_LLM");
+    }
+
+    #[tokio::test]
+    async fn test_a1_tier1_passed_and_a3_zero_tps_outlier_guard() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let db_path = tmp.path().join("vault_test.db");
+        let vault = VaultManager::connect(&db_path).await.expect("connect vault");
+
+        let ok_model = sample_descriptor("healthy-4b", "Healthy-4B", "models/healthy-4b.gguf");
+        let failed_model = sample_descriptor("broken-4b", "Broken-4B", "models/broken-4b.gguf");
+        let cls_model = sample_descriptor("gliclass", "gliclass", "models/gliclass.onnx");
+        vault
+            .sync_models(&[ok_model, failed_model, cls_model])
+            .await
+            .expect("sync models");
+
+        let ok_hw = HardwareProfileResult {
+            model_id: "healthy-4b".to_string(),
+            model_path: "models/healthy-4b.gguf".to_string(),
+            tier: "Tier 1".to_string(),
+            engine: "llama-cuda".to_string(),
+            size_gb: 2.0,
+            ctx_max: 8192,
+            quant: "Q4_K_M".to_string(),
+            is_cpu: false,
+            is_gpu: true,
+            is_hybrid: false,
+            cold_load_ms: 400.0,
+            ttft_ms: 120.0,
+            tpot_ms: 15.0,
+            tps: 65.0,
+            peak_vram_mb: 3200.0,
+            ram_mb: 150.0,
+            kv_cache_desc: "f16".to_string(),
+            e3_score: 0.91,
+            status: "PASS_NOMINAL".to_string(),
+            samples_count: 6,
+            tps_samples: vec![64.0, 65.0, 66.0],
+            ceiling_tps: Some(80.0),
+            ceiling_pct: Some(81.25),
+        };
+        vault.record_hardware_profile(&ok_hw).await.expect("record ok");
+
+        let fail_hw = HardwareProfileResult {
+            model_id: "broken-4b".to_string(),
+            model_path: "models/broken-4b.gguf".to_string(),
+            tier: "Tier 1".to_string(),
+            engine: "llama-cuda".to_string(),
+            size_gb: 2.0,
+            ctx_max: 8192,
+            quant: "Q4_K_M".to_string(),
+            is_cpu: false,
+            is_gpu: true,
+            is_hybrid: false,
+            cold_load_ms: 0.0,
+            ttft_ms: 0.0,
+            tpot_ms: 0.0,
+            tps: 0.0,
+            peak_vram_mb: 0.0,
+            ram_mb: 0.0,
+            kv_cache_desc: "f16".to_string(),
+            e3_score: 0.0,
+            status: "LOAD_FAILED".to_string(),
+            samples_count: 1,
+            tps_samples: Vec::new(),
+            ceiling_tps: None,
+            ceiling_pct: None,
+        };
+        vault.record_hardware_profile(&fail_hw).await.expect("record fail");
+
+        let synced = vault.recalculate_and_sync_task_profiles().await.expect("recalc");
+        assert_eq!(synced, 1, "Only healthy model with tps > 0 should enter task profiles");
+
+        let row_ok = sqlx::query("SELECT tier1_passed, module_type, silicon_cost_index FROM model_registry WHERE model_id = 'healthy-4b'")
+            .fetch_one(&vault.pool)
+            .await
+            .expect("query healthy");
+        assert_eq!(row_ok.get::<i64, _>("tier1_passed"), 1);
+        assert_eq!(row_ok.get::<String, _>("module_type"), "PRIMARY_LLM");
+        assert!(row_ok.get::<Option<f64>, _>("silicon_cost_index").is_some());
+
+        let row_fail = sqlx::query("SELECT tier1_passed, silicon_cost_index FROM model_registry WHERE model_id = 'broken-4b'")
+            .fetch_one(&vault.pool)
+            .await
+            .expect("query broken");
+        assert_eq!(row_fail.get::<i64, _>("tier1_passed"), 0);
+        assert!(row_fail.get::<Option<f64>, _>("silicon_cost_index").is_none());
+
+        let row_cls = sqlx::query("SELECT module_type FROM model_registry WHERE model_id = 'gliclass'")
+            .fetch_one(&vault.pool)
+            .await
+            .expect("query cls");
+        assert_eq!(row_cls.get::<String, _>("module_type"), "CLASSIFIER");
     }
 }
 
