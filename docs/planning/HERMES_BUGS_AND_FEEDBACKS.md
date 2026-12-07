@@ -949,7 +949,16 @@ Nenhum commit/push foi feito por mim — fica com Bruno.
 
 **Concepcoes, pesquisa e hipoteses (fora desta fila):** `docs/decisions/adrs/ADR-035-Retrieval-Semantico-Cofre-Encoder-ptBR-e-Governanca.md` — PROPOSTO, nao ratificado. Este `.md` mantem apenas a fila acionavel.
 
+---
 
+## QUITACAO v0.9.6 — Fundacao Modo Produto (2026-12-06)
 
-
+- **`BUG-001` & `BUG-002`:** Confirmados resolvidos no codigo e cobertos por testes (`ladybug_nodes.canonical_name` / `staging/inbox/`).
+- **`A1` (`tier1_passed`) — RESOLVIDO:** `VaultManager::record_hardware_profile` passa a atualizar `tier1_passed = 1` automaticamente em execucoes validas (`tps > 0` sem `FAIL`/`ERROR`/`ABORT`), alem de corrigir coluna `prompt_id` ausente na criacao de bancos novos (`arena_telemetry`).
+- **`A2` (`module_type`) — RESOLVIDO:** `infer_module_type` classifica `CLASSIFIER`, `PROJECTOR`, `DRAFTER` e `PRIMARY_LLM` diretamente em `sync_models`.
+- **`A3` (`silicon_cost = 6.000` outlier) — RESOLVIDO:** Modelos com `tps <= 0.0` deixam `silicon_cost_index = NULL` e sao removidos/excluidos de `model_task_profiles` e da fronteira de Pareto.
+- **`A9` (`wiki_sync.rs`) — RESOLVIDO:** `sync_obsidian_wiki_to_l3` agora propaga `source_hint` e `data_only_provenance`, bloqueia escapes de symlinks para fora de `wiki/{entities,concepts,summaries,queries}` e removeu nome proprio pessoal hardcoded (`classify_privacy_tier` generica).
+- **Whisper-Quiet SSE & Cache de Config — RESOLVIDO:** `AppState` agora mantem um unico coletor central via `broadcast` (zero polling NVML quando ha `0` clientes SSE) e `read_finops_config_limits()` cacheia `souls_config.toml` por `(path, mtime)`.
+- **Pastas Agnósticas, OneDrive Guard & Galeria Pública — RESOLVIDO:** Onda Transversal 1 com gate `11/11` zero `Z:`, suporte NTFS (`VACUUM INTO` + PRAGMAs), `user_notes_dir()` sem dependencia de Obsidian, `recommended_user_models_dir()` desviando de pastas OneDrive, `GET /api/v1/personas/templates` (6 templates publicos) e purga de residuos pessoais em codigo Rust e templates HTML/JS.
+- **Realocados para `v0.9.7` (Silicio Universal) & calibracao Arena:** `A10` (validar `Qwen3-Embedding-0.6B` MRL `384d` contra baseline `multilingual-e5-small` no golden set pt-BR), `A5`, `A7`, `A4` e `A8`.
 

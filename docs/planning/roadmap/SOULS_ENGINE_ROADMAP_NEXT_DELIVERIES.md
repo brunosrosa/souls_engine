@@ -175,7 +175,7 @@ A jornada da versão 0.5.0 até a 1.0.0 é dividida em **Milestones Sequenciais*
 ├───────────────┼──────────────────────────────────┼───────────────────────────────┤
 │ v0.9.5        │ Souls Anthropophagy & Dossiê 360°│ [CONCLUÍDO] ADR-036 + 104Tools│
 ├───────────────┼──────────────────────────────────┼───────────────────────────────┤
-│ v0.9.6        │ Fundação Modo Produto            │ ADR-038, Paths, NTFS & Bugs   │
+│ v0.9.6        │ Fundação Modo Produto            │ [CONCLUÍDO] ADR-038+Paths+NTFS│
 ├───────────────┼──────────────────────────────────┼───────────────────────────────┤
 │ v0.9.7        │ Silício Universal                │ CUDA/Vulkan/CPU + llama Auto  │
 ├───────────────┼──────────────────────────────────┼───────────────────────────────┤
@@ -679,22 +679,23 @@ flowchart LR
 
 ---
 
-### MILESTONE v0.9.6: FUNDAÇÃO MODO PRODUTO (`ADR-038`)
+### MILESTONE v0.9.6: FUNDAÇÃO MODO PRODUTO (`ADR-038`) — **[100% CONCLUÍDO]**
 
 **Meta para o usuário:** *"O Souls funciona em qualquer pasta e disco NTFS, sem nada preso à máquina do criador."*
 
 1. **Governança & Emendas Constitucionais (`ADR-038`):**
    * Oficialização do companion de bandeja desacoplado (`LV1`), diretório canônico de dados agnóstico (`LV4`), exceção controlada **Onda Transversal** (`§2.1`), NTFS cidadão de primeira classe (`§3`), piso mínimo de **16 GB RAM** com RTX 2060m como máquina de referência homologada (`§5`) e separação estrita de conteúdo pessoal.
-2. **Resolvedor Único de Pastas (Onda Transversal 1):**
-   * Criação de `souls_core::paths` (`data_dir()`, `config_path()`, `db_dir()`, `logs_dir()`, `models_dir()`, `runtime_dir()`, `google_dir()`, `workspace_root()`).
+2. **Resolvedor Único de Pastas & Pastas Humanas (Onda Transversal 1):**
+   * Criação de `souls_core::paths` (`data_dir()`, `config_path()`, `db_dir()`, `logs_dir()`, `models_dir()`, `runtime_dir()`, `google_dir()`, `workspace_root()`, além das pastas visíveis `user_documents_dir()`, `user_workspace_dir()`, `user_notes_dir()`, `user_research_dir()`, `recommended_user_models_dir()` e guarda `is_path_inside_onedrive()`).
    * Confinamento de `validate_refs_path` (`souls_core/src/fs.rs`) em dois domínios válidos (`data_dir()` OU `workspace_root()`), removendo privilégio especial de `Z:`.
-   * Substituição de todos os caminhos `Z:` hardcoded em produção, 1 commit atômico por crate (`souls_core` ➔ `souls_memory` ➔ `souls_inference_runtime` ➔ `souls_llm_local_arena` ➔ `souls_llm_cloud_arena` ➔ `souls_server`), com **teste-guarda automático** falhando se reaparecer `Z:` fora de testes.
+   * Substituição de todos os caminhos `Z:` hardcoded em produção nas 11 crates (`souls_core` ➔ `souls_memory` ➔ `souls_inference_runtime` ➔ `souls_llm_local_arena` ➔ `souls_llm_cloud_arena` ➔ `souls_server`), com **teste-guarda automático 11/11** (`no_hardcoded_z_drive_gate`) falhando se reaparecer `Z:` fora de testes.
 3. **Sistema de Arquivos Adaptativo (NTFS + ReFS):**
-   * Detecção dinâmica de volume via `GetVolumeInformationW`: ReFS Block Cloning apenas em ReFS; em NTFS padrão, snapshots via `VACUUM INTO` / cópia atômica segura e PRAGMAs SQLite de alta vazão (`synchronous=NORMAL`, `mmap_size=268435456`, `temp_store=MEMORY`, `busy_timeout=5000`).
-4. **Quitação de Dívida de Uso Real & CPU Ociosa:**
-   * Correção de `BUG-001` (`name` vs `canonical_name`), `BUG-002` (`staging/inbox/`), eliminação de leitura repetida de TOML em SSE (`/api/v1/telemetry/stream`), triagem dos itens `A1–A10` em `HERMES_BUGS_AND_FEEDBACKS.md` (incluindo avaliação do encoder pt-BR `A10`) e piloto real de `FEEDBACK-001/002` (inferência local + `delegate_task` local).
-5. **Separação do Conteúdo Pessoal:**
-   * Templates públicos limpos de personas (*Assistente Pessoal*, *Estudos & Pesquisa*, *Trabalho & Projetos*), removendo perfis, cofres e contas pessoais do pacote distribuível.
+   * Detecção dinâmica de volume via `GetVolumeInformationW`: ReFS Block Cloning apenas em ReFS; em NTFS padrão, snapshots via `VACUUM INTO` (`create_atomic_db_snapshot`) e PRAGMAs SQLite de alta vazão (`synchronous=NORMAL`, `mmap_size=268435456`, `temp_store=MEMORY`, `busy_timeout=5000`).
+4. **Quitação de Dívida Real, Itens `A1–A3`/`A9` & Whisper-Quiet SSE:**
+   * Confirmação de `BUG-001` e `BUG-002` resolvidos; correção de `A1` (`tier1_passed`), `A2` (`infer_module_type`), `A3` (exclusão de `tps <= 0.0` sem outlier `6.000` + coluna `prompt_id` em bancos novos) e `A9` (`wiki_sync` com `source_hint`, `data_only_provenance`, guarda contra escape de symlinks para `raw/`/`staging/` e remoção de nomes pessoais).
+   * **Whisper-Quiet SSE:** hub único de broadcast em `AppState` compartilhado entre abas (idle zero-polling com 0 clientes) + cache de `souls_config.toml` por `(path, mtime)`.
+5. **Notas sem Obsidian & Galeria Pública de Personalidades:**
+   * Padrão de notas alterado de `OneDrive\Documentos\Obsidian DB` para `Documentos\Souls Engine\Notas` (Markdown simples), exposto em `GET /api/v1/personas/templates` com **6 templates públicos** (*Assistente Pessoal* + 5 1-clique) e purga de resíduos pessoais em Rust e templates HTML/JS.
 
 ---
 
@@ -708,8 +709,9 @@ flowchart LR
    * Classificação em *Modo CPU (16 GB+)*, *GPU Integrada / Memória Compartilhada (Vulkan)*, *GPU Dedicada 4–6 GB (referência)*, *GPU Dedicada 8–12 GB* e *GPU Topo de Linha 16 GB+*, ajustando automaticamente quantização, camadas na GPU (`-ngl`), orçamento de contexto e teto de memória.
 3. **Gerenciador Automático de `llama.cpp`:**
    * Download automático da variante correta (**CUDA 12**, **Vulkan** ou **CPU AVX2**) das Releases oficiais para `<data_dir>/runtime/` com verificação SHA-256 e versão pinada/atualizável pelo painel (pasta do Hermes apenas como fallback).
-4. **Watchdog Agnóstico & Starter Packs Curados:**
+4. **Watchdog Agnóstico, Starter Packs & Encoder PT-BR (`A10`/`A5`/`A7`):**
    * Generalização do teto seguro de memória para qualquer fabricante/CPU e pacotes iniciais curados por faixa (modelo principal PT-BR + mini-worker CPU + embedding + voz opcional), exibindo tamanho, licença e retomada HTTP Range antes do download.
+   * **Validação Empírica `A10` (Encoder PT-BR):** validar `Qwen3-Embedding-0.6B` com `dimensions=384` (MRL, Apache-2.0, drop-in compatível com `VECTOR_DIMENSION = 384` de `lancedb.rs` sem migração de schema) no golden set pt-BR tendo `multilingual-e5-small` como baseline, além da separação de utilitários/encoders (`A5`) e A/B de KV cache (`A7`).
 
 ---
 
