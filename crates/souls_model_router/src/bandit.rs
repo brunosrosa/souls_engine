@@ -165,6 +165,10 @@ pub struct RoutingDecision {
     pub dispatch_target: String,
     /// Whether all prompt data stays strictly on local silicon (`Rung1LocalSilicon`).
     pub privacy_safe: bool,
+    /// Whether callers MUST pass text through the reversible pseudonymization customs
+    /// before dispatching to a non-local model (`PrivacyPolicyLevel::Pseudonymized`).
+    #[serde(default)]
+    pub requires_pseudonymization: bool,
     /// Effective minimum capability quality floor enforced during selection.
     pub quality_floor_applied: f64,
 }
@@ -410,7 +414,7 @@ impl ParetoBanditRouter {
                 && !is_synthetic_placeholder_arm(&m.model_id)
                 && !m.model_id.starts_with("cli/")
         });
-        let strict_local = task.is_strict_local();
+        let privacy_level = task.privacy_policy_level();
         let quality_floor = task.effective_min_quality_floor();
 
         struct EvaluatedCandidate {
@@ -451,7 +455,8 @@ impl ParetoBanditRouter {
             );
 
             // Strict local privacy gate: block Rungs 2..=5 completely
-            if strict_local && !rung.is_strict_local_safe() {
+            // Privacy gate across Standard / Pseudonymized (blocks :free) / LocalOnly (blocks all cloud)
+            if !rung.is_allowed_under_privacy(privacy_level) {
                 continue;
             }
 
@@ -637,6 +642,9 @@ impl ParetoBanditRouter {
                     requires_human_approval,
                     dispatch_target: rung.dispatch_target().to_string(),
                     privacy_safe: rung.is_strict_local_safe(),
+                    requires_pseudonymization: privacy_level
+                        == souls_protocol::PrivacyPolicyLevel::Pseudonymized
+                        && rung != CostLadderRung::Rung1LocalSilicon,
                     quality_floor_applied: quality_floor,
                 },
             });
@@ -720,7 +728,7 @@ impl ParetoBanditRouter {
                 && !is_synthetic_placeholder_arm(&m.model_id)
                 && !m.model_id.starts_with("cli/")
         });
-        let strict_local = task.is_strict_local();
+        let privacy_level = task.privacy_policy_level();
         let quality_floor = task.effective_min_quality_floor();
 
         let total_tokens = task.total_projected_tokens();
@@ -742,7 +750,8 @@ impl ParetoBanditRouter {
                 model.cost_input_per_m,
                 model.cost_output_per_m,
             );
-            if strict_local && !rung.is_strict_local_safe() {
+            // Privacy gate across Standard / Pseudonymized (blocks :free) / LocalOnly (blocks all cloud)
+            if !rung.is_allowed_under_privacy(privacy_level) {
                 continue;
             }
 
@@ -1033,5 +1042,103 @@ mod tests {
             .unwrap();
         assert!(prior.alpha.is_finite() && prior.beta.is_finite());
         assert_eq!(prior.cumulative_reward, 0.0);
+    }
+
+    #[tokio::test]
+    async fn test_three_level_privacy_blocks_free_cloud_under_pseudonymized() {
+        let pool = create_in_memory_sqlite_pool().await.unwrap();
+        ensure_router_tables(&pool).await.unwrap();
+
+        let free_cloud = ModelRecord {
+            model_id: "openrouter:meta-llama/llama-3.3-70b-instruct:free".to_string(),
+            provider_type: "CLOUD".to_string(),
+            vram_base_mb: 0,
+            kv_cache_cost_per_k: 0,
+            max_context_window: 131_072,
+            specialty_tags: "cloud,general,openrouter,free".to_string(),
+            score_lmarena: 1310,
+            cost_input_per_m: 0.0,
+            cost_output_per_m: 0.0,
+            is_active: true,
+            ema_latency_ms: 800,
+            success_rate_ema: 0.95,
+        };
+        let paid_cloud = ModelRecord {
+            model_id: "openai/gpt-4o-mini".to_string(),
+            provider_type: "CLOUD".to_string(),
+            vram_base_mb: 0,
+            kv_cache_cost_per_k: 0,
+            max_context_window: 128_000,
+            specialty_tags: "cloud,general".to_string(),
+            score_lmarena: 1290,
+            cost_input_per_m: 0.15,
+            cost_output_per_m: 0.60,
+            is_active: true,
+            ema_latency_ms: 650,
+            success_rate_ema: 0.98,
+        };
+        let local_arm = ModelRecord {
+            model_id: "qwen2.5-0.5b-instruct-q4-k-m".to_string(),
+            provider_type: "LOCAL".to_string(),
+            vram_base_mb: 0,
+            kv_cache_cost_per_k: 0,
+            max_context_window: 32_768,
+            specialty_tags: "cpu,general".to_string(),
+            score_lmarena: 1080,
+            cost_input_per_m: 0.0,
+            cost_output_per_m: 0.0,
+            is_active: true,
+            ema_latency_ms: 500,
+            success_rate_ema: 0.92,
+        };
+
+        upsert_model(&pool, &free_cloud).await.unwrap();
+        upsert_model(&pool, &paid_cloud).await.unwrap();
+        upsert_model(&pool, &local_arm).await.unwrap();
+
+        let router = ParetoBanditRouter::new_for_testing(pool.clone(), 55.0, 2_000)
+            .await
+            .unwrap();
+
+        let prev_openai = std::env::var("OPENAI_API_KEY").ok();
+        let prev_openrouter = std::env::var("OPENROUTER_API_KEY").ok();
+        std::env::set_var("OPENAI_API_KEY", "sk-test-pseudonymized-only");
+        std::env::set_var("OPENROUTER_API_KEY", "sk-or-test-pseudonymized-only");
+
+        let mut pseudo_task = TaskContext::new("pseudo_test", "sess_pseudo", "general", 1_000, 300);
+        pseudo_task.privacy_tier = Some("pseudonymized".to_string());
+
+        let chain = router.resolve_fallback_chain(&pseudo_task, 5).await.unwrap();
+        assert!(
+            chain.execution_order().all(|c| !c.model_id.contains(":free")),
+            "Fallback chain under pseudonymized must never include :free models: {chain:?}"
+        );
+
+        let decision = router.route_task(&pseudo_task).await.unwrap();
+        assert!(
+            !decision.model_id.contains(":free"),
+            "Primary decision under pseudonymized must never select :free model: {}",
+            decision.model_id
+        );
+        if decision.cost_ladder_rung == CostLadderRung::Rung1LocalSilicon {
+            assert!(!decision.requires_pseudonymization);
+        } else {
+            assert!(decision.requires_pseudonymization);
+        }
+
+        let mut local_task = TaskContext::new("local_test", "sess_local", "general", 1_000, 300);
+        local_task.privacy_tier = Some("local_only".to_string());
+        let local_decision = router.route_task(&local_task).await.unwrap();
+        assert_eq!(local_decision.cost_ladder_rung, CostLadderRung::Rung1LocalSilicon);
+        assert!(!local_decision.requires_pseudonymization);
+
+        match prev_openai {
+            Some(v) => std::env::set_var("OPENAI_API_KEY", v),
+            None => std::env::remove_var("OPENAI_API_KEY"),
+        }
+        match prev_openrouter {
+            Some(v) => std::env::set_var("OPENROUTER_API_KEY", v),
+            None => std::env::remove_var("OPENROUTER_API_KEY"),
+        }
     }
 }

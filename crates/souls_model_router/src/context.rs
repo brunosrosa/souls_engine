@@ -135,12 +135,22 @@ impl TaskContext {
         self
     }
 
+    /// Resolves the 3-level privacy policy (`Standard`, `Pseudonymized`, `LocalOnly`).
+    ///
+    /// Legacy alias `"strict_local"` maps to `PrivacyPolicyLevel::LocalOnly` via
+    /// `PrivacyPolicyLevel::parse_str`. Defaults to `Standard` when unset.
+    #[inline]
+    pub fn privacy_policy_level(&self) -> souls_protocol::PrivacyPolicyLevel {
+        self.privacy_tier
+            .as_deref()
+            .map(souls_protocol::PrivacyPolicyLevel::parse_str)
+            .unwrap_or(souls_protocol::PrivacyPolicyLevel::Standard)
+    }
+
     /// Returns `true` when strict local-only privacy enforcement is requested.
     #[inline]
     pub fn is_strict_local(&self) -> bool {
-        self.privacy_tier
-            .as_deref()
-            .is_some_and(|p| p.eq_ignore_ascii_case("strict_local") || p.eq_ignore_ascii_case("local_only"))
+        self.privacy_policy_level() == souls_protocol::PrivacyPolicyLevel::LocalOnly
     }
 
     /// Computes effective minimum capability quality floor ("dar conta do recado").

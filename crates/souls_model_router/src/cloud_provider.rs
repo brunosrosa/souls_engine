@@ -57,6 +57,25 @@ impl CostLadderRung {
     pub fn is_strict_local_safe(self) -> bool {
         matches!(self, Self::Rung1LocalSilicon)
     }
+
+    /// Enforces the 3-level privacy policy against FinOps Cost Ladder rungs.
+    ///
+    /// - `Standard`: all rungs permitted.
+    /// - `Pseudonymized`: local + paid/enterprise cloud permitted; `:free` community
+    ///   endpoints (`Rung3CloudFree`) are strictly blocked to avoid data training/logging.
+    /// - `LocalOnly`: strictly local silicon (`Rung1LocalSilicon`) only.
+    #[inline]
+    pub fn is_allowed_under_privacy(self, level: souls_protocol::PrivacyPolicyLevel) -> bool {
+        match level {
+            souls_protocol::PrivacyPolicyLevel::Standard => true,
+            souls_protocol::PrivacyPolicyLevel::Pseudonymized => {
+                !matches!(self, Self::Rung3CloudFree)
+            }
+            souls_protocol::PrivacyPolicyLevel::LocalOnly => {
+                matches!(self, Self::Rung1LocalSilicon)
+            }
+        }
+    }
 }
 
 /// Classifies a `model_registry` entry into its canonical 5-rung Cost Ladder position.
