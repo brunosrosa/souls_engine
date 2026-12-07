@@ -339,10 +339,16 @@ pub fn user_workspace_dir() -> PathBuf {
     user_documents_dir().join("Souls Engine")
 }
 
-/// Default human-visible personal notes directory (`.../Souls Engine/Notas`).
-/// Works out of the box with plain Markdown files (no Obsidian required).
+/// Default human-visible personal LLM Wiki directory (`.../Souls Engine/LLM Wiki`).
+/// Compatible with Hermes Agent `llm-wiki` skill, Obsidian Bases (`.base`), and Souls L3 sync.
+pub fn user_llm_wiki_dir() -> PathBuf {
+    user_workspace_dir().join("LLM Wiki")
+}
+
+/// Default human-visible personal notes directory (`.../Souls Engine/LLM Wiki`).
+/// Kept as a backwards-compatible alias for [`user_llm_wiki_dir`].
 pub fn user_notes_dir() -> PathBuf {
-    user_workspace_dir().join("Notas")
+    user_llm_wiki_dir()
 }
 
 /// Default human-visible deep research reports directory (`.../Souls Engine/Pesquisas`).
@@ -648,7 +654,8 @@ mod tests {
     fn test_user_notes_and_research_dirs_live_under_user_workspace() {
         let ws = user_workspace_dir();
         assert!(ws.ends_with("Souls Engine"));
-        assert_eq!(user_notes_dir(), ws.join("Notas"));
+        assert_eq!(user_llm_wiki_dir(), ws.join("LLM Wiki"));
+        assert_eq!(user_notes_dir(), user_llm_wiki_dir());
         assert_eq!(user_research_dir(), ws.join("Pesquisas"));
     }
 }

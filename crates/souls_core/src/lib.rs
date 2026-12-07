@@ -15,6 +15,7 @@ pub mod context_lean;
 pub mod error;
 pub mod file_locker;
 pub mod fs;
+pub mod llm_wiki;
 pub mod logging;
 pub mod panic;
 pub mod paths;
@@ -48,8 +49,8 @@ pub use fs::{
 pub use paths::{
     config_dir, config_path, data_dir, db_dir, default_log_file_path, google_dir,
     google_vault_path, is_path_inside_onedrive, logs_dir, memory_db_path, models_dir,
-    recommended_user_models_dir, runtime_dir, spool_dir, user_documents_dir, user_notes_dir,
-    user_research_dir, user_workspace_dir, workspace_root,
+    recommended_user_models_dir, runtime_dir, spool_dir, user_documents_dir, user_llm_wiki_dir,
+    user_notes_dir, user_research_dir, user_workspace_dir, workspace_root,
 };
 pub use logging::{
     init_tracing, init_tracing_with_mpsc, sanitize_terminal_buffer, LogCommand, MpscBatchLogConfig,
