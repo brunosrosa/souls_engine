@@ -405,7 +405,7 @@ pub fn is_valid_luhn(raw: &str) -> bool {
         sum += val;
         double = !double;
     }
-    sum % 10 == 0
+    sum.is_multiple_of(10)
 }
 
 #[derive(Debug, Clone)]
@@ -550,7 +550,7 @@ impl ReversiblePseudonymizer {
         }
 
         let mut pairs: Vec<(&String, &String)> = self.tag_to_original.iter().collect();
-        pairs.sort_by(|a, b| b.0.len().cmp(&a.0.len()));
+        pairs.sort_by_key(|a| std::cmp::Reverse(a.0.len()));
 
         let mut out = text.to_string();
         for (tag, original) in &pairs {

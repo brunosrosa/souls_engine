@@ -21,6 +21,7 @@ pub mod panic;
 pub mod paths;
 pub mod pii_redactor;
 pub mod research;
+pub mod resource_governor;
 pub mod google_bridge;
 pub mod harness;
 pub mod sandbox;
@@ -60,6 +61,9 @@ pub use panic::{run_safe_sync, run_safe_task};
 pub use pii_redactor::{
     is_valid_cnpj, is_valid_cpf, is_valid_luhn, load_local_privacy_aliases, PiiRedactor,
     PseudonymSessionStore, PseudonymizerConfig, ReversiblePseudonymizer,
+};
+pub use resource_governor::{
+    BackgroundWorkClass, HostResourceGovernor, ResourceGovernorConfig,
 };
 pub use sandbox::{
     run_sandboxed_command, run_sandboxed_shell, CommandSafetyFilter, OutputTruncationPolicy,

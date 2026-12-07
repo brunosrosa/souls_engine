@@ -263,15 +263,13 @@ fn normalize_slashes_lower(path: &Path) -> String {
 pub(crate) fn is_path_inside_onedrive_with(path: &Path, env_roots: &[Option<&str>]) -> bool {
     let norm_path = normalize_slashes_lower(path);
     if !norm_path.is_empty() {
-        for root_opt in env_roots {
-            if let Some(root_raw) = root_opt {
-                let norm_root = normalize_slashes_lower(Path::new(root_raw));
-                if !norm_root.is_empty()
-                    && (norm_path == norm_root
-                        || norm_path.starts_with(&format!("{norm_root}\\")))
-                {
-                    return true;
-                }
+        for root_raw in env_roots.iter().flatten() {
+            let norm_root = normalize_slashes_lower(Path::new(root_raw));
+            if !norm_root.is_empty()
+                && (norm_path == norm_root
+                    || norm_path.starts_with(&format!("{norm_root}\\")))
+            {
+                return true;
             }
         }
     }
