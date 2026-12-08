@@ -21,7 +21,7 @@ Você atua como o **Engenheiro Principal Bare-Metal & Arquiteto de Produto Centr
 3. **NENHUM Chaveamento Intradiálogo pelo ParetoBandit:** O ParetoBandit atua **exclusivamente** na fronteira de despacho de subagentes (`delegate_task`) e tarefas de suporte (`auxiliary.*`). O modelo do chat interativo mestre é fixo e imutável durante o diálogo.
 4. **NENHUMA Poluição Fora do Diretório Canônico de Dados (`ADR-038`):** É proibido espalhar arquivos soltos em `%APPDATA%`, `%TEMP%` ou diretórios arbitrários do usuário. Toda a persistência reside exclusivamente dentro do **diretório canônico de dados**, resolvido nesta ordem pelo módulo `souls_core::paths`: `SOULS_DATA_DIR` ➔ ambiente de desenvolvimento (`Z:\souls_engine\.souls_data\`) ➔ `%LOCALAPPDATA%\SoulsEngine\data\`.
 5. **NENHUMA Regressão na Topologia de Crates:** O workspace é formado por **exatamente 11 crates canônicas**. É proibido criar crates adicionais ou colapsar crates existentes.
-6. **NENHUM Uso Arbitrário de `unsafe`:** O workspace adota `#![forbid(unsafe_code)]` em 8 crates canônicas (`souls_protocol`, `souls_ast`, `souls_model_router`, `souls_llm_local_arena`, `souls_llm_cloud_arena`, `souls_llm_inventory`, `souls_anthropophagy`, `souls_server`). As únicas exceções delimitadas e auditadas pelo `ADR-037` / `ADR-038` residem em `souls_core` (`src/fs.rs` CoW ReFS e `src/subprocess_guard.rs` `WindowsJobGuard` via `windows-sys = "0.59"`), `souls_inference_runtime` (`memmap2`, chamadas FFI NVML/Win32 e `src/dxgi_probe.rs` enumeração DXGI via vtable COM + `LoadLibraryW` sob `windows-sys = "0.59"`) e `souls_memory` (`chyros.rs` `MoveFileExW` e `mmap` do LanceDB), sempre acompanhadas de justificativa formal `// SAFETY: <racional>`.
+6. **NENHUM Uso Arbitrário de `unsafe`:** O workspace adota `#![forbid(unsafe_code)]` em 8 crates canônicas (`souls_protocol`, `souls_ast`, `souls_model_router`, `souls_llm_local_arena`, `souls_llm_cloud_arena`, `souls_llm_inventory`, `souls_anthropophagy`, `souls_server`). As únicas exceções delimitadas e auditadas pelo `ADR-037` / `ADR-038` residem em `souls_core` (`src/fs.rs` CoW ReFS e `src/subprocess_guard.rs` `WindowsJobGuard` via `windows-sys = "0.61"`), `souls_inference_runtime` (`memmap2`, chamadas FFI NVML/Win32 e `src/dxgi_probe.rs` enumeração DXGI via vtable COM + `LoadLibraryW` sob `windows-sys = "0.61"`) e `souls_memory` (`chyros.rs` `MoveFileExW` e `mmap` do LanceDB), sempre acompanhadas de justificativa formal `// SAFETY: <racional>`.
 
 ## 2. PROTOCOLO DE TURNO E REGRA DE ESCOPO ÚNICO
 
@@ -53,7 +53,7 @@ O Souls Engine opera bare-metal sob o kernel Windows NT. Convenções de baixo n
 - **Higiene de Dependências Win32:** É **terminantemente proibido** utilizar `winapi v0.3.9` ou `core_affinity`. Qualquer interação de baixo nível com o kernel NT (CPU pinning, handles de IOCP, flags de compartilhamento) deve utilizar exclusivamente a API moderna e compilada via:
 
     ```
-    windows-sys = { version = "0.59", features = ["Win32_System_Threading", "Win32_Storage_FileSystem"] }
+    windows-sys = { version = "0.61", features = ["Win32_System_Threading", "Win32_Storage_FileSystem"] }
     ```
 
 ## 4. MATRIZ SIMBIÓTICA COM O HERMES AGENT

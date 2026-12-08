@@ -26,7 +26,7 @@ tokio = { version = "1.40", features = ["full"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 async-trait = "0.1"
-thiserror = "1.0"
+thiserror = "2"
 regex = "1.10"
 
 # Serialização
@@ -35,7 +35,7 @@ serde_json = "1.0"
 
 # Web e Protocolos (Axum para MCP HTTP/SSE e REST)
 axum = { version = "0.7", features = ["macros"] }
-tower-http = { version = "0.5", features = ["cors", "trace"] }
+tower-http = { version = "0.6", features = ["cors", "trace"] }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 chrono = { version = "0.4", features = ["serde"] }
 comfy-table = "7.1"
@@ -48,6 +48,7 @@ dashmap = "6.1"
 memmap2 = "0.9"
 sha2 = "0.10"
 tiktoken = "3.1.4"
+windows-sys = { version = "0.61" }
 
 # Testes & Isolamento
 tempfile = "3.10"
