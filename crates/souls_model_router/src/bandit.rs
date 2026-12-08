@@ -425,7 +425,7 @@ impl ParetoBanditRouter {
         }
 
         let mut evaluated: Vec<EvaluatedCandidate> = Vec::new();
-        let mut rng = rand::thread_rng();
+        let mut rng = rand::rng();
         let mut excluded_by_context: usize = 0;
         let mut excluded_by_thermal: usize = 0;
         let mut max_active_context_window: u32 = 0;
