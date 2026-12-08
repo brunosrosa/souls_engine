@@ -1,7 +1,7 @@
 //! Universal Windows 11 Hardware Probe (`v0.9.7` / `ADR-038`).
 //!
 //! Enumerates all GPUs (NVIDIA, AMD, Intel dedicated & integrated) via native DXGI
-//! (`LoadLibraryW("dxgi.dll")` + minimal COM ABI vtable using `windows-sys = "0.59"`),
+//! (`LoadLibraryW("dxgi.dll")` + minimal COM ABI vtable using `windows-sys = "0.61"`),
 //! with Windows Registry fallback, informative NPU detection, disk space probing via
 //! `GetDiskFreeSpaceExW`, and pure `HardwareTier` classification.
 
