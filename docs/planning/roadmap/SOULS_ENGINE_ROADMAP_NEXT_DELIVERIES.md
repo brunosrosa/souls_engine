@@ -744,6 +744,9 @@ flowchart LR
      4. **Teste Prático Real no Daemon Vivo** (executado no navegador com print e veredito `OK`).
 4. **Base i18n (`pt-BR` ➔ `en`) & Modularização JS:**
    * Extração de textos da interface para dicionário `pt-BR` preparado para `en` e fatiamento de `dashboard.js` (574 KB) por domínio seguindo o padrão `include_str!` (`ADR-012`).
+5. **Indicador Visual do `HostResourceGovernor` & Calibrações Pendentes (`A4` / `A8`):**
+   * Exibição discreta em linguagem humana (sem jargão interno) do estado do governador de recursos do computador (`Quiet` / `Active` / `HeavyLoad` ➔ livre / ativo / ocupado), CPU/GPU/RAM em tempo real e tarefas em segundo plano represadas, consumindo os campos já entregues na `v0.9.7+1` via `/api/v1/telemetry`, `/api/v1/telemetry/stream` e `/api/v1/harness/overview`.
+   * Fechamento das pendências analíticas registradas em `docs/planning/HERMES_BUGS_AND_FEEDBACKS.md`: calibração `A4` (`Type 2` HardEval) e re-execução ociosa de `A8` na Arena Local.
 
 ---
 
