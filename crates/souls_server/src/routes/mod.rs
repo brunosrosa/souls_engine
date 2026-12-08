@@ -16,6 +16,7 @@ pub mod memory;
 pub mod models;
 pub mod privacy;
 pub mod sessions;
+pub mod studio;
 pub mod switchboard;
 pub mod vision;
 
@@ -326,6 +327,11 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/v1/privacy/pseudonymize", post(privacy::pseudonymize_handler))
         .route("/api/v1/privacy/rehydrate", post(privacy::rehydrate_handler))
         .route("/api/v1/privacy/session/:id", delete(privacy::purge_session_handler))
+        // Dev-only Symbiotic UI Studio Overlay (returns 404 outside dev mode)
+        .route("/api/v1/dev/studio/status", get(studio::studio_status_handler))
+        .route("/api/v1/dev/studio/latest", get(studio::studio_latest_get_handler))
+        .route("/api/v1/dev/studio/snapshot", post(studio::studio_snapshot_post_handler))
+        .route("/dev/studio.js", get(studio::studio_js_handler))
         // Modern Streamable HTTP endpoint (MCP 2025-03-26+)
         .route("/mcp", post(mcp_post_handler).get(mcp_get_handler))
         // Legacy HTTP+SSE endpoints (MCP 2024-11-05)

@@ -175,6 +175,52 @@
       }
     }
 
+    function initDevStudioLoader() {
+      let loading = false;
+      const activateStudio = async () => {
+        if (window.SoulsStudio && typeof window.SoulsStudio.toggle === 'function') {
+          window.SoulsStudio.toggle();
+          return;
+        }
+        if (loading) return;
+        loading = true;
+        try {
+          const res = await fetch('/api/v1/dev/studio/status');
+          if (!res.ok) return;
+          const data = await res.json();
+          if (!data || data.enabled !== true) return;
+          if (!document.getElementById('souls-dev-studio-script')) {
+            const s = document.createElement('script');
+            s.id = 'souls-dev-studio-script';
+            s.src = '/dev/studio.js';
+            document.body.appendChild(s);
+          }
+        } catch (_) {
+        } finally {
+          loading = false;
+        }
+      };
+
+      try {
+        const params = new URLSearchParams(window.location.search || '');
+        if (params.get('studio') === '1') {
+          if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', activateStudio, { once: true });
+          } else {
+            activateStudio();
+          }
+        }
+      } catch (_) {}
+
+      document.addEventListener('keydown', (e) => {
+        if (e.ctrlKey && e.shiftKey && !e.altKey && (e.key === 'e' || e.key === 'E')) {
+          e.preventDefault();
+          activateStudio();
+        }
+      });
+    }
+    initDevStudioLoader();
+
     window.getSoulsUiMode = getSoulsUiMode;
     window.setSoulsUiMode = setSoulsUiMode;
     window.detectHermesEmbedContext = detectHermesEmbedContext;
