@@ -40,6 +40,12 @@ pub const DASHBOARD_HTML: &str = concat!(
     include_str!("settings/subtab_raw.html"),
     include_str!("settings/layout_end.html"),
     "  <script>\n",
+    include_str!("scripts/i18n.js"),
+    "\n",
+    include_str!("scripts/core_nav.js"),
+    "\n",
+    include_str!("scripts/telemetry.js"),
+    "\n",
     include_str!("scripts/dashboard.js"),
     "\n",
     include_str!("scripts/skills_hub.js"),
@@ -68,4 +74,20 @@ pub fn dashboard_html() -> &'static str {
     RENDERED
         .get_or_init(|| DASHBOARD_HTML.replace("{{SOULS_ENGINE_VERSION}}", env!("CARGO_PKG_VERSION")))
         .as_str()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::dashboard_html;
+
+    #[test]
+    fn test_dashboard_html_includes_modular_etapa0_scripts_without_dev_studio() {
+        let html = dashboard_html();
+        assert!(html.contains("window.SOULS_I18N"));
+        assert!(html.contains("getSoulsUiMode"));
+        assert!(html.contains("formatResourceGovernorHuman"));
+        assert!(html.contains("function switchTab("));
+        assert!(html.contains("function updateDashboardMetrics("));
+        assert!(!html.contains("SOULS_DEV_STUDIO_OVERLAY"));
+    }
 }
