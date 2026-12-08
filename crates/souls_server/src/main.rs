@@ -41,9 +41,6 @@ use crate::state::AppState;
 /// Canonical port for the Souls Server headless daemon.
 pub const CANONICAL_SERVER_PORT: u16 = 9123;
 
-/// Resolves data directory based on strict precedence:
-/// 1. CLI flag `--data-dir <path>` or `--data-dir=<path>`
-/// 2. Environment variable `SOULS_DATA_DIR`
 /// Resolves the canonical data directory:
 /// 1. CLI `--data-dir <path>` or `--data-dir=<path>`
 /// 2. `souls_core::paths::data_dir()` (`SOULS_DATA_DIR`, dev `.souls_data`, or `%LOCALAPPDATA%\SoulsEngine\data`)
@@ -382,8 +379,9 @@ async fn main() -> ExitCode {
         }
     });
 
-    // 11. Proactive Google Pulse Heartbeat Loop (checks every 30s if dynamic cadence is due)
+    // 11. Proactive Google Pulse Heartbeat Loop (checks every 30s, governed by HostResourceGovernor)
     let google_for_pulse = Arc::clone(&state.google_hub);
+    let governor_for_pulse = Arc::clone(&state.resource_governor);
     let mut pulse_shutdown = state.subscribe_shutdown();
     tokio::spawn(async move {
         let mut interval = tokio::time::interval(std::time::Duration::from_secs(30));
@@ -393,15 +391,39 @@ async fn main() -> ExitCode {
                 _ = pulse_shutdown.changed() => break,
                 _ = interval.tick() => {
                     let now_ts = chrono::Utc::now().timestamp();
-                    if google_for_pulse.pulse.is_due(now_ts) {
-                        let _ = google_for_pulse.run_proactive_pulse_cycle(false).await;
+                    let is_due = google_for_pulse.pulse.is_due(now_ts);
+                    if is_due {
+                        match governor_for_pulse.evaluate_work(souls_core::BackgroundWorkClass::Standard) {
+                            Ok(()) => {
+                                let _ = google_for_pulse.run_proactive_pulse_cycle(false).await;
+                                governor_for_pulse.clear_deferred("google_proactive_pulse");
+                            }
+                            Err(reason) => {
+                                governor_for_pulse.defer_task("google_proactive_pulse", 5, &reason);
+                            }
+                        }
+                    } else {
+                        let first_is_pulse = governor_for_pulse
+                            .snapshot()
+                            .deferred_tasks
+                            .first()
+                            .is_some_and(|t| t.task_key == "google_proactive_pulse");
+                        if first_is_pulse
+                            && governor_for_pulse
+                                .take_next_deferred_if_ready()
+                                .as_deref()
+                                == Some("google_proactive_pulse")
+                        {
+                            let _ = google_for_pulse.run_proactive_pulse_cycle(false).await;
+                            governor_for_pulse.clear_deferred("google_proactive_pulse");
+                        }
                     }
                 }
             }
         }
     });
 
-    // 12. Cooperative Cognitive Catnap Background Loop (45s heartbeat, round-robin slices)
+    // 12. Cooperative Cognitive Catnap Background Loop (45s heartbeat, governed by HostResourceGovernor)
     state
         .evolutive_harness
         .hydrate_catnap_today_from_db(&state.memory.pool())
@@ -417,17 +439,43 @@ async fn main() -> ExitCode {
                 _ = interval.tick() => {
                     let cfg = state_for_catnap.evolutive_harness.catnap.get_config();
                     let host_idle = crate::routes::harness::sample_host_idle_secs();
-                    if cfg.enabled
+                    let idle_ready = cfg.enabled
                         && state_for_catnap
                             .evolutive_harness
                             .catnap
                             .effective_idle_elapsed_secs(host_idle)
-                            >= cfg.min_idle_secs
-                    {
-                        let _ = state_for_catnap
-                            .evolutive_harness
-                            .run_catnap_micro_slice(&state_for_catnap, None, false)
-                            .await;
+                            >= cfg.min_idle_secs;
+                    if idle_ready {
+                        let gov = &state_for_catnap.resource_governor;
+                        let first_is_catnap = gov
+                            .snapshot()
+                            .deferred_tasks
+                            .first()
+                            .is_some_and(|t| t.task_key == "catnap_micro_slice");
+                        if first_is_catnap {
+                            if gov.take_next_deferred_if_ready().as_deref()
+                                == Some("catnap_micro_slice")
+                            {
+                                let _ = state_for_catnap
+                                    .evolutive_harness
+                                    .run_catnap_micro_slice(&state_for_catnap, None, false)
+                                    .await;
+                                gov.clear_deferred("catnap_micro_slice");
+                            }
+                        } else {
+                            match gov.evaluate_work(souls_core::BackgroundWorkClass::Heavy) {
+                                Ok(()) => {
+                                    let _ = state_for_catnap
+                                        .evolutive_harness
+                                        .run_catnap_micro_slice(&state_for_catnap, None, false)
+                                        .await;
+                                    gov.clear_deferred("catnap_micro_slice");
+                                }
+                                Err(reason) => {
+                                    gov.defer_task("catnap_micro_slice", 3, &reason);
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -452,26 +500,53 @@ async fn main() -> ExitCode {
         }
     });
 
-    // 14. NVML -> ParetoBandit Telemetry Feeder (2s heartbeat, lock-free atomic publish)
+    // 14. Adaptive NVML + Host CPU + RAM -> ParetoBandit & HostResourceGovernor Feeder
+    // Samples every 2s while dashboard/requests are active, backing off to 10s when idle.
     let runtime_for_telemetry = Arc::clone(&state.runtime);
     let router_for_telemetry = Arc::clone(&state.router);
+    let state_for_tel = state.clone();
     let mut telemetry_shutdown = state.subscribe_shutdown();
     tokio::spawn(async move {
-        let mut interval = tokio::time::interval(std::time::Duration::from_secs(2));
+        let mut cpu_sampler = souls_inference_runtime::HostCpuLoadSampler::new();
         loop {
+            let (gpu_temp_c, gpu_util_pct) =
+                if let Ok(mut wd) = runtime_for_telemetry.watchdog().lock() {
+                    wd.sample_once();
+                    let snap = wd.snapshot();
+                    let gpu_util = wd.gpu_utilization_pct();
+                    router_for_telemetry.set_gpu_telemetry(
+                        snap.gpu_temp_c,
+                        snap.vram_allocated_mb,
+                        snap.operational_zone,
+                    );
+                    (snap.gpu_temp_c, gpu_util)
+                } else {
+                    (0.0, 0.0)
+                };
+
+            let (cpu_inst, cpu_ema) = cpu_sampler.sample();
+            let (ram_total_mb, ram_avail_mb) = souls_inference_runtime::query_system_ram_mb();
+            let active_conns = state_for_tel.active_connections();
+            state_for_tel.resource_governor.record_telemetry(
+                cpu_inst,
+                cpu_ema,
+                gpu_util_pct,
+                gpu_temp_c,
+                ram_avail_mb,
+                ram_total_mb,
+                active_conns,
+            );
+
+            let wait_secs = if state_for_tel.telemetry_subscriber_count() > 0
+                || state_for_tel.active_connections() > 0
+            {
+                2
+            } else {
+                10
+            };
             tokio::select! {
                 _ = telemetry_shutdown.changed() => break,
-                _ = interval.tick() => {
-                    if let Ok(mut wd) = runtime_for_telemetry.watchdog().lock() {
-                        wd.sample_once();
-                        let snap = wd.snapshot();
-                        router_for_telemetry.set_gpu_telemetry(
-                            snap.gpu_temp_c,
-                            snap.vram_allocated_mb,
-                            snap.operational_zone,
-                        );
-                    }
-                }
+                _ = tokio::time::sleep(std::time::Duration::from_secs(wait_secs)) => {}
             }
         }
     });
@@ -10103,5 +10178,91 @@ telegram:
             "Inline style attributes found in HTML templates: {:?}",
             violations
         );
+    }
+
+    #[tokio::test]
+    async fn test_wave_d_telemetry_cache_and_resource_governor_wiring() {
+        let state = create_test_state().await;
+        state
+            .resource_governor
+            .record_telemetry(22.5, 22.5, 18.0, 50.0, 12_000, 32_000, 0);
+        let app = build_router(state.clone());
+
+        assert!(
+            state
+                .get_cached_telemetry_slow(std::time::Duration::from_secs(15))
+                .await
+                .is_none()
+        );
+
+        let resp1 = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/v1/telemetry")
+                    .method("GET")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resp1.status(), StatusCode::OK);
+        let json1: serde_json::Value = serde_json::from_slice(
+            &to_bytes(resp1.into_body(), usize::MAX).await.unwrap(),
+        )
+        .unwrap();
+        assert!((json1["host_cpu_load_pct"].as_f64().unwrap() - 22.5).abs() < 0.01);
+        assert!((json1["gpu_util_pct"].as_f64().unwrap() - 18.0).abs() < 0.01);
+        assert!(json1["resource_governor"]["pressure_state"].is_string());
+        assert!(json1["resource_governor"]["deferred_tasks"].is_array());
+        assert!(
+            state
+                .get_cached_telemetry_slow(std::time::Duration::from_secs(15))
+                .await
+                .is_some()
+        );
+
+        // Live governor fields update immediately while slow cache remains populated
+        state
+            .resource_governor
+            .record_telemetry(64.0, 41.0, 72.0, 61.0, 10_000, 32_000, 0);
+        let resp2 = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/v1/telemetry")
+                    .method("GET")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resp2.status(), StatusCode::OK);
+        let json2: serde_json::Value = serde_json::from_slice(
+            &to_bytes(resp2.into_body(), usize::MAX).await.unwrap(),
+        )
+        .unwrap();
+        assert!((json2["host_cpu_load_pct"].as_f64().unwrap() - 64.0).abs() < 0.01);
+        assert!((json2["gpu_util_pct"].as_f64().unwrap() - 72.0).abs() < 0.01);
+        assert_eq!(json2["resource_governor"]["pressure_state"], "heavy_load");
+
+        // Harness overview must expose resource_governor and real host EMA CPU (not hardcoded 8.0)
+        let resp_ov = app
+            .oneshot(
+                Request::builder()
+                    .uri("/api/v1/harness/overview")
+                    .method("GET")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resp_ov.status(), StatusCode::OK);
+        let json_ov: serde_json::Value = serde_json::from_slice(
+            &to_bytes(resp_ov.into_body(), usize::MAX).await.unwrap(),
+        )
+        .unwrap();
+        assert!((json_ov["summary"]["host_cpu_ema_pct"].as_f64().unwrap() - 41.0).abs() < 0.01);
+        assert_eq!(json_ov["resource_governor"]["pressure_state"], "heavy_load");
     }
 }

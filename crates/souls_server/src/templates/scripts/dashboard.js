@@ -370,7 +370,8 @@
     window.showToast = showToast;
 
     // 1. FETCH TELEMETRIA & MASTER BRAIN
-    async function fetchTelemetry() {
+    async function fetchTelemetry(force = false) {
+      if (!force && document.hidden) return;
       try {
         const res = await fetch('/api/v1/telemetry');
         if (res.ok) {
@@ -3510,7 +3511,7 @@
 
         if (resHealth.ok) {
           switchboardHealthData = await resHealth.json();
-          const totalToolsFallback = (cachedToolsData && cachedToolsData.length) || 104;
+          const totalToolsFallback = (cachedToolsData && cachedToolsData.length) || 105;
           const sbTotalTools = switchboardHealthData.total_tools || totalToolsFallback;
           const sbTotalSkills = switchboardHealthData.total_skills || 19;
           const tabBadge = document.getElementById('badge-switchboard-tools-count');
@@ -3749,7 +3750,7 @@
           if (summaryElem) summaryElem.textContent = `${d.matched_count} ferramentas projetadas para o contexto`;
 
           // Economia estimada de tokens
-          const totalTools = (switchboardHealthData && switchboardHealthData.total_tools) || (cachedToolsData && cachedToolsData.length) || 104;
+          const totalTools = (switchboardHealthData && switchboardHealthData.total_tools) || (cachedToolsData && cachedToolsData.length) || 105;
           const count = d.matched_count || (d.tools ? d.tools.length : 5);
           const savedCount = Math.max(0, totalTools - count);
           const tokensSaved = savedCount * 110;
@@ -7930,7 +7931,7 @@
     }
 
     // ========================================================
-    // 6.1. CATÁLOGO DE FERRAMENTAS MCP NATIVAS (104 TOOLS)
+    // 6.1. CATÁLOGO DE FERRAMENTAS MCP NATIVAS (105 TOOLS)
     // ========================================================
     let cachedToolsData = [];
     let currentToolsNamespace = 'all';
@@ -9713,7 +9714,8 @@ interval_minutes = ${getNum('cfg-obsidian-interval-min', 30)}
       }
     }
 
-    async function fetchSubAgentSessions() {
+    async function fetchSubAgentSessions(force = false) {
+      if (!force && document.hidden) return;
       try {
         const res = await fetch('/api/v1/sessions/subagents');
         if (!res.ok) return;
@@ -10978,8 +10980,15 @@ interval_minutes = ${getNum('cfg-obsidian-interval-min', 30)}
       }
 
       if (!window.location.search.includes('no_sse')) {
-        setInterval(fetchTelemetry, 3000);
-        setInterval(fetchSubAgentSessions, 8000);
+        const telemetryPollMs = telemetryEventSource ? 30000 : 10000;
+        setInterval(() => fetchTelemetry(), telemetryPollMs);
+        setInterval(() => fetchSubAgentSessions(), 15000);
+        document.addEventListener('visibilitychange', () => {
+          if (!document.hidden) {
+            fetchTelemetry(true);
+            fetchSubAgentSessions(true);
+          }
+        });
       }
     });
 

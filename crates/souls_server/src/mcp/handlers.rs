@@ -1130,7 +1130,7 @@ pub async fn handle_semantic_search(
     if query_vector.is_none() && !query.trim().is_empty() {
         if let Ok(Ok(vec)) = tokio::time::timeout(
             std::time::Duration::from_secs(12),
-            state.embedding_server.embed_single(query),
+            state.embedding_server.embed_query(query),
         )
         .await
         {

@@ -155,6 +155,9 @@ pub struct AppState {
     pub anthropophagy: Arc<crate::anthropophagy_hub::AnthropophagyService>,
     pub pseudonym_store: Arc<PseudonymSessionStore>,
     pub embedding_server: Arc<ManagedEmbeddingServer>,
+    pub resource_governor: Arc<souls_core::HostResourceGovernor>,
+    telemetry_slow_cache: Arc<tokio::sync::RwLock<Option<(Instant, serde_json::Value)>>>,
+    state_ro_pool: Arc<tokio::sync::RwLock<Option<(PathBuf, sqlx::SqlitePool)>>>,
     vault_ro_pool: Arc<tokio::sync::RwLock<Option<(PathBuf, sqlx::SqlitePool)>>>,
     shutdown_tx: Arc<tokio::sync::watch::Sender<bool>>,
     shutdown_rx: tokio::sync::watch::Receiver<bool>,
@@ -195,6 +198,9 @@ impl AppState {
             anthropophagy,
             pseudonym_store: Arc::new(PseudonymSessionStore::new()),
             embedding_server: Arc::new(ManagedEmbeddingServer::default()),
+            resource_governor: Arc::new(souls_core::HostResourceGovernor::default()),
+            telemetry_slow_cache: Arc::new(tokio::sync::RwLock::new(None)),
+            state_ro_pool: Arc::new(tokio::sync::RwLock::new(None)),
             vault_ro_pool: Arc::new(tokio::sync::RwLock::new(None)),
             shutdown_tx: Arc::new(shutdown_tx),
             shutdown_rx,
@@ -254,6 +260,13 @@ impl AppState {
 
     /// Closes the cached read-only vault SQLite pool during graceful shutdown.
     pub async fn close_vault_ro_pool(&self) {
+        let taken_state = {
+            let mut guard = self.state_ro_pool.write().await;
+            guard.take()
+        };
+        if let Some((_, pool)) = taken_state {
+            pool.close().await;
+        }
         let taken = {
             let mut guard = self.vault_ro_pool.write().await;
             guard.take()
@@ -346,6 +359,51 @@ impl AppState {
             *guard = Some(payload.clone());
         }
         let _ = self.telemetry_tx.send(payload);
+    }
+
+    /// Returns cached slow telemetry aggregates if younger than `ttl`.
+    pub async fn get_cached_telemetry_slow(
+        &self,
+        ttl: std::time::Duration,
+    ) -> Option<serde_json::Value> {
+        let guard = self.telemetry_slow_cache.read().await;
+        guard
+            .as_ref()
+            .filter(|(at, _)| at.elapsed() < ttl)
+            .map(|(_, v)| v.clone())
+    }
+
+    /// Stores slow telemetry aggregates in the TTL cache.
+    pub async fn set_cached_telemetry_slow(&self, val: serde_json::Value) {
+        *self.telemetry_slow_cache.write().await = Some((Instant::now(), val));
+    }
+
+    /// Invalidates slow telemetry cache (after mutations of models/profiles/config).
+    pub async fn invalidate_telemetry_cache(&self) {
+        *self.telemetry_slow_cache.write().await = None;
+    }
+
+    /// Returns a cached read-only SQLite pool for `souls_state.db`.
+    pub async fn get_state_ro_pool(&self, db_path: &Path) -> Result<sqlx::SqlitePool, String> {
+        {
+            let guard = self.state_ro_pool.read().await;
+            if let Some((p, pool)) = guard.as_ref() {
+                if p == db_path && !pool.is_closed() {
+                    return Ok(pool.clone());
+                }
+            }
+        }
+        let conn_str = format!(
+            "sqlite://{}?mode=ro",
+            db_path.to_string_lossy().replace('\\', "/")
+        );
+        let pool = sqlx::sqlite::SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect(&conn_str)
+            .await
+            .map_err(|e| e.to_string())?;
+        *self.state_ro_pool.write().await = Some((db_path.to_path_buf(), pool.clone()));
+        Ok(pool)
     }
 
     /// Returns the number of currently active SSE telemetry subscribers (0 triggers Whisper-Quiet idle).

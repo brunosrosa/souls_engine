@@ -21,7 +21,7 @@ use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{Html, IntoResponse, Json, Response};
 use serde::Deserialize;
 use serde_json::{json, Value};
-use sqlx::{sqlite::SqlitePoolOptions, Row};
+use sqlx::Row;
 use tokio_stream::wrappers::ReceiverStream;
 use tracing::{info, warn};
 
@@ -367,7 +367,7 @@ async fn query_vault_empirical_summary(state: &AppState) -> VaultEmpiricalSummar
     summary
 }
 
-/// Instantaneous silicon telemetry endpoint.
+/// Instantaneous silicon telemetry endpoint (live HW/governor O(1) + 15s cached slow aggregates).
 pub async fn telemetry_handler(State(state): State<AppState>) -> Json<Value> {
     let _guard = state.acquire_passive_connection();
     let limits = read_finops_config_limits();
@@ -419,6 +419,58 @@ pub async fn telemetry_handler(State(state): State<AppState>) -> Json<Value> {
     let cpu_threads = std::thread::available_parallelism()
         .map(|n| n.get())
         .unwrap_or(24);
+    let gov_snap = state.resource_governor.snapshot();
+
+    let slow_payload = match state
+        .get_cached_telemetry_slow(std::time::Duration::from_secs(15))
+        .await
+    {
+        Some(cached) => cached,
+        None => {
+            let computed = compute_telemetry_slow_payload(&state, &limits.vault_path).await;
+            state.set_cached_telemetry_slow(computed.clone()).await;
+            computed
+        }
+    };
+
+    let mut response = json!({
+        "status": "online",
+        "version": format!("v{}", env!("CARGO_PKG_VERSION")),
+        "port": 9123,
+        "uptime_secs": state.uptime_secs(),
+        "active_connections": state.active_connections(),
+        "gpu_temp_c": temp_c,
+        "gpu_temp_preventive_c": limits.gpu_temp_preventive_c,
+        "gpu_temp_throttle_c": limits.gpu_temp_throttle_c,
+        "vram_used_mb": vram_used,
+        "vram_total_mb": vram_total,
+        "vram_limit_mb": limits.vram_hard_limit_mb,
+        "fan_speed": fan_pct,
+        "cpu_fan_rpm": cpu_fan_rpm,
+        "gpu_fan_rpm": gpu_fan_rpm,
+        "gpu_name": gpu_name,
+        "cpu_name": cpu_name,
+        "cooling_mode": if fan_pct == 0 && gpu_fan_rpm == 0 { "Exaustor + CPU (GPU Fan Off)" } else { "Ativo (PWM)" },
+        "power_w": power_w,
+        "operational_zone": zone_str,
+        "cpu_threads": cpu_threads,
+        "host_cpu_load_pct": gov_snap.host_cpu_load_pct,
+        "gpu_util_pct": gov_snap.gpu_util_pct,
+        "resource_governor": gov_snap,
+    });
+
+    if let (Value::Object(ref mut live_map), Value::Object(slow_map)) =
+        (&mut response, slow_payload)
+    {
+        for (k, v) in slow_map {
+            live_map.insert(k, v);
+        }
+    }
+
+    Json(response)
+}
+
+async fn compute_telemetry_slow_payload(state: &AppState, vault_path: &str) -> Value {
 
     let now_epoch = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -526,7 +578,7 @@ pub async fn telemetry_handler(State(state): State<AppState>) -> Json<Value> {
     .ok()
     .flatten();
 
-    let vault_summary = query_vault_empirical_summary(&state).await;
+    let vault_summary = query_vault_empirical_summary(state).await;
     let inventory = souls_llm_local_arena::LocalModelInventory::scan();
     let local_models_count = inventory.list_models().len();
 
@@ -628,15 +680,7 @@ pub async fn telemetry_handler(State(state): State<AppState>) -> Json<Value> {
     // Also include historical telemetry_logs from souls_state.db for annual total if present
     let (legacy_tokens_year, legacy_runs_year) = {
         if state_db.exists() {
-            let s_conn = format!(
-                "sqlite://{}?mode=ro",
-                state_db.to_string_lossy().replace('\\', "/")
-            );
-            if let Ok(spool) = SqlitePoolOptions::new()
-                .max_connections(1)
-                .connect(&s_conn)
-                .await
-            {
+            if let Ok(spool) = state.get_state_ro_pool(&state_db).await {
                 let row_opt = sqlx::query(
                     "SELECT COUNT(*) as cnt, COALESCE(SUM(tokens_in + tokens_out), 0) as toks
                      FROM telemetry_logs
@@ -742,11 +786,10 @@ pub async fn telemetry_handler(State(state): State<AppState>) -> Json<Value> {
         ),
     });
 
-    let (obsidian_raw_count, obsidian_wiki_count) =
-        count_obsidian_vault_notes(&limits.vault_path);
+    let (obsidian_raw_count, obsidian_wiki_count) = count_obsidian_vault_notes(vault_path);
 
     let global_snap = state.memory.snapshots().current_global();
-    let profiles = crate::profiles::get_available_profiles(&state).await;
+    let profiles = crate::profiles::get_available_profiles(state).await;
     let active_profile = profiles
         .iter()
         .find(|p| p.is_active)
@@ -829,27 +872,7 @@ pub async fn telemetry_handler(State(state): State<AppState>) -> Json<Value> {
         80.5
     };
 
-    Json(json!({
-        "status": "online",
-        "version": format!("v{}", env!("CARGO_PKG_VERSION")),
-        "port": 9123,
-        "uptime_secs": state.uptime_secs(),
-        "active_connections": state.active_connections(),
-        "gpu_temp_c": temp_c,
-        "gpu_temp_preventive_c": limits.gpu_temp_preventive_c,
-        "gpu_temp_throttle_c": limits.gpu_temp_throttle_c,
-        "vram_used_mb": vram_used,
-        "vram_total_mb": vram_total,
-        "vram_limit_mb": limits.vram_hard_limit_mb,
-        "fan_speed": fan_pct,
-        "cpu_fan_rpm": cpu_fan_rpm,
-        "gpu_fan_rpm": gpu_fan_rpm,
-        "gpu_name": gpu_name,
-        "cpu_name": cpu_name,
-        "cooling_mode": if fan_pct == 0 && gpu_fan_rpm == 0 { "Exaustor + CPU (GPU Fan Off)" } else { "Ativo (PWM)" },
-        "power_w": power_w,
-        "operational_zone": zone_str,
-        "cpu_threads": cpu_threads,
+    json!({
         "ladybug_nodes": ladybug_nodes,
         "ladybug_edges": ladybug_edges,
         "e3_score": e3_score,
@@ -890,7 +913,7 @@ pub async fn telemetry_handler(State(state): State<AppState>) -> Json<Value> {
             "diaries_count": diaries_count,
             "handoffs_count": handoffs_count,
         }
-    }))
+    })
 }
 
 /// Helper function to inspect the active master brain configured in Hermes Agent config.yaml.
@@ -2471,6 +2494,8 @@ fn build_telemetry_event_json(state: &AppState) -> String {
         }
     };
 
+    let gov = state.resource_governor.snapshot();
+
     json!({
         "status": "online",
         "uptime_secs": state.uptime_secs(),
@@ -2489,6 +2514,10 @@ fn build_telemetry_event_json(state: &AppState) -> String {
         "cooling_mode": if fan_pct == 0 && gpu_fan_rpm == 0 { "Exaustor + CPU (GPU Fan Off)" } else { "Ativo (PWM)" },
         "power_w": power_w,
         "operational_zone": zone_str,
+        "host_cpu_load_pct": gov.host_cpu_load_pct,
+        "gpu_util_pct": gov.gpu_util_pct,
+        "host_pressure_state": gov.pressure_state,
+        "deferred_background_count": gov.deferred_tasks.len(),
     })
     .to_string()
 }
@@ -2840,8 +2869,9 @@ pub struct UpdateConfigRequest {
     pub raw_toml: Option<String>,
 }
 
-/// Atomically persists settings to `Z:\souls_engine\.souls_data\config\souls_config.toml`.
+/// Atomically persists settings to `<data_dir>/config/souls_config.toml`.
 pub async fn post_config_handler(
+    State(state): State<AppState>,
     Json(payload): Json<UpdateConfigRequest>,
 ) -> Json<Value> {
     let p = get_config_file_path();
@@ -2860,6 +2890,7 @@ pub async fn post_config_handler(
     match fs::write(&p, &toml_to_write) {
         Ok(_) => {
             info!("souls_config.toml written atomically at: {:?}", p);
+            state.invalidate_telemetry_cache().await;
             let parsed = parse_toml_to_json(&toml_to_write);
             Json(json!({
                 "status": "success",

@@ -725,6 +725,8 @@ impl EvolutiveHarnessService {
             .filter(|f| f.active && !f.paused_by_coeffect)
             .count();
 
+        let gov_snap = state.resource_governor.snapshot();
+        let host_cpu_pct = gov_snap.host_cpu_ema_pct;
         let gpu_temp_c = {
             let wd = state.runtime.watchdog();
             wd.lock().map(|g| g.snapshot().gpu_temp_c).unwrap_or(45.0)
@@ -736,7 +738,7 @@ impl EvolutiveHarnessService {
         let (gate_allowed, gate_reason) = self.catnap.evaluate_gate_for_slice_with_host_idle(
             active_conns,
             gpu_temp_c,
-            8.0,
+            host_cpu_pct,
             current_hour,
             None,
             host_idle,
@@ -844,8 +846,10 @@ impl EvolutiveHarnessService {
                 "catnap_gate_reason": gate_reason,
                 "quiet_hours_active_now": quiet_now,
                 "gpu_temp_c": gpu_temp_c,
+                "host_cpu_ema_pct": host_cpu_pct,
                 "active_connections": active_conns,
             },
+            "resource_governor": gov_snap,
             "constitutional_pins": pins,
             "slots_catalog": slots_catalog,
             "cordis": {
@@ -934,10 +938,11 @@ impl EvolutiveHarnessService {
         let current_hour = chrono::Local::now().hour() as u8;
 
         if !force_manual {
+            let host_cpu_pct = state.resource_governor.snapshot().host_cpu_ema_pct;
             let (allowed, reason) = self.catnap.evaluate_gate_for_slice_with_host_idle(
                 active_conns,
                 gpu_temp_c,
-                8.0,
+                host_cpu_pct,
                 current_hour,
                 Some(&requested_kind),
                 sample_host_idle_secs(),

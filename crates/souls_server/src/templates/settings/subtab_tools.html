@@ -9,9 +9,9 @@
                 <span class="info-icon">i
                   <span class="tooltip-box">
                     <strong>Ferramentas Nativas Bare-Metal</strong>
-                    O Souls Engine disponibiliza 104 ferramentas nativas para o Hermes Agent operando em streamable HTTP/SSE na porta 9123. Ferramentas Level 0 são injetadas no handshake inicial; ferramentas estendidas são descobertas dinamicamente via <code>tool_search</code>.
+                    O Souls Engine disponibiliza 105 ferramentas nativas para o Hermes Agent operando em streamable HTTP/SSE na porta 9123. Ferramentas Level 0 são injetadas no handshake inicial; ferramentas estendidas são descobertas dinamicamente via <code>tool_search</code>.
                     <div class="tooltip-impact"><svg class="ui-icon icon-xs" aria-hidden="true"><use href="#icon-lightbulb"></use></svg> Desidratação de AST, memória vetorial RRF, telemetria térmica NVML e isolamento ReFS.</div>
-                    <div class="tooltip-def" id="tools-tooltip-summary">Total: 104 ferramentas em múltiplos namespaces</div>
+                    <div class="tooltip-def" id="tools-tooltip-summary">Total: 105 ferramentas em múltiplos namespaces</div>
                   </span>
                 </span>
               </span>
@@ -34,7 +34,7 @@
             <div class="u-d-flex u-items-center u-gap-3 u-s-79ce25">
               <div class="u-d-flex u-items-center u-justify-center u-s-b4bab2"><svg class="ui-icon icon-md" aria-hidden="true"><use href="#icon-wrench"></use></svg></div>
               <div>
-                <div class="u-fw-700 u-text-white u-mono u-s-ff0d51"><span id="tools-metric-total">104</span> <span class="u-text-green u-fw-500 u-s-6262d0" id="tools-metric-active-pct">(104 ativas)</span></div>
+                <div class="u-fw-700 u-text-white u-mono u-s-ff0d51"><span id="tools-metric-total">105</span> <span class="u-text-green u-fw-500 u-s-6262d0" id="tools-metric-active-pct">(105 ativas)</span></div>
                 <div class="u-text-muted u-s-6262d0">Ferramentas Homologadas</div>
               </div>
             </div>
@@ -50,7 +50,7 @@
             <div class="u-d-flex u-items-center u-gap-3 u-s-79ce25">
               <div class="u-d-flex u-items-center u-justify-center u-s-ddbdbe"><svg class="ui-icon icon-md" aria-hidden="true"><use href="#icon-search"></use></svg></div>
               <div>
-                <div class="u-fw-700 u-text-white u-mono u-s-ff0d51"><span id="tools-metric-dynamic">96</span> <span class="u-text-muted u-fw-500 u-s-6262d0">Sob Demanda</span></div>
+                <div class="u-fw-700 u-text-white u-mono u-s-ff0d51"><span id="tools-metric-dynamic">97</span> <span class="u-text-muted u-fw-500 u-s-6262d0">Sob Demanda</span></div>
                 <div class="u-text-muted u-s-6262d0">Descoberta via tool_search</div>
               </div>
             </div>
@@ -69,7 +69,7 @@
             <div class="u-d-flex u-items-center u-gap-10p u-flex-1 u-min-w-0">
               <svg class="ui-icon icon-md u-text-cyan u-shrink-0" aria-hidden="true"><use href="#icon-lightbulb"></use></svg>
               <span class="u-text-muted u-s-68e8c4">
-                <strong>Governança de Silício & Confinamento NT:</strong> O Souls Engine expõe as <span id="tools-banner-total">104</span> ferramentas no loopback local <code>http://127.0.0.1:9123/mcp</code>. Ferramentas de mutação de código utilizam validação Myers Diff e confinamento estrito no workspace Dev Drive ReFS ativo.
+                <strong>Governança de Silício & Confinamento NT:</strong> O Souls Engine expõe as <span id="tools-banner-total">105</span> ferramentas no loopback local <code>http://127.0.0.1:9123/mcp</code>. Ferramentas de mutação de código utilizam validação Myers Diff e confinamento estrito no workspace Dev Drive ReFS ativo.
               </span>
             </div>
             <div class="u-d-inline-flex u-items-center u-gap-6p u-mono u-text-cyan u-nowrap u-shrink-0 u-s-ab7d6b">
@@ -84,7 +84,7 @@
               <input type="text" id="tools-search-input" class="setting-input u-w-full u-s-19a3ad" placeholder="Filtrar ferramenta por nome, descrição, namespace ou parâmetro..." oninput="filterToolsCatalog(this.value)">
             </div>
             <div class="u-text-muted u-mono u-nowrap u-s-9a7b5a">
-              Exibindo <strong class="u-text-cyan" id="tools-showing-count">104</strong> de <span id="tools-total-count-label">104</span> ferramentas
+              Exibindo <strong class="u-text-cyan" id="tools-showing-count">105</strong> de <span id="tools-total-count-label">105</span> ferramentas
             </div>
           </div>
 
@@ -92,9 +92,9 @@
           <div class="u-d-flex u-gap-2 u-items-center u-mb-10p u-flex-wrap">
             <span class="u-fw-700 u-uppercase u-text-dark u-s-26abcb">Permissão:</span>
             <div class="filter-pills-group u-gap-1 u-d-flex u-flex-wrap u-s-22eebb" id="tools-permission-filters">
-              <button class="filter-provider-btn active u-s-2ac93e" id="btn-perm-all" onclick="setToolsPermissionFilter('all', this)">Todas (<span id="perm-count-all">104</span>)</button>
+              <button class="filter-provider-btn active u-s-2ac93e" id="btn-perm-all" onclick="setToolsPermissionFilter('all', this)">Todas (<span id="perm-count-all">105</span>)</button>
               <button class="filter-provider-btn u-s-2ac93e" id="btn-perm-l0" onclick="setToolsPermissionFilter('l0', this)"><svg class="ui-icon icon-xs" aria-hidden="true"><use href="#icon-zap"></use></svg> Boot L0 (<span id="perm-count-l0">8</span>)</button>
-              <button class="filter-provider-btn u-s-2ac93e" id="btn-perm-dyn" onclick="setToolsPermissionFilter('dyn', this)"><svg class="ui-icon icon-xs" aria-hidden="true"><use href="#icon-search"></use></svg> Sob Demanda (<span id="perm-count-dyn">96</span>)</button>
+              <button class="filter-provider-btn u-s-2ac93e" id="btn-perm-dyn" onclick="setToolsPermissionFilter('dyn', this)"><svg class="ui-icon icon-xs" aria-hidden="true"><use href="#icon-search"></use></svg> Sob Demanda (<span id="perm-count-dyn">97</span>)</button>
               <button class="filter-provider-btn u-s-2ac93e" id="btn-perm-read" onclick="setToolsPermissionFilter('read', this)"><svg class="ui-icon icon-xs" aria-hidden="true"><use href="#icon-book"></use></svg> Leitura Segura</button>
               <button class="filter-provider-btn u-s-2ac93e" id="btn-perm-write" onclick="setToolsPermissionFilter('write', this)"><svg class="ui-icon icon-xs" aria-hidden="true"><use href="#icon-edit"></use></svg> Mutações</button>
               <button class="filter-provider-btn u-s-2ac93e" id="btn-perm-exec" onclick="setToolsPermissionFilter('exec', this)"><svg class="ui-icon icon-xs" aria-hidden="true"><use href="#icon-shield"></use></svg> Execução</button>
@@ -106,7 +106,7 @@
           <div class="u-d-flex u-gap-2 u-items-center u-mb-4 u-flex-wrap">
             <span class="u-fw-700 u-uppercase u-text-dark u-s-26abcb">Namespace:</span>
             <div class="filter-pills-group u-gap-1 u-d-flex u-flex-wrap u-s-22eebb" id="tools-namespace-filters">
-              <button class="filter-provider-btn active u-s-2ac93e" id="btn-ns-all" data-tools-ns="all">Todos (<span id="ns-count-all">104</span>)</button>
+              <button class="filter-provider-btn active u-s-2ac93e" id="btn-ns-all" data-tools-ns="all">Todos (<span id="ns-count-all">105</span>)</button>
             </div>
           </div>
 
