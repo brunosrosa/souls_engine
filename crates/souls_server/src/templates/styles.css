@@ -9560,6 +9560,10 @@
       background: var(--bg-elevated);
       color: var(--text-primary);
     }
+    header.topbar .cmd-trigger-label {
+      display: inline !important;
+      color: var(--text-secondary);
+    }
     header.topbar .kbd-chip {
       font-family: var(--font-mono);
       font-size: 10px;
@@ -9637,7 +9641,9 @@
       flex-shrink: 0;
     }
     html[data-embed="hermes"] .topbar-wco-spacer {
+      display: block;
       width: var(--hermes-wco-right, 152px);
+      height: 28px;
     }
 
     /* CONTENT AREA & CLEAN LINEAR-STYLE SUBNAVS */
@@ -9704,7 +9710,7 @@
       header.topbar .cmd-trigger-label,
       header.topbar .kbd-chip,
       .topbar-version {
-        display: none;
+        display: none !important;
       }
       main.content-area {
         padding: 16px 14px 32px !important;

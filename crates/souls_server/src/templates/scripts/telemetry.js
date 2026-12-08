@@ -604,27 +604,41 @@
       }
 
       // Hidratação calma da Saúde do PC (HostResourceGovernor) no rodapé da Sidebar
-      if (typeof formatResourceGovernorHuman === 'function') {
-        const govInfo = formatResourceGovernorHuman(data.resource_governor);
+      if (data.resource_governor && typeof data.resource_governor === 'object') {
+        window._lastResourceGovernor = data.resource_governor;
+      }
+      const govRaw = (data.resource_governor && typeof data.resource_governor === 'object')
+        ? data.resource_governor
+        : window._lastResourceGovernor;
+
+      if (govRaw && typeof formatResourceGovernorHuman === 'function') {
+        const govInfo = formatResourceGovernorHuman(govRaw);
         const pcLabel = document.getElementById('pc-health-label');
-        if (pcLabel) pcLabel.innerText = govInfo.label;
+        if (pcLabel) pcLabel.innerText = govInfo.label || 'PC livre';
 
         const pcDot = document.getElementById('pc-health-dot');
         if (pcDot) {
           pcDot.classList.remove('dot-ok', 'dot-warn', 'dot-busy');
           pcDot.classList.add(
-            govInfo.tone === 'busy' ? 'dot-busy' : (govInfo.tone === 'warn' ? 'dot-warn' : 'dot-ok')
+            govInfo.state === 'heavy_load' ? 'dot-busy' : (govInfo.state === 'active' ? 'dot-warn' : 'dot-ok')
           );
         }
 
         const pcTitle = document.getElementById('pc-health-gov-title');
-        if (pcTitle) pcTitle.innerText = govInfo.label;
+        if (pcTitle) pcTitle.innerText = govInfo.label || 'PC livre';
 
         const pcDesc = document.getElementById('pc-health-gov-desc');
-        if (pcDesc) pcDesc.innerText = govInfo.description;
+        if (pcDesc) {
+          const fallbackDesc = govInfo.state === 'heavy_load'
+            ? 'Carga alta detectada; tarefas em segundo plano pausadas automaticamente.'
+            : (govInfo.state === 'active'
+              ? 'Computador em uso ativo; tarefas em segundo plano aguardam folga.'
+              : 'Motor local pronto para ajudar sem pesar no computador.');
+          pcDesc.innerText = govInfo.reason || fallbackDesc;
+        }
 
         const pcDeferred = document.getElementById('pc-health-deferred');
-        if (pcDeferred) pcDeferred.innerText = govInfo.deferredText;
+        if (pcDeferred) pcDeferred.innerText = govInfo.deferredLabel || 'Nenhuma tarefa em espera';
       }
 
       if (data.hermes_finops && data.hermes_finops.periods) {
