@@ -1,7 +1,7 @@
 //! Bare-metal filesystem primitives and adaptive Windows ReFS/NTFS support.
 //!
 //! Provides zero-copy copy-on-write cloning on Windows 11 ReFS volumes using
-//! `FSCTL_DUPLICATE_EXTENTS_TO_FILE` via `windows-sys 0.59`, with automatic NTFS
+//! `FSCTL_DUPLICATE_EXTENTS_TO_FILE` via `windows-sys 0.61`, with automatic NTFS
 //! volume detection and canonical workspace/data-dir path confinement (`ADR-038`).
 
 use std::path::{Path, PathBuf};
@@ -11,7 +11,7 @@ use crate::error::CoreError;
 use std::os::windows::ffi::OsStrExt;
 #[cfg(windows)]
 use windows_sys::Win32::Foundation::{
-    CloseHandle, GetLastError, HANDLE, INVALID_HANDLE_VALUE,
+    CloseHandle, GetLastError, GENERIC_READ, GENERIC_WRITE, HANDLE, INVALID_HANDLE_VALUE,
 };
 #[cfg(windows)]
 use windows_sys::Win32::Storage::FileSystem::{
@@ -25,11 +25,6 @@ use windows_sys::Win32::System::IO::DeviceIoControl;
 use windows_sys::Win32::System::Ioctl::{
     DUPLICATE_EXTENTS_DATA, FSCTL_DUPLICATE_EXTENTS_TO_FILE,
 };
-
-#[cfg(windows)]
-const GENERIC_READ: u32 = 0x80000000;
-#[cfg(windows)]
-const GENERIC_WRITE: u32 = 0x40000000;
 
 /// Returns the configured or detected Souls Engine workspace root (`crate::paths::workspace_root`).
 pub fn get_workspace_root() -> PathBuf {
