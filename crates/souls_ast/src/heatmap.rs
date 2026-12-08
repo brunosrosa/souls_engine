@@ -184,11 +184,13 @@ pub fn calculate_repo_frecency_from_repo(
         let mut changed_files = Vec::new();
         if let Some(ref parent) = parent_tree {
             if let Ok(mut changes) = current_tree.changes() {
-                changes.track_path();
+                changes.options(|o| {
+                    o.track_path();
+                });
                 let mut changes_collector = |change: gix::object::tree::diff::Change| {
-                    let path = change.location.to_string();
+                    let path = change.location().to_string();
                     changed_files.push(path);
-                    Ok::<_, std::convert::Infallible>(gix::object::tree::diff::Action::Continue)
+                    Ok::<_, gix::Error>(gix::object::tree::diff::Action::Continue(()))
                 };
                 let _ = changes.for_each_to_obtain_tree(parent, &mut changes_collector);
             }
@@ -455,10 +457,17 @@ mod tests {
         });
         let tree1_id = repo.write_object(&tree1).expect("write tree1");
 
+        let now_str = format!(
+            "{} +0000",
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_secs()
+        );
         let sig = gix::actor::SignatureRef {
             name: "Souls BareMetal".into(),
             email: "engineer@souls.engine".into(),
-            time: gix::date::Time::now_local_or_utc(),
+            time: &now_str,
         };
 
         let no_parents: [gix::ObjectId; 0] = [];
@@ -512,10 +521,17 @@ mod tests {
             oid: blob.detach(),
         });
         let tree_id = repo.write_object(&tree).expect("write tree");
+        let now_str = format!(
+            "{} +0000",
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_secs()
+        );
         let sig = gix::actor::SignatureRef {
             name: "Souls BareMetal".into(),
             email: "engineer@souls.engine".into(),
-            time: gix::date::Time::now_local_or_utc(),
+            time: &now_str,
         };
         let no_parents: [gix::ObjectId; 0] = [];
         let _ = repo
@@ -553,10 +569,17 @@ mod tests {
                 oid: blob.detach(),
             });
             let tree_id = repo.write_object(&tree).expect("write tree");
+            let now_str = format!(
+                "{} +0000",
+                SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .unwrap_or_default()
+                    .as_secs()
+            );
             let sig = gix::actor::SignatureRef {
                 name: "Souls BareMetal".into(),
                 email: "engineer@souls.engine".into(),
-                time: gix::date::Time::now_local_or_utc(),
+                time: &now_str,
             };
             let no_parents: [gix::ObjectId; 0] = [];
             let _ = repo

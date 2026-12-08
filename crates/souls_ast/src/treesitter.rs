@@ -1,4 +1,4 @@
-//! Polyglot Tree-Sitter Wasmtime Sandbox (WASI 0.2).
+//! Polyglot Tree-Sitter Wasmtime Sandbox.
 //!
 //! Provides a secure, fuel-metered and memory-capped WebAssembly sandbox
 //! for Tree-sitter parsers and grammars. Prevents any guest crash, OOM or
@@ -9,7 +9,6 @@ use std::sync::OnceLock;
 
 use serde::{Deserialize, Serialize};
 use wasmtime::{Config, Engine, Instance, Linker, Module, ResourceLimiter, Store};
-use wasmtime_wasi::{ResourceTable, WasiCtx, WasiCtxBuilder, WasiView};
 
 use crate::error::AstError;
 
@@ -101,30 +100,17 @@ impl ResourceLimiter for WasmMemoryLimiter {
     }
 }
 
-/// Container stored inside the Wasmtime Store for WASI 0.2 isolation.
-pub struct WasiStoreData {
-    pub wasi_ctx: WasiCtx,
-    pub table: ResourceTable,
+/// Container stored inside the Wasmtime Store for memory-bounded isolation.
+pub struct SandboxStoreData {
     pub limiter: WasmMemoryLimiter,
 }
 
-impl WasiStoreData {
+impl SandboxStoreData {
     #[must_use]
-    pub fn new(wasi_ctx: WasiCtx, memory_limit_bytes: usize) -> Self {
+    pub fn new(memory_limit_bytes: usize) -> Self {
         Self {
-            wasi_ctx,
-            table: ResourceTable::new(),
             limiter: WasmMemoryLimiter::new(memory_limit_bytes),
         }
-    }
-}
-
-impl WasiView for WasiStoreData {
-    fn ctx(&mut self) -> &mut WasiCtx {
-        &mut self.wasi_ctx
-    }
-    fn table(&mut self) -> &mut ResourceTable {
-        &mut self.table
     }
 }
 
@@ -153,7 +139,7 @@ pub fn classify_trap(err: &wasmtime::Error, fuel_consumed: u64) -> WasmTrap {
     }
 }
 
-/// Singleton Wasmtime engine configured for WASI 0.2 and strict sandboxing.
+/// Singleton Wasmtime engine configured for strict fuel-metered sandboxing.
 pub struct WasmSandboxEngine {
     engine: Engine,
 }
@@ -162,7 +148,6 @@ impl WasmSandboxEngine {
     fn new() -> Result<Self, AstError> {
         let mut config = Config::new();
         config.consume_fuel(true);
-        config.wasm_component_model(true);
         config.max_wasm_stack(1024 * 1024);
 
         let engine = Engine::new(&config).map_err(|e| AstError::WasmError(format!("engine init failed: {e}")))?;
@@ -191,17 +176,16 @@ impl WasmSandboxEngine {
         mut f: F,
     ) -> Result<T, WasmTrap>
     where
-        F: FnMut(&mut Store<WasiStoreData>, &Instance) -> Result<T, wasmtime::Error>,
+        F: FnMut(&mut Store<SandboxStoreData>, &Instance) -> Result<T, wasmtime::Error>,
     {
-        let wasi_ctx = WasiCtxBuilder::new().build();
-        let data = WasiStoreData::new(wasi_ctx, max_mem_bytes);
+        let data = SandboxStoreData::new(max_mem_bytes);
         let mut store = Store::new(&self.engine, data);
         store.limiter(|d| &mut d.limiter);
         store.set_fuel(fuel).map_err(|e| WasmTrap::StructuredFailure {
             reason: format!("failed to set fuel: {e}"),
         })?;
 
-        let linker = Linker::<WasiStoreData>::new(&self.engine);
+        let linker = Linker::<SandboxStoreData>::new(&self.engine);
         let instance = match linker.instantiate(&mut store, module) {
             Ok(i) => i,
             Err(_) => match Instance::new(&mut store, module, &[]) {
@@ -240,7 +224,7 @@ impl WasmSandboxEngine {
         f: F,
     ) -> Result<T, WasmTrap>
     where
-        F: FnMut(&mut Store<WasiStoreData>, &Instance) -> Result<T, wasmtime::Error>,
+        F: FnMut(&mut Store<SandboxStoreData>, &Instance) -> Result<T, wasmtime::Error>,
     {
         self.execute_sandboxed_with_fuel(module, max_mem_bytes, FUEL_LIMIT, f)
     }
