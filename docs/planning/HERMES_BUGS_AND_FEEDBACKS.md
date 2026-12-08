@@ -980,4 +980,26 @@ Nenhum commit/push foi feito por mim — fica com Bruno.
   - **Veredito:** `Qwen3-Embedding-0.6B-Q8_0` com truncagem MRL `384d` + L2-norm vence o baseline `multilingual-e5-small` em todas as métricas (`+3,70` a `+3,99 pp` em `nDCG@10`), mantém latência CPU `< 250 ms` p95 e RAM `< 1,2 GB` (`0 MB VRAM`), mantendo compatibilidade drop-in com `VECTOR_DIMENSION = 384` em `lancedb.rs`.
 - **Pendências remanescentes para `v0.9.8`+:** calibração `A4` (`Type 2` HardEval) e re-execução ociosa de `A8` na Arena Local.
 
+---
+
+## ALFANDEGA DE CONSUMO & REFINO v0.9.7+1 (2026-12-07)
+
+Auditoria e blindagem final de consumo em repouso (`idle`), governança de recursos do host e acabamento pós-`v0.9.7`:
+
+| Métrica Medida no Host Real (RTX 2060m / 16 threads / 32 GB RAM) | Antes (`v0.9.7`, `PID 9816`) | Depois (`v0.9.7+1`, `PID 27940`) |
+| --- | --- | --- |
+| **CPU média em repouso (Task Manager %)** | `3,68%` (`996,33s` CPU em ~34 min) | **`0,0938%`** (`0,2344s` CPU em `15,62s` — redução de ~39×) |
+| **Taxa de logs em repouso** | `~15 linhas/s` (`32.302` linhas em ~34 min) | **`0 linhas` de spam NVML/GGUF** (`2` linhas em `15,62s` / `0,128/s` apenas de reconexão MCP `GET /mcp`) |
+| **Latência `/api/v1/telemetry` (5× seguidas)** | Scans completos + GGUF `mmap` por tick | **`30,11–44,48 ms`** sob cache lento de `15s` + campos críticos live O(1) |
+| **Memória Working Set em repouso** | — | **`55,4 MB`** |
+| **`cargo clippy --workspace --all-targets -- -D warnings`** | `6` warnings no workspace | **`0` warnings nas 11 crates** |
+| **Suíte completa `--workspace`** | — | **`607 passed; 0 failed`** em `42` suítes (`souls_server` `129/129`) |
+
+### Entregas Consolidadas (`993f769`, `7d67ce5`, `5346611`, `f4d2467`, `a67317d` + release `v0.9.7+1`)
+- **Governança de Recursos do Host (`HostResourceGovernor` + `HostCpuLoadSampler`):** Medição real da CPU do host via Win32 `GetSystemTimes` + EMA (`alpha=0,30`), uso da GPU via NVML (`gpu_utilization_pct()`), temperatura GPU e RAM livre (`GlobalMemoryStatusEx`), classificando o estado em `Quiet` / `Active` / `HeavyLoad` com histerese silenciosa de `20s`, fila de tarefas represadas com coalescência (`defer_task` / `take_next_deferred_if_ready`) alimentando Google Proactive Pulse, Cognitive Catnap (substituindo o literal `8.0` em `routes/harness.rs`) e exposição completa em `/api/v1/telemetry`, `/api/v1/telemetry/stream` e `/api/v1/harness/overview`.
+- **Fim da Tempestade de Logs & Polling:** Guardas `AtomicBool` one-time para NVML/DXGI Watchdog init (`nvml.rs`), rebaixamento para `debug!` de `Explicitly unloaded GGUF memory map` (`gguf_mmap.rs`) e `Scanning physical local models directory` (`inventory.rs`), cache de `30s` em `default_wddm_usable_vram_mb()` (`nvml_guard.rs`), cache de `15s` para agregações pesadas em `telemetry_handler` + pool RO reaproveitado para `souls_state.db` (`state.rs` / `dashboard.rs`), feeder adaptativo (`2s` com SSE/conexões ativas ➔ `10s` em repouso) e pausa por `document.hidden` + intervalo `30s` (com `visibilitychange` refresh) em `dashboard.js`.
+- **Aplicação Empírica `A7` & `A10`:** Ativação automática de KV cache `q8_0/q8_0` em `WarmServerConfig` para `context_size >= 8192` em GPUs `<= 6.500 MB` VRAM (`warm_server.rs`); `embed_query` (`Instruct:` / `query:`) + fallback de descoberta em `%LOCALAPPDATA%\SoulsEngine\data\models` (`embeddings.rs` e `mcp/handlers.rs`).
+- **Acabamento & Higiene:** Rótulos SPA atualizados `104 -> 105` ferramentas nativas, zero `style=""` inline mantido e binários obsoletos `0.9.6` removidos de `target\release\`.
+
+
 
