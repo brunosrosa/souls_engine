@@ -14,7 +14,7 @@ thiserror = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 sqlx = { workspace = true }
-petgraph = "0.6"
+petgraph = "0.8"
 dashmap = { workspace = true }
 arc-swap = "1.7"
 lancedb = { version = "0.30.0", default-features = false }
@@ -24,7 +24,7 @@ futures-util = "0.3"
 sha2 = { workspace = true }
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.59", features = [
+windows-sys = { workspace = true, features = [
     "Win32_Foundation",
     "Win32_Storage_FileSystem",
 ] }
