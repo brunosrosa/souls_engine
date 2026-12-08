@@ -90,4 +90,46 @@ mod tests {
         assert!(html.contains("function updateDashboardMetrics("));
         assert!(!html.contains("SOULS_DEV_STUDIO_OVERLAY"));
     }
+
+    #[test]
+    fn test_etapa1_sovereign_warm_slate_shell_and_dual_mode_integrity() {
+        let html = dashboard_html();
+        for required in [
+            r#"id="souls-app-shell""#,
+            r#"id="souls-sidebar""#,
+            r#"id="btn-sidebar-toggle""#,
+            r#"id="topbar-area-title""#,
+            r#"id="btn-ui-mode-simple""#,
+            r#"id="btn-ui-mode-advanced""#,
+            r#"id="btn-open-external""#,
+            "--hermes-wco-right",
+            r#"id="btn-pc-health-pill""#,
+            r#"id="pc-health-popover""#,
+            r#"id="pill-agent-inbox""#,
+            r#"data-advanced-only="true""#,
+            "#0E0E11",
+            "#D89B52",
+            "#67B8CD",
+        ] {
+            assert!(
+                html.contains(required),
+                "Expected '{required}' in Etapa 1 Sovereign Warm Slate DASHBOARD_HTML"
+            );
+        }
+
+        let topbar_html = include_str!("components/topbar.html");
+        let nav_html = include_str!("components/navigation.html");
+        assert!(
+            !topbar_html.contains("style=\""),
+            "topbar.html must not contain inline style=\"...\""
+        );
+        assert!(
+            !nav_html.contains("style=\""),
+            "navigation.html must not contain inline style=\"...\""
+        );
+
+        let studio_js = include_str!("scripts/studio_overlay.js");
+        assert!(studio_js.contains("souls-studio-copy-btn"));
+        assert!(studio_js.contains("rel_x"));
+    }
 }

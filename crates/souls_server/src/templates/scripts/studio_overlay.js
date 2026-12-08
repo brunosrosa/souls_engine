@@ -224,8 +224,20 @@
         justify-content: center;
         box-shadow: 0 4px 12px rgba(0, 0, 0, 0.55);
         pointer-events: auto;
-        cursor: pointer;
+        cursor: grab;
         transform: translate(-50%, -50%);
+      }
+      .souls-studio-pin-badge:active {
+        cursor: grabbing;
+      }
+      .souls-studio-save-status {
+        font-size: 11px;
+        color: #55a583;
+        min-height: 16px;
+        display: none;
+      }
+      .souls-studio-save-status.is-visible {
+        display: block;
       }
       .souls-studio-move-bar {
         position: fixed;
@@ -334,9 +346,11 @@
           <div class="souls-studio-hint" id="souls-studio-hint"></div>
           <div class="souls-studio-list" id="souls-studio-pin-list"></div>
           <textarea class="souls-studio-textarea" id="souls-studio-notes" placeholder="Observações gerais sobre esta tela (opcional)..."></textarea>
+          <div class="souls-studio-save-status" id="souls-studio-save-status"></div>
           <div style="display:flex;gap:6px;">
-            <button type="button" class="souls-studio-btn" id="souls-studio-clear-btn" style="flex:1;">Limpar</button>
-            <button type="button" class="souls-studio-btn souls-studio-btn-primary" id="souls-studio-save-btn" style="flex:2;">Salvar Revisão para o Agente</button>
+            <button type="button" class="souls-studio-btn" id="souls-studio-clear-btn">Limpar</button>
+            <button type="button" class="souls-studio-btn" id="souls-studio-copy-btn">Copiar JSON</button>
+            <button type="button" class="souls-studio-btn souls-studio-btn-primary" id="souls-studio-save-btn" style="flex:1;">Salvar p/ Agente</button>
           </div>
         </div>
       `;
@@ -370,6 +384,11 @@
     const clearBtn = document.getElementById('souls-studio-clear-btn');
     if (clearBtn) {
       clearBtn.addEventListener('click', clearAllEdits);
+    }
+
+    const copyBtn = document.getElementById('souls-studio-copy-btn');
+    if (copyBtn) {
+      copyBtn.addEventListener('click', copySnapshotSync);
     }
 
     const saveBtn = document.getElementById('souls-studio-save-btn');
@@ -451,7 +470,7 @@
     const hintEl = document.getElementById('souls-studio-hint');
     if (hintEl) {
       if (state.tool === 'pin') {
-        hintEl.textContent = 'Clique (ou Alt+Clique em qualquer modo) em um botão, card ou coluna para fixar um pino numerado.';
+        hintEl.textContent = 'Clique no ponto exato para fixar um pino numerado. Arraste qualquer pino para ajustar a posição ou clique nele para editar.';
       } else if (state.tool === 'move') {
         hintEl.textContent = 'Clique em um card ou bloco para subir (↑), descer (↓) ou arrastar para outra posição.';
       } else {
@@ -478,6 +497,10 @@
     }
   }
 
+  function clampNum(v, min, max) {
+    return Math.min(max, Math.max(min, v));
+  }
+
   function renderPins() {
     const layer = document.getElementById('souls-studio-pin-layer');
     if (!layer) return;
@@ -492,22 +515,73 @@
       const r = target.getBoundingClientRect();
       if (r.width === 0 && r.height === 0) return;
 
+      const anchor = pin.anchor && typeof pin.anchor.rel_x === 'number' && typeof pin.anchor.rel_y === 'number'
+        ? pin.anchor
+        : { rel_x: 0.5, rel_y: 0.5 };
+
       const badge = document.createElement('button');
       badge.type = 'button';
       badge.className = 'souls-studio-pin-badge';
       badge.textContent = String(pin.id);
-      badge.title = `#${pin.id}: ${pin.note || pin.selector}`;
-      badge.style.left = Math.min(window.innerWidth - 16, Math.max(16, r.right - 6)) + 'px';
-      badge.style.top = Math.min(window.innerHeight - 16, Math.max(16, r.top + 6)) + 'px';
+      badge.title = `#${pin.id}: ${pin.note || pin.selector} (arraste para mover)`;
+      badge.style.left = clampNum(r.left + r.width * anchor.rel_x, 16, window.innerWidth - 16) + 'px';
+      badge.style.top = clampNum(r.top + r.height * anchor.rel_y, 16, window.innerHeight - 16) + 'px';
+
+      let dragged = false;
+      badge.addEventListener('mousedown', (downEv) => {
+        if (downEv.button !== 0) return;
+        downEv.stopPropagation();
+        downEv.preventDefault();
+        const startX = downEv.clientX;
+        const startY = downEv.clientY;
+        dragged = false;
+
+        const onMove = (moveEv) => {
+          const dx = moveEv.clientX - startX;
+          const dy = moveEv.clientY - startY;
+          if (!dragged && Math.hypot(dx, dy) > 4) {
+            dragged = true;
+          }
+          if (!dragged) return;
+          const nx = clampNum(moveEv.clientX, 16, window.innerWidth - 16);
+          const ny = clampNum(moveEv.clientY, 16, window.innerHeight - 16);
+          badge.style.left = nx + 'px';
+          badge.style.top = ny + 'px';
+        };
+
+        const onUp = (upEv) => {
+          document.removeEventListener('mousemove', onMove);
+          document.removeEventListener('mouseup', onUp);
+          if (dragged) {
+            const tr = target.getBoundingClientRect();
+            pin.anchor = {
+              rel_x: Number(clampNum((upEv.clientX - tr.left) / Math.max(1, tr.width), 0.01, 0.99).toFixed(4)),
+              rel_y: Number(clampNum((upEv.clientY - tr.top) / Math.max(1, tr.height), 0.02, 0.98).toFixed(4))
+            };
+            pin.rect = {
+              x: Math.round(tr.left),
+              y: Math.round(tr.top),
+              w: Math.round(tr.width),
+              h: Math.round(tr.height)
+            };
+            setTimeout(() => { dragged = false; }, 0);
+          }
+        };
+
+        document.addEventListener('mousemove', onMove);
+        document.addEventListener('mouseup', onUp);
+      });
+
       badge.addEventListener('click', (e) => {
         e.stopPropagation();
-        openPinModal(pin.element || target, pin);
+        if (dragged) return;
+        openPinModal(pin.element || target, pin, null);
       });
       layer.appendChild(badge);
     });
   }
 
-  function openPinModal(targetEl, existingPin) {
+  function openPinModal(targetEl, existingPin, clickPt) {
     const prev = document.getElementById('souls-studio-note-modal');
     if (prev) prev.remove();
 
@@ -515,6 +589,17 @@
     const previewText = existingPin
       ? existingPin.text_preview
       : (targetEl.innerText || targetEl.value || targetEl.getAttribute('aria-label') || '').trim().replace(/\s+/g, ' ').slice(0, 80);
+
+    let pendingAnchor = existingPin && existingPin.anchor
+      ? existingPin.anchor
+      : { rel_x: 0.5, rel_y: 0.5 };
+    if (!existingPin && clickPt && typeof clickPt.clientX === 'number' && typeof clickPt.clientY === 'number') {
+      const rClick = targetEl.getBoundingClientRect();
+      pendingAnchor = {
+        rel_x: Number(clampNum((clickPt.clientX - rClick.left) / Math.max(1, rClick.width), 0.01, 0.99).toFixed(4)),
+        rel_y: Number(clampNum((clickPt.clientY - rClick.top) / Math.max(1, rClick.height), 0.02, 0.98).toFixed(4))
+      };
+    }
 
     const backdrop = document.createElement('div');
     backdrop.id = 'souls-studio-note-modal';
@@ -577,6 +662,7 @@
       if (existingPin) {
         existingPin.note = note;
         existingPin.rect = rect;
+        if (!existingPin.anchor) existingPin.anchor = pendingAnchor;
       } else {
         state.pins.push({
           id: state.pinSeq++,
@@ -585,6 +671,7 @@
           text_preview: previewText,
           note,
           rect,
+          anchor: pendingAnchor,
           element: targetEl
         });
       }
@@ -667,7 +754,7 @@
     if (e.altKey || state.tool === 'pin') {
       e.preventDefault();
       e.stopPropagation();
-      openPinModal(e.target, null);
+      openPinModal(e.target, null, { clientX: e.clientX, clientY: e.clientY });
       return;
     }
 
@@ -786,9 +873,9 @@
     closeStudio();
   }
 
-  async function saveSnapshot() {
+  function buildSnapshotPayload() {
     const notesEl = document.getElementById('souls-studio-notes');
-    const payload = {
+    return {
       active_tab: activeTabId(),
       ui_mode: typeof window.getSoulsUiMode === 'function' ? window.getSoulsUiMode() : 'simple',
       viewport: {
@@ -803,11 +890,49 @@
         selector: p.selector,
         text_preview: p.text_preview,
         note: p.note,
-        rect: p.rect || null
+        rect: p.rect || null,
+        anchor: p.anchor || null
       })),
       notes: notesEl ? notesEl.value.trim() : '',
       created_at_utc: new Date().toISOString()
     };
+  }
+
+  function copySnapshotSync() {
+    const text = JSON.stringify(buildSnapshotPayload(), null, 2);
+    let copied = false;
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.left = '-9999px';
+      ta.style.top = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      copied = document.execCommand('copy');
+      ta.remove();
+    } catch (_) {}
+    if (!copied && navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).catch(() => {});
+      copied = true;
+    }
+    const copyBtn = document.getElementById('souls-studio-copy-btn');
+    if (copyBtn) {
+      copyBtn.textContent = copied ? '✓ Copiado!' : 'Copie manualmente';
+      setTimeout(() => { copyBtn.textContent = 'Copiar JSON'; }, 2200);
+    }
+    const statusEl = document.getElementById('souls-studio-save-status');
+    if (statusEl && copied) {
+      statusEl.textContent = '✓ JSON copiado para a área de transferência.';
+      statusEl.classList.add('is-visible');
+    }
+  }
+
+  async function saveSnapshot() {
+    const payload = buildSnapshotPayload();
+    const saveBtn = document.getElementById('souls-studio-save-btn');
+    const statusEl = document.getElementById('souls-studio-save-status');
 
     try {
       const res = await fetch('/api/v1/dev/studio/snapshot', {
@@ -817,8 +942,14 @@
       });
       if (!res.ok) throw new Error('HTTP ' + res.status);
       const data = await res.json();
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(JSON.stringify(payload, null, 2)).catch(() => {});
+      const stamp = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+      if (saveBtn) {
+        saveBtn.textContent = '✓ Salvo!';
+        setTimeout(() => { saveBtn.textContent = 'Salvar p/ Agente'; }, 2800);
+      }
+      if (statusEl) {
+        statusEl.textContent = `✓ Salvo em latest.json às ${stamp} — pode avisar o agente no chat.`;
+        statusEl.classList.add('is-visible');
       }
       const msg = typeof window.t === 'function' ? window.t('studio.saved') : 'Revisão salva!';
       if (typeof window.showToast === 'function') {
@@ -826,6 +957,11 @@
       }
     } catch (err) {
       const msg = typeof window.t === 'function' ? window.t('studio.error') : 'Erro ao salvar revisão.';
+      if (statusEl) {
+        statusEl.textContent = 'Erro ao salvar: ' + err.message;
+        statusEl.style.color = '#d96b6b';
+        statusEl.classList.add('is-visible');
+      }
       if (typeof window.showToast === 'function') {
         window.showToast(msg + ' ' + err.message, 'error');
       }

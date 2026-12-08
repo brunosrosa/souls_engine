@@ -1,6 +1,44 @@
     // =========================================================================
-    // NAVEGAÇÃO PRINCIPAL, MODO SIMPLES/AVANÇADO & CONTEXTO HERMES (ETAPA 0)
+    // NAVEGAÇÃO PRINCIPAL, MODO SIMPLES/AVANÇADO & CONTEXTO HERMES (ETAPA 1)
     // =========================================================================
+
+    const SOULS_AREA_META = {
+      'tab-overview':          { title: 'Início',               icon: 'icon-target',     colorClass: 'item-cyan',   sidebarBtnId: 'btn-tab-overview' },
+      'tab-google-hub':        { title: 'Minha Vida',           icon: 'icon-compass',    colorClass: 'item-sage',   sidebarBtnId: 'btn-tab-google-hub' },
+      'tab-agent-inbox':       { title: 'Aprovações',           icon: 'icon-inbox',      colorClass: 'item-amber',  sidebarBtnId: 'pill-agent-inbox' },
+      'tab-multimodal':        { title: 'Voz & Visão',          icon: 'icon-mic',        colorClass: 'item-cyan',   sidebarBtnId: 'btn-tab-overview' },
+      'tab-research':          { title: 'Pesquisa',             icon: 'icon-microscope', colorClass: 'item-violet', sidebarBtnId: 'btn-tab-research' },
+      'tab-gemini-notebooks':  { title: 'Meus Cadernos',        icon: 'icon-book',       colorClass: 'item-violet', sidebarBtnId: 'btn-tab-research' },
+      'tab-local':             { title: 'Meus Modelos',         icon: 'icon-cpu',        colorClass: 'item-amber',  sidebarBtnId: 'btn-tab-local' },
+      'tab-settings':          { title: 'Configurações',        icon: 'icon-settings',   colorClass: 'item-pewter', sidebarBtnId: 'btn-tab-settings' },
+      'tab-connections':       { title: 'Contas & Conexões',    icon: 'icon-plug',       colorClass: 'item-pewter', sidebarBtnId: 'btn-tab-settings' },
+      'tab-anthropophagy':     { title: 'Referências',          icon: 'icon-scissors',   colorClass: 'item-rose',   sidebarBtnId: 'btn-tab-anthropophagy' },
+      'tab-personas':          { title: 'Personalidades',       icon: 'icon-masks',      colorClass: 'item-violet', sidebarBtnId: 'btn-tab-personas' },
+      'tab-skills':            { title: 'Habilidades & MCP',    icon: 'icon-puzzle',     colorClass: 'item-amber',  sidebarBtnId: 'btn-tab-skills' },
+      'tab-evolutive-harness': { title: 'Auto-Aprendizado',     icon: 'icon-dna',        colorClass: 'item-sage',   sidebarBtnId: 'btn-tab-evolutive-harness' },
+      'tab-subagents':         { title: 'Subagentes',           icon: 'icon-bot',        colorClass: 'item-cyan',   sidebarBtnId: 'btn-tab-subagents' }
+    };
+
+    const SOULS_LAB_ONLY_TABS = new Set([
+      'tab-anthropophagy',
+      'tab-personas',
+      'tab-skills',
+      'tab-evolutive-harness',
+      'tab-subagents'
+    ]);
+
+    const SOULS_ADVANCED_SETTINGS_SUBTABS = new Set([
+      'subtab-router',
+      'subtab-reasoning',
+      'subtab-sandbox',
+      'subtab-tools',
+      'subtab-raw'
+    ]);
+
+    function getCurrentActiveTabId() {
+      const pane = document.querySelector('.tab-pane.active');
+      return (pane && pane.id) || 'tab-overview';
+    }
 
     function getSoulsUiMode() {
       try {
@@ -10,13 +48,157 @@
       return 'simple';
     }
 
+    function syncUiModeControls(resolved) {
+      const btnSimple = document.getElementById('btn-ui-mode-simple');
+      const btnAdvanced = document.getElementById('btn-ui-mode-advanced');
+      if (btnSimple) {
+        const active = resolved === 'simple';
+        btnSimple.classList.toggle('is-active', active);
+        btnSimple.setAttribute('aria-pressed', active ? 'true' : 'false');
+      }
+      if (btnAdvanced) {
+        const active = resolved === 'advanced';
+        btnAdvanced.classList.toggle('is-active', active);
+        btnAdvanced.setAttribute('aria-pressed', active ? 'true' : 'false');
+      }
+    }
+
+    function updateContextualSubnavVisibility(tabId, uiMode) {
+      const resolvedTab = tabId || getCurrentActiveTabId();
+      const mode = uiMode || getSoulsUiMode();
+
+      const cockpitSubnav = document.getElementById('pillar-subnav-cockpit');
+      const researchSubnav = document.getElementById('pillar-subnav-research');
+      const agentsSubnav = document.getElementById('pillar-subnav-agents');
+      const systemSubnav = document.getElementById('pillar-subnav-system');
+
+      if (cockpitSubnav) {
+        const isCockpitGroup = resolvedTab === 'tab-overview' || resolvedTab === 'tab-google-hub' || resolvedTab === 'tab-agent-inbox' || resolvedTab === 'tab-multimodal';
+        const showInCurrentMode = mode === 'advanced' ? isCockpitGroup : (resolvedTab === 'tab-multimodal');
+        cockpitSubnav.classList.toggle('is-hidden', !showInCurrentMode);
+      }
+      if (researchSubnav) {
+        researchSubnav.classList.toggle('is-hidden', resolvedTab !== 'tab-research' && resolvedTab !== 'tab-gemini-notebooks');
+      }
+      if (agentsSubnav) {
+        agentsSubnav.classList.toggle('is-hidden', resolvedTab !== 'tab-personas' && resolvedTab !== 'tab-subagents' && resolvedTab !== 'tab-evolutive-harness');
+      }
+      if (systemSubnav) {
+        systemSubnav.classList.toggle('is-hidden', resolvedTab !== 'tab-connections' && resolvedTab !== 'tab-settings');
+      }
+    }
+
+    function updateTopbarBreadcrumb(tabId) {
+      const meta = SOULS_AREA_META[tabId] || SOULS_AREA_META['tab-overview'];
+      const titleEl = document.getElementById('topbar-area-title');
+      if (titleEl) titleEl.textContent = meta.title;
+
+      const iconSvg = document.getElementById('topbar-area-icon');
+      const iconUse = document.getElementById('topbar-area-icon-use');
+      if (iconUse) {
+        iconUse.setAttribute('href', '#' + meta.icon);
+      }
+      if (iconSvg) {
+        iconSvg.classList.remove('item-cyan', 'item-sage', 'item-violet', 'item-amber', 'item-rose', 'item-pewter');
+        iconSvg.classList.add(meta.colorClass || 'item-cyan');
+      }
+    }
+
     function setSoulsUiMode(mode) {
       const resolved = mode === 'advanced' ? 'advanced' : 'simple';
       try {
         localStorage.setItem('souls.ui_mode', resolved);
       } catch (_) {}
       document.documentElement.setAttribute('data-ui-mode', resolved);
+      syncUiModeControls(resolved);
+
+      const activeTab = getCurrentActiveTabId();
+      if (resolved === 'simple') {
+        if (SOULS_LAB_ONLY_TABS.has(activeTab)) {
+          switchTab('tab-overview');
+          return resolved;
+        }
+        if (activeTab === 'tab-local' && window.currentLocalSubtab === 'fallback' && typeof window.switchLocalSubtab === 'function') {
+          window.switchLocalSubtab('installed');
+        }
+        if (activeTab === 'tab-settings' && typeof window.switchSettingsSubtab === 'function') {
+          const activeSettingsBtn = document.querySelector('.settings-subtab-btn.active');
+          const subId = activeSettingsBtn ? activeSettingsBtn.id.replace('btn-', '') : '';
+          if (SOULS_ADVANCED_SETTINGS_SUBTABS.has(subId)) {
+            window.switchSettingsSubtab('subtab-brain');
+          }
+        }
+      }
+
+      updateContextualSubnavVisibility(activeTab, resolved);
       return resolved;
+    }
+
+    function getStoredSidebarCollapsed() {
+      try {
+        return localStorage.getItem('souls.sidebar_collapsed') === 'true';
+      } catch (_) {}
+      return false;
+    }
+
+    function applySidebarCollapsedState() {
+      const isNarrow = window.innerWidth < 1180;
+      const collapsed = isNarrow ? true : getStoredSidebarCollapsed();
+      document.documentElement.setAttribute('data-sidebar-collapsed', collapsed ? 'true' : 'false');
+      const toggleBtn = document.getElementById('btn-sidebar-toggle');
+      if (toggleBtn) {
+        toggleBtn.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+      }
+    }
+
+    function toggleSoulsSidebar() {
+      if (window.innerWidth < 1180) {
+        const cur = document.documentElement.getAttribute('data-sidebar-collapsed') === 'true';
+        document.documentElement.setAttribute('data-sidebar-collapsed', cur ? 'false' : 'true');
+        return;
+      }
+      const next = !getStoredSidebarCollapsed();
+      try {
+        localStorage.setItem('souls.sidebar_collapsed', next ? 'true' : 'false');
+      } catch (_) {}
+      applySidebarCollapsedState();
+    }
+
+    function initSoulsSidebar() {
+      applySidebarCollapsedState();
+      let resizeTimer = null;
+      window.addEventListener('resize', () => {
+        if (resizeTimer) clearTimeout(resizeTimer);
+        resizeTimer = setTimeout(applySidebarCollapsedState, 100);
+      });
+    }
+
+    function closePcHealthPopover() {
+      const pop = document.getElementById('pc-health-popover');
+      const btn = document.getElementById('btn-pc-health-pill');
+      if (pop) pop.classList.add('is-hidden');
+      if (btn) btn.setAttribute('aria-expanded', 'false');
+    }
+
+    function togglePcHealthPopover(ev) {
+      if (ev) ev.stopPropagation();
+      const pop = document.getElementById('pc-health-popover');
+      const btn = document.getElementById('btn-pc-health-pill');
+      if (!pop || !btn) return;
+      const willOpen = pop.classList.contains('is-hidden');
+      pop.classList.toggle('is-hidden', !willOpen);
+      btn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+    }
+
+    function openSoulsExternal() {
+      const url = window.location.origin + '/';
+      if (window.parent && window.parent !== window) {
+        try {
+          window.parent.postMessage({ type: 'souls:openExternal', url }, '*');
+          return;
+        } catch (_) {}
+      }
+      window.open(url, '_blank', 'noopener,noreferrer');
     }
 
     function detectHermesEmbedContext() {
@@ -40,13 +222,19 @@
     document.documentElement.setAttribute('data-ui-mode', getSoulsUiMode());
     detectHermesEmbedContext();
 
-    // NAVEGAÇÃO ENTRE ABAS (7 PILARES DE PRODUTO + SUBNAVS CONTEXTUAIS)
+    // NAVEGAÇÃO ENTRE ABAS (SIDEBAR ADAPTATIVA + SUBNAVS CONTEXTUAIS)
     function switchTab(tabId) {
       if (tabId === 'tab-cloud') {
         switchTab('tab-local');
-        switchLocalSubtab('cloud');
+        if (typeof switchLocalSubtab === 'function') switchLocalSubtab('cloud');
         return;
       }
+
+      if (SOULS_LAB_ONLY_TABS.has(tabId) && getSoulsUiMode() === 'simple') {
+        setSoulsUiMode('advanced');
+      }
+
+      closePcHealthPopover();
 
       if (tabId !== 'tab-anthropophagy') {
         if (typeof closeAnthroOverlays === 'function') closeAnthroOverlays();
@@ -54,38 +242,24 @@
       }
 
       document.querySelectorAll('.tab-pane').forEach(el => el.classList.remove('active'));
-      document.querySelectorAll('.tab-btn, .nav-item, .pillar-subnav-btn').forEach(el => el.classList.remove('active'));
+      document.querySelectorAll('.tab-btn, .nav-item, .sidebar-item, .pillar-subnav-btn').forEach(el => el.classList.remove('active'));
 
       const pane = document.getElementById(tabId);
       if (pane) pane.classList.add('active');
 
-      // Mapeamento de pilar para botão do topo (6 pilares canônicos)
-      let topBtnId = 'btn-' + tabId;
-      if (tabId === 'tab-google-hub' || tabId === 'tab-agent-inbox' || tabId === 'tab-multimodal') topBtnId = 'btn-tab-overview';
-      if (tabId === 'tab-gemini-notebooks') topBtnId = 'btn-tab-research';
-      if (tabId === 'tab-subagents' || tabId === 'tab-evolutive-harness') topBtnId = 'btn-tab-personas';
-      if (tabId === 'tab-connections') topBtnId = 'btn-tab-settings';
+      const uiMode = getSoulsUiMode();
+      const meta = SOULS_AREA_META[tabId] || SOULS_AREA_META['tab-overview'];
+      let sidebarTargetId = meta.sidebarBtnId;
+      if (tabId === 'tab-connections' && uiMode === 'advanced') {
+        sidebarTargetId = 'btn-tab-connections';
+      }
 
-      const btn = document.querySelector(`.nav-item[data-tab="${tabId}"]`) || document.getElementById(topBtnId);
+      const btn = document.getElementById(sidebarTargetId) || document.querySelector(`.nav-item[data-tab="${tabId}"]`);
       if (btn) btn.classList.add('active');
 
-      // Sub-navegação contextual dos pilares compostos
-      const cockpitSubnav = document.getElementById('pillar-subnav-cockpit');
-      const researchSubnav = document.getElementById('pillar-subnav-research');
-      const agentsSubnav = document.getElementById('pillar-subnav-agents');
-      const systemSubnav = document.getElementById('pillar-subnav-system');
-      if (cockpitSubnav) {
-        cockpitSubnav.classList.toggle('is-hidden', tabId !== 'tab-overview' && tabId !== 'tab-google-hub' && tabId !== 'tab-agent-inbox' && tabId !== 'tab-multimodal');
-      }
-      if (researchSubnav) {
-        researchSubnav.classList.toggle('is-hidden', tabId !== 'tab-research' && tabId !== 'tab-gemini-notebooks');
-      }
-      if (agentsSubnav) {
-        agentsSubnav.classList.toggle('is-hidden', tabId !== 'tab-personas' && tabId !== 'tab-subagents' && tabId !== 'tab-evolutive-harness');
-      }
-      if (systemSubnav) {
-        systemSubnav.classList.toggle('is-hidden', tabId !== 'tab-connections' && tabId !== 'tab-settings');
-      }
+      updateTopbarBreadcrumb(tabId);
+      updateContextualSubnavVisibility(tabId, uiMode);
+
       if (tabId === 'tab-overview') document.getElementById('btn-pillar-overview')?.classList.add('active');
       if (tabId === 'tab-google-hub') document.getElementById('btn-pillar-google-hub')?.classList.add('active');
       if (tabId === 'tab-agent-inbox') document.getElementById('btn-pillar-agent-inbox')?.classList.add('active');
@@ -103,11 +277,11 @@
       }
 
       if (tabId === 'tab-local') {
-        if (currentLocalSubtab === 'hub') {
+        if (typeof currentLocalSubtab !== 'undefined' && currentLocalSubtab === 'hub') {
           fetchHardwareAndRecommendations();
           fetchInventoryDownloads();
           connectDownloadsSSE();
-        } else if (currentLocalSubtab === 'cloud') {
+        } else if (typeof currentLocalSubtab !== 'undefined' && currentLocalSubtab === 'cloud') {
           fetchCloudChampions();
         } else {
           fetchLocalModels();
@@ -175,6 +349,34 @@
       }
     }
 
+    function initNavigationShell() {
+      syncUiModeControls(getSoulsUiMode());
+      initSoulsSidebar();
+      const activeId = getCurrentActiveTabId();
+      updateTopbarBreadcrumb(activeId);
+      updateContextualSubnavVisibility(activeId, getSoulsUiMode());
+
+      document.addEventListener('click', (e) => {
+        const pop = document.getElementById('pc-health-popover');
+        const btn = document.getElementById('btn-pc-health-pill');
+        if (!pop || pop.classList.contains('is-hidden')) return;
+        if (pop.contains(e.target) || (btn && btn.contains(e.target))) return;
+        closePcHealthPopover();
+      });
+
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') {
+          closePcHealthPopover();
+        }
+      });
+    }
+
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', initNavigationShell, { once: true });
+    } else {
+      initNavigationShell();
+    }
+
     function initDevStudioLoader() {
       let loading = false;
       const activateStudio = async () => {
@@ -223,5 +425,9 @@
 
     window.getSoulsUiMode = getSoulsUiMode;
     window.setSoulsUiMode = setSoulsUiMode;
+    window.toggleSoulsSidebar = toggleSoulsSidebar;
+    window.togglePcHealthPopover = togglePcHealthPopover;
+    window.closePcHealthPopover = closePcHealthPopover;
+    window.openSoulsExternal = openSoulsExternal;
     window.detectHermesEmbedContext = detectHermesEmbedContext;
     window.switchTab = switchTab;

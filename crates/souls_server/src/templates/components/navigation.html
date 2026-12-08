@@ -1,95 +1,187 @@
-  <!-- TAB NAVIGATION (7 PILARES DE PRODUTO) -->
-  <nav class="tabbar-container">
-    <div class="tabs-track">
-      <button class="tab-btn active" id="btn-tab-overview" onclick="switchTab('tab-overview')">
-        <span><svg class="ui-icon icon-sm" aria-hidden="true"><use href="#icon-target"></use></svg> Cockpit &amp; Overview</span>
-      </button>
-      <button class="tab-btn" id="btn-tab-research" onclick="switchTab('tab-research')">
-        <span><svg class="ui-icon icon-sm" aria-hidden="true"><use href="#icon-microscope"></use></svg> Pesquisa &amp; Conhecimento</span>
-        <span class="tab-count-badge" id="badge-research-count">0</span>
-      </button>
-      <button class="tab-btn" id="btn-tab-anthropophagy" onclick="switchTab('tab-anthropophagy')">
-        <span><svg class="ui-icon icon-sm" aria-hidden="true"><use href="#icon-scissors"></use></svg> Antropofagia</span>
-        <span class="tab-count-badge" id="badge-anthropophagy-count">0</span>
-      </button>
-      <button class="tab-btn" id="btn-tab-personas" onclick="switchTab('tab-personas')">
-        <span><svg class="ui-icon icon-sm" aria-hidden="true"><use href="#icon-masks"></use></svg> Agentes &amp; Personas</span>
-        <span class="tab-count-badge" id="badge-personas-count">--</span>
-      </button>
-      <button class="tab-btn" id="btn-tab-skills" onclick="switchTab('tab-skills')">
-        <span><svg class="ui-icon icon-sm" aria-hidden="true"><use href="#icon-puzzle"></use></svg> Skills &amp; MCP Tools</span>
-        <span class="tab-count-badge" id="badge-skills-count">--</span>
-      </button>
-      <button class="tab-btn" id="btn-tab-local" onclick="switchTab('tab-local')">
-        <span><svg class="ui-icon icon-sm" aria-hidden="true"><use href="#icon-zap"></use></svg> Modelos &amp; Arena</span>
-        <span class="tab-count-badge" id="badge-local-count">--</span>
-      </button>
-      <button class="tab-btn" id="btn-tab-settings" onclick="switchTab('tab-settings')">
-        <span><svg class="ui-icon icon-sm" aria-hidden="true"><use href="#icon-settings"></use></svg> Conexões &amp; Settings</span>
+  <!-- ADAPTIVE LEFT SIDEBAR (212px / 56px COLLAPSED) -->
+  <aside class="app-sidebar" id="souls-sidebar" aria-label="Navegação principal">
+    <div class="sidebar-brand">
+      <button type="button" class="sidebar-brand-btn" onclick="switchTab('tab-overview')" title="Ir para o Início">
+        <img id="mascot-img" src="/dashboard/icon/cyan" alt="Souls Engine" class="sidebar-mascot-img">
+        <div class="sidebar-brand-text">
+          <span class="sidebar-brand-name">Souls Engine</span>
+          <span class="sidebar-brand-sub" id="top-endpoint-sub">Assistente local</span>
+        </div>
       </button>
     </div>
-    <div class="telemetry-pill pillar-preset-pill" id="pill-active-preset" onclick="switchTab('tab-settings')" title="Clique para alternar o Preset operacional ativo do Master Brain">
-      <span><svg class="ui-icon icon-sm" aria-hidden="true"><use href="#icon-sliders"></use></svg> Preset</span>
-      <strong id="top-active-preset">Frontier Balanced (Master Brain)</strong>
+
+    <nav class="sidebar-nav" aria-label="Áreas de trabalho">
+      <div class="sidebar-group-label">Uso Diário</div>
+
+      <button type="button" class="sidebar-item nav-item item-cyan active" id="btn-tab-overview" data-tab="tab-overview" data-tip="Início" onclick="switchTab('tab-overview')">
+        <svg class="ui-icon icon-md sidebar-item-icon" aria-hidden="true"><use href="#icon-target"></use></svg>
+        <span class="sidebar-item-label">Início</span>
+      </button>
+
+      <button type="button" class="sidebar-item nav-item item-sage" id="btn-tab-google-hub" data-tab="tab-google-hub" data-tip="Minha Vida" onclick="switchTab('tab-google-hub')">
+        <svg class="ui-icon icon-md sidebar-item-icon" aria-hidden="true"><use href="#icon-compass"></use></svg>
+        <span class="sidebar-item-label">Minha Vida</span>
+      </button>
+
+      <button type="button" class="sidebar-item nav-item item-violet" id="btn-tab-research" data-tab="tab-research" data-tip="Pesquisa" onclick="switchTab('tab-research')">
+        <svg class="ui-icon icon-md sidebar-item-icon" aria-hidden="true"><use href="#icon-microscope"></use></svg>
+        <span class="sidebar-item-label">Pesquisa</span>
+        <span class="sidebar-badge" id="badge-research-count">0</span>
+      </button>
+
+      <button type="button" class="sidebar-item nav-item item-amber" id="btn-tab-local" data-tab="tab-local" data-tip="Meus Modelos" onclick="switchTab('tab-local')">
+        <svg class="ui-icon icon-md sidebar-item-icon" aria-hidden="true"><use href="#icon-cpu"></use></svg>
+        <span class="sidebar-item-label">Meus Modelos</span>
+        <span class="sidebar-badge" id="badge-local-count">--</span>
+      </button>
+
+      <button type="button" class="sidebar-item nav-item item-pewter" id="btn-tab-settings" data-tab="tab-settings" data-tip="Configurações" onclick="switchTab('tab-settings')">
+        <svg class="ui-icon icon-md sidebar-item-icon" aria-hidden="true"><use href="#icon-settings"></use></svg>
+        <span class="sidebar-item-label">Configurações</span>
+      </button>
+
+      <div class="sidebar-group-label" data-advanced-only="true">Laboratório</div>
+
+      <button type="button" class="sidebar-item nav-item item-rose" id="btn-tab-anthropophagy" data-tab="tab-anthropophagy" data-tip="Referências" data-advanced-only="true" onclick="switchTab('tab-anthropophagy')">
+        <svg class="ui-icon icon-md sidebar-item-icon" aria-hidden="true"><use href="#icon-scissors"></use></svg>
+        <span class="sidebar-item-label">Referências</span>
+        <span class="sidebar-badge" id="badge-anthropophagy-count">0</span>
+      </button>
+
+      <button type="button" class="sidebar-item nav-item item-violet" id="btn-tab-personas" data-tab="tab-personas" data-tip="Personalidades" data-advanced-only="true" onclick="switchTab('tab-personas')">
+        <svg class="ui-icon icon-md sidebar-item-icon" aria-hidden="true"><use href="#icon-masks"></use></svg>
+        <span class="sidebar-item-label">Personalidades</span>
+        <span class="sidebar-badge" id="badge-personas-count">--</span>
+      </button>
+
+      <button type="button" class="sidebar-item nav-item item-amber" id="btn-tab-skills" data-tab="tab-skills" data-tip="Habilidades &amp; MCP" data-advanced-only="true" onclick="switchTab('tab-skills')">
+        <svg class="ui-icon icon-md sidebar-item-icon" aria-hidden="true"><use href="#icon-puzzle"></use></svg>
+        <span class="sidebar-item-label">Habilidades &amp; MCP</span>
+        <span class="sidebar-badge" id="badge-skills-count">--</span>
+      </button>
+
+      <button type="button" class="sidebar-item nav-item item-sage" id="btn-tab-evolutive-harness" data-tab="tab-evolutive-harness" data-tip="Auto-Aprendizado" data-advanced-only="true" onclick="switchTab('tab-evolutive-harness')">
+        <svg class="ui-icon icon-md sidebar-item-icon" aria-hidden="true"><use href="#icon-dna"></use></svg>
+        <span class="sidebar-item-label">Auto-Aprendizado</span>
+      </button>
+
+      <button type="button" class="sidebar-item nav-item item-cyan" id="btn-tab-subagents" data-tab="tab-subagents" data-tip="Subagentes" data-advanced-only="true" onclick="switchTab('tab-subagents')">
+        <svg class="ui-icon icon-md sidebar-item-icon" aria-hidden="true"><use href="#icon-bot"></use></svg>
+        <span class="sidebar-item-label">Subagentes</span>
+        <span class="sidebar-badge" id="badge-subagents-count">--</span>
+      </button>
+
+      <button type="button" class="sidebar-item nav-item item-pewter" id="btn-tab-connections" data-tab="tab-connections" data-tip="Conexões &amp; CLIs" data-advanced-only="true" onclick="switchTab('tab-connections')">
+        <svg class="ui-icon icon-md sidebar-item-icon" aria-hidden="true"><use href="#icon-plug"></use></svg>
+        <span class="sidebar-item-label">Conexões &amp; CLIs</span>
+        <span class="sidebar-badge" id="badge-clis-count">--</span>
+      </button>
+    </nav>
+
+    <div class="sidebar-footer">
+      <button type="button" class="sidebar-item nav-item item-amber" id="pill-agent-inbox" data-tab="tab-agent-inbox" data-tip="Aprovações" onclick="switchTab('tab-agent-inbox')" title="Abrir Central de Aprovações">
+        <svg class="ui-icon icon-md sidebar-item-icon" aria-hidden="true"><use href="#icon-inbox"></use></svg>
+        <span class="sidebar-item-label">Aprovações</span>
+        <span class="sidebar-badge" id="top-inbox-count">0</span>
+      </button>
+
+      <div class="pc-health-wrapper">
+        <button type="button" class="sidebar-item pc-health-btn" id="btn-pc-health-pill" data-tip="Saúde do PC" aria-expanded="false" aria-controls="pc-health-popover" onclick="togglePcHealthPopover(event)" title="Ver saúde do computador e detalhes técnicos do motor">
+          <span class="pc-health-dot dot-ok" id="pc-health-dot" aria-hidden="true"></span>
+          <span class="sidebar-item-label" id="pc-health-label">PC livre</span>
+          <svg class="ui-icon icon-xs pc-health-chevron" aria-hidden="true"><use href="#icon-chevron-right"></use></svg>
+        </button>
+
+        <div class="pc-health-popover is-hidden" id="pc-health-popover" role="dialog" aria-label="Saúde do PC e Motor Local">
+          <div class="pc-health-pop-head">
+            <div>
+              <div class="pc-health-pop-title" id="pc-health-gov-title">PC livre</div>
+              <div class="pc-health-pop-desc" id="pc-health-gov-desc">Motor local pronto para ajudar sem pesar no computador.</div>
+            </div>
+            <button type="button" class="pc-health-close-btn" aria-label="Fechar" onclick="closePcHealthPopover()">×</button>
+          </div>
+          <div class="pc-health-deferred" id="pc-health-deferred">Nenhuma tarefa em espera</div>
+          <div class="pc-health-metrics">
+            <div class="pc-health-row" id="pill-brain">
+              <span class="pc-health-k">Cérebro ativo</span>
+              <strong class="pc-health-v" id="top-brain-name">Carregando...</strong>
+            </div>
+            <div class="pc-health-row">
+              <span class="pc-health-k">Perfil ativo</span>
+              <button type="button" class="pc-health-link" id="pill-active-preset" onclick="closePcHealthPopover(); switchTab('tab-settings');" title="Alterar perfil padrão nas Configurações">
+                <strong id="top-active-preset">Carregando...</strong>
+              </button>
+            </div>
+            <div class="pc-health-row" id="pill-gpu-container">
+              <span class="pc-health-k">GPU</span>
+              <strong class="pc-health-v tabular" id="pill-temp">--°C</strong>
+            </div>
+            <div class="pc-health-row" id="pill-vram-container">
+              <span class="pc-health-k">Memória de vídeo</span>
+              <strong class="pc-health-v tabular" id="pill-vram">-- / -- GB</strong>
+            </div>
+            <div class="pc-health-row">
+              <span class="pc-health-k">Tempo ativo</span>
+              <strong class="pc-health-v tabular" id="pill-uptime">--m</strong>
+            </div>
+          </div>
+        </div>
+      </div>
     </div>
-  </nav>
+  </aside>
 
   <!-- CONTENT -->
   <main class="content-area">
-    <!-- SUB-NAVEGAÇÃO CONTEXTUAL DO PILAR: COCKPIT & LIFE HUB -->
-    <div class="pillar-subnav" id="pillar-subnav-cockpit">
-      <span class="pillar-subnav-label">Pilar Cockpit:</span>
-      <button class="pillar-subnav-btn active" id="btn-pillar-overview" onclick="switchTab('tab-overview')">
-        <span><svg class="ui-icon icon-sm" aria-hidden="true"><use href="#icon-target"></use></svg> Cockpit &amp; Pulso</span>
+    <!-- SUB-NAVEGAÇÃO CONTEXTUAL: INÍCIO & VIDA -->
+    <div class="pillar-subnav is-hidden" id="pillar-subnav-cockpit">
+      <button type="button" class="pillar-subnav-btn active" id="btn-pillar-overview" onclick="switchTab('tab-overview')">
+        <span><svg class="ui-icon icon-sm" aria-hidden="true"><use href="#icon-target"></use></svg> Visão Geral</span>
       </button>
-      <button class="pillar-subnav-btn" id="btn-pillar-google-hub" onclick="switchTab('tab-google-hub')">
-        <span><svg class="ui-icon icon-sm" aria-hidden="true"><use href="#icon-compass"></use></svg> Google Life Hub</span>
+      <button type="button" class="pillar-subnav-btn" id="btn-pillar-google-hub" onclick="switchTab('tab-google-hub')">
+        <span><svg class="ui-icon icon-sm" aria-hidden="true"><use href="#icon-compass"></use></svg> Minha Vida (Google)</span>
       </button>
-      <button class="pillar-subnav-btn" id="btn-pillar-agent-inbox" onclick="switchTab('tab-agent-inbox')">
-        <span><svg class="ui-icon icon-sm" aria-hidden="true"><use href="#icon-inbox"></use></svg> Agent Inbox</span>
+      <button type="button" class="pillar-subnav-btn" id="btn-pillar-agent-inbox" onclick="switchTab('tab-agent-inbox')">
+        <span><svg class="ui-icon icon-sm" aria-hidden="true"><use href="#icon-inbox"></use></svg> Aprovações</span>
         <span class="tab-count-badge" id="badge-inbox-count">0</span>
       </button>
       <button type="button" class="pillar-subnav-btn" id="btn-pillar-multimodal" onclick="switchTab('tab-multimodal')">
-        <span><svg class="ui-icon icon-sm" aria-hidden="true"><use href="#icon-mic"></use></svg> Voz &amp; Visão Híbrida</span>
+        <span><svg class="ui-icon icon-sm" aria-hidden="true"><use href="#icon-mic"></use></svg> Voz &amp; Visão</span>
       </button>
     </div>
 
-    <!-- SUB-NAVEGAÇÃO CONTEXTUAL DO PILAR: PESQUISA & CONHECIMENTO -->
+    <!-- SUB-NAVEGAÇÃO CONTEXTUAL: PESQUISA & CADERNOS -->
     <div class="pillar-subnav is-hidden" id="pillar-subnav-research">
-      <span class="pillar-subnav-label">Pilar Pesquisa:</span>
-      <button class="pillar-subnav-btn active" id="btn-pillar-research" onclick="switchTab('tab-research')">
+      <button type="button" class="pillar-subnav-btn active" id="btn-pillar-research" onclick="switchTab('tab-research')">
         <span><svg class="ui-icon icon-sm" aria-hidden="true"><use href="#icon-microscope"></use></svg> Pesquisa Profunda</span>
       </button>
-      <button class="pillar-subnav-btn" id="btn-pillar-notebooks" onclick="switchTab('tab-gemini-notebooks')">
-        <span><svg class="ui-icon icon-sm" aria-hidden="true"><use href="#icon-book"></use></svg> Gemini Notebooks</span>
+      <button type="button" class="pillar-subnav-btn" id="btn-pillar-notebooks" onclick="switchTab('tab-gemini-notebooks')">
+        <span><svg class="ui-icon icon-sm" aria-hidden="true"><use href="#icon-book"></use></svg> Meus Cadernos</span>
         <span class="tab-count-badge" id="badge-notebooks-count">--</span>
       </button>
     </div>
 
-    <!-- SUB-NAVEGAÇÃO CONTEXTUAL DO PILAR: AGENTES & PERSONAS -->
+    <!-- SUB-NAVEGAÇÃO CONTEXTUAL: AGENTES & PERSONALIDADES (AVANÇADO) -->
     <div class="pillar-subnav is-hidden" id="pillar-subnav-agents">
-      <span class="pillar-subnav-label">Pilar Agentes:</span>
-      <button class="pillar-subnav-btn active" id="btn-pillar-personas" onclick="switchTab('tab-personas')">
-        <span><svg class="ui-icon icon-sm" aria-hidden="true"><use href="#icon-masks"></use></svg> Personas &amp; Governança</span>
+      <button type="button" class="pillar-subnav-btn active" id="btn-pillar-personas" onclick="switchTab('tab-personas')">
+        <span><svg class="ui-icon icon-sm" aria-hidden="true"><use href="#icon-masks"></use></svg> Personalidades</span>
       </button>
-      <button class="pillar-subnav-btn" id="btn-pillar-subagents" onclick="switchTab('tab-subagents')">
+      <button type="button" class="pillar-subnav-btn" id="btn-pillar-subagents" onclick="switchTab('tab-subagents')">
         <span><svg class="ui-icon icon-sm" aria-hidden="true"><use href="#icon-bot"></use></svg> Subagentes &amp; Fila</span>
         <span class="tab-count-badge" id="badge-subagents-count">--</span>
       </button>
-      <button class="pillar-subnav-btn" id="btn-pillar-evolutive-harness" onclick="switchTab('tab-evolutive-harness')">
-        <span><svg class="ui-icon icon-sm" aria-hidden="true"><use href="#icon-dna"></use></svg> Auto-Evolução &amp; Aprendizado</span>
+      <button type="button" class="pillar-subnav-btn" id="btn-pillar-evolutive-harness" onclick="switchTab('tab-evolutive-harness')">
+        <span><svg class="ui-icon icon-sm" aria-hidden="true"><use href="#icon-dna"></use></svg> Auto-Aprendizado</span>
       </button>
     </div>
 
-    <!-- SUB-NAVEGAÇÃO CONTEXTUAL DO PILAR: CONEXÕES & SETTINGS -->
+    <!-- SUB-NAVEGAÇÃO CONTEXTUAL: CONEXÕES & CONFIGURAÇÕES -->
     <div class="pillar-subnav is-hidden" id="pillar-subnav-system">
-      <span class="pillar-subnav-label">Pilar Sistema:</span>
-      <button class="pillar-subnav-btn" id="btn-pillar-connections" onclick="switchTab('tab-connections')">
-        <span><svg class="ui-icon icon-sm" aria-hidden="true"><use href="#icon-plug"></use></svg> Conexões &amp; CLIs</span>
-        <span class="tab-count-badge" id="badge-clis-count">--</span>
+      <button type="button" class="pillar-subnav-btn active" id="btn-pillar-settings" onclick="switchTab('tab-settings')">
+        <span><svg class="ui-icon icon-sm" aria-hidden="true"><use href="#icon-settings"></use></svg> Preferências</span>
       </button>
-      <button class="pillar-subnav-btn active" id="btn-pillar-settings" onclick="switchTab('tab-settings')">
-        <span><svg class="ui-icon icon-sm" aria-hidden="true"><use href="#icon-settings"></use></svg> Configurações &amp; Engine</span>
+      <button type="button" class="pillar-subnav-btn" id="btn-pillar-connections" onclick="switchTab('tab-connections')">
+        <span><svg class="ui-icon icon-sm" aria-hidden="true"><use href="#icon-plug"></use></svg> Contas &amp; Conexões</span>
+        <span class="tab-count-badge" id="badge-clis-count">--</span>
       </button>
     </div>
 

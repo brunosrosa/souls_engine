@@ -1,47 +1,33 @@
-  <!-- TOP BAR -->
-  <header class="topbar">
-    <div class="brand-group">
-      <div class="brand-mascot" onclick="switchTab('tab-overview')" title="Ir para o Overview & Cockpit">
-        <img id="mascot-img" src="/dashboard/icon/cyan" alt="Souls Mascot">
-      </div>
-      <div>
-        <div class="brand-title u-d-flex u-gap-2 u-s-7f398f">
-          <span>Souls Engine</span>
-          <span class="u-text-cyan u-fw-600 u-mono u-s-5ebd08" id="top-engine-version">({{SOULS_ENGINE_VERSION}})</span>
-        </div>
-        <div class="brand-sub">
-          <span class="pulse-dot"></span>
-          <span id="top-endpoint-sub">localhost:9123 &bull; Headless Engine</span>
-        </div>
+  <!-- TOP BAR (44px HERMES-NATIVE SHELL) -->
+  <header class="topbar" id="souls-topbar">
+    <div class="topbar-left">
+      <button type="button" class="topbar-icon-btn" id="btn-sidebar-toggle" onclick="toggleSoulsSidebar()" aria-label="Recolher ou expandir menu lateral" title="Recolher ou expandir menu lateral">
+        <svg class="ui-icon icon-sm" aria-hidden="true"><use href="#icon-columns"></use></svg>
+      </button>
+      <div class="topbar-area-crumb">
+        <svg class="ui-icon icon-sm topbar-area-icon item-cyan" id="topbar-area-icon" aria-hidden="true"><use id="topbar-area-icon-use" href="#icon-target"></use></svg>
+        <h1 class="topbar-area-title" id="topbar-area-title">Início</h1>
+        <span class="topbar-version" id="top-engine-version">({{SOULS_ENGINE_VERSION}})</span>
       </div>
     </div>
 
-    <div class="telemetry-pills">
-      <button class="cmd-trigger-btn" id="btn-cmd-palette" onclick="openCommandPalette()" title="Abrir Paleta de Comandos Rápidos (Ctrl+K)">
+    <div class="topbar-right">
+      <button type="button" class="cmd-trigger-btn" id="btn-cmd-palette" onclick="openCommandPalette()" title="Buscar telas, ferramentas e ações (Ctrl+K)">
         <svg class="ui-icon icon-sm" aria-hidden="true"><use href="#icon-search"></use></svg>
         <span class="cmd-trigger-label">Buscar...</span>
         <kbd class="kbd-chip">Ctrl+K</kbd>
       </button>
-      <div class="telemetry-pill" id="pill-brain" title="Master Brain ativo no Hermes Agent">
-        <span><svg class="ui-icon icon-sm" aria-hidden="true"><use href="#icon-brain"></use></svg> Brain</span>
-        <strong id="top-brain-name">Carregando...</strong>
+
+      <div class="ui-mode-segmented" role="group" aria-label="Modo de interface">
+        <button type="button" class="ui-mode-btn is-active" id="btn-ui-mode-simple" data-ui-mode-target="simple" onclick="setSoulsUiMode('simple')" aria-pressed="true" title="Mostra as 5 áreas essenciais do dia a dia">Simples</button>
+        <button type="button" class="ui-mode-btn" id="btn-ui-mode-advanced" data-ui-mode-target="advanced" onclick="setSoulsUiMode('advanced')" aria-pressed="false" title="Exibe também o Laboratório e controles técnicos avançados">Avançado</button>
       </div>
-      <div class="telemetry-pill" id="pill-gpu-container" title="Temperatura da GPU Ativa">
-        <span><svg class="ui-icon icon-sm" aria-hidden="true"><use href="#icon-gamepad"></use></svg> GPU</span>
-        <strong id="pill-temp">--°C</strong>
-      </div>
-      <div class="telemetry-pill" id="pill-vram-container" title="VRAM Livre e Capacidade sob SO">
-        <span><svg class="ui-icon icon-sm" aria-hidden="true"><use href="#icon-zap"></use></svg> VRAM</span>
-        <strong id="pill-vram">-- / -- GB</strong>
-      </div>
-      <div class="telemetry-pill" title="Uptime do daemon Souls Engine">
-        <span><svg class="ui-icon icon-sm" aria-hidden="true"><use href="#icon-clock"></use></svg> Uptime</span>
-        <strong id="pill-uptime">--m</strong>
-      </div>
-      <button type="button" class="telemetry-pill inbox-pill" id="pill-agent-inbox" onclick="switchTab('tab-agent-inbox')" title="Abrir Central de Aprovações">
-        <span><svg class="ui-icon icon-sm" aria-hidden="true"><use href="#icon-inbox"></use></svg> Inbox</span>
-        <strong id="top-inbox-count">0</strong>
+
+      <button type="button" class="topbar-action-btn hermes-embed-only" id="btn-open-external" onclick="openSoulsExternal()" title="Abrir painel em uma janela do navegador">
+        <span>Abrir fora</span>
+        <span aria-hidden="true">↗</span>
       </button>
+
+      <div class="topbar-wco-spacer" aria-hidden="true"></div>
     </div>
   </header>
-

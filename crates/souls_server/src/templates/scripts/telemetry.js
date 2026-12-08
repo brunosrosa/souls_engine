@@ -561,10 +561,14 @@
         const mb = data.master_brain;
         window.currentHermesMasterModel = mb.model || window.currentHermesMasterModel;
         window.currentHermesMasterProvider = mb.provider || 'nous';
-        document.getElementById('top-brain-name').innerText = mb.model;
-        document.getElementById('hero-brain-model').innerText = mb.model;
-        document.getElementById('hero-brain-provider').innerText = humanizeProviderName(mb.provider);
-        document.getElementById('hero-brain-ctx').innerText = (mb.context_window || 64000).toLocaleString() + ' tokens';
+        const topBrainEl = document.getElementById('top-brain-name');
+        if (topBrainEl) topBrainEl.innerText = mb.model;
+        const heroBrainEl = document.getElementById('hero-brain-model');
+        if (heroBrainEl) heroBrainEl.innerText = mb.model;
+        const heroProvEl = document.getElementById('hero-brain-provider');
+        if (heroProvEl) heroProvEl.innerText = humanizeProviderName(mb.provider);
+        const heroCtxEl = document.getElementById('hero-brain-ctx');
+        if (heroCtxEl) heroCtxEl.innerText = (mb.context_window || 64000).toLocaleString() + ' tokens';
 
         const heroStatusEl = document.getElementById('hero-brain-status');
         if (heroStatusEl) {
@@ -588,13 +592,39 @@
         }
 
         const badgeEl = document.getElementById('hero-brain-badge');
-        if (mb.is_local) {
-          badgeEl.innerText = 'Silício Bare-Metal';
-          badgeEl.className = 'brain-badge badge-local';
-        } else {
-          badgeEl.innerText = 'Cloud API (' + humanizeProviderName(mb.provider) + ')';
-          badgeEl.className = 'brain-badge badge-cloud';
+        if (badgeEl) {
+          if (mb.is_local) {
+            badgeEl.innerText = 'Silício Bare-Metal';
+            badgeEl.className = 'brain-badge badge-local';
+          } else {
+            badgeEl.innerText = 'Cloud API (' + humanizeProviderName(mb.provider) + ')';
+            badgeEl.className = 'brain-badge badge-cloud';
+          }
         }
+      }
+
+      // Hidratação calma da Saúde do PC (HostResourceGovernor) no rodapé da Sidebar
+      if (typeof formatResourceGovernorHuman === 'function') {
+        const govInfo = formatResourceGovernorHuman(data.resource_governor);
+        const pcLabel = document.getElementById('pc-health-label');
+        if (pcLabel) pcLabel.innerText = govInfo.label;
+
+        const pcDot = document.getElementById('pc-health-dot');
+        if (pcDot) {
+          pcDot.classList.remove('dot-ok', 'dot-warn', 'dot-busy');
+          pcDot.classList.add(
+            govInfo.tone === 'busy' ? 'dot-busy' : (govInfo.tone === 'warn' ? 'dot-warn' : 'dot-ok')
+          );
+        }
+
+        const pcTitle = document.getElementById('pc-health-gov-title');
+        if (pcTitle) pcTitle.innerText = govInfo.label;
+
+        const pcDesc = document.getElementById('pc-health-gov-desc');
+        if (pcDesc) pcDesc.innerText = govInfo.description;
+
+        const pcDeferred = document.getElementById('pc-health-deferred');
+        if (pcDeferred) pcDeferred.innerText = govInfo.deferredText;
       }
 
       if (data.hermes_finops && data.hermes_finops.periods) {
