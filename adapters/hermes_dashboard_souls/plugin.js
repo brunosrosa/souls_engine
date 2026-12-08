@@ -20,7 +20,8 @@ import {
 import { jsx, jsxs } from 'react/jsx-runtime';
 import * as React from 'react';
 
-const DASHBOARD_URL = 'http://127.0.0.1:9123/';
+const DASHBOARD_ORIGIN = 'http://127.0.0.1:9123';
+const DASHBOARD_URL = `${DASHBOARD_ORIGIN}/`;
 const SOULS_ROUTE = '/souls';
 
 // Robust fallbacks for area IDs across different Hermes Desktop releases
@@ -30,176 +31,94 @@ const AREA_STATUSBAR_RIGHT = STATUSBAR_AREAS?.right || 'statusBar.right';
 const AREA_PALETTE = PALETTE_AREA || 'palette';
 const AREA_KEYBINDS = KEYBINDS_AREA || 'keybinds';
 
+function resolveWindowControlsRightPx() {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return 152;
+  try {
+    const raw = getComputedStyle(document.documentElement)
+      .getPropertyValue('--window-controls-right')
+      .trim();
+    const parsed = Number.parseFloat(raw);
+    if (Number.isFinite(parsed) && parsed > 0 && parsed <= 320) {
+      return Math.round(parsed);
+    }
+  } catch (_) {}
+  return 152;
+}
+
 /**
  * Full page view rendered inside Hermes Desktop at route `/souls`.
+ * Uses full-bleed frameless iframe without redundant top bar; the dashboard reserves
+ * `wcoRight` pixels on the top-right for Hermes Desktop window controls.
  */
 function SoulsDashboardPageView({ ctx }) {
   const [iframeKey, setIframeKey] = React.useState(0);
-  const [isRefreshing, setIsRefreshing] = React.useState(false);
+  const [wcoRight, setWcoRight] = React.useState(() => resolveWindowControlsRightPx());
 
-  const handleRefresh = () => {
-    setIsRefreshing(true);
+  const handleRefresh = React.useCallback(() => {
     setIframeKey((prev) => prev + 1);
-    setTimeout(() => setIsRefreshing(false), 600);
-  };
+  }, []);
 
-  const handleOpenExternal = () => {
-    if (ctx?.os?.openExternal) {
-      ctx.os.openExternal(DASHBOARD_URL);
-    } else if (typeof window !== 'undefined') {
-      window.open(DASHBOARD_URL, '_blank');
-    }
-  };
+  const handleOpenExternal = React.useCallback(
+    (targetUrl) => {
+      const safeUrl =
+        typeof targetUrl === 'string' && targetUrl.startsWith(DASHBOARD_ORIGIN)
+          ? targetUrl
+          : DASHBOARD_URL;
+      if (ctx?.os?.openExternal) {
+        ctx.os.openExternal(safeUrl);
+      } else if (typeof window !== 'undefined') {
+        window.open(safeUrl, '_blank', 'noopener,noreferrer');
+      }
+    },
+    [ctx]
+  );
 
-  return jsxs('div', {
+  React.useEffect(() => {
+    setWcoRight(resolveWindowControlsRightPx());
+    const onResize = () => setWcoRight(resolveWindowControlsRightPx());
+    const onMessage = (event) => {
+      if (event.origin !== DASHBOARD_ORIGIN) return;
+      const payload = event.data;
+      if (!payload || typeof payload !== 'object') return;
+      if (payload.type === 'souls:openExternal') {
+        handleOpenExternal(payload.url);
+      } else if (payload.type === 'souls:reload') {
+        handleRefresh();
+      }
+    };
+    window.addEventListener('resize', onResize);
+    window.addEventListener('message', onMessage);
+    return () => {
+      window.removeEventListener('resize', onResize);
+      window.removeEventListener('message', onMessage);
+    };
+  }, [handleOpenExternal, handleRefresh]);
+
+  const iframeSrc = `${DASHBOARD_URL}?embed=hermes&wcoRight=${wcoRight}`;
+
+  return jsx('div', {
     style: {
       width: '100%',
       height: '100%',
       minHeight: '100%',
       display: 'flex',
       flexDirection: 'column',
-      background: '#060911',
+      background: '#0E0E11',
       position: 'relative',
       overflow: 'hidden',
     },
-    children: [
-      // Top Navigation / Header Bar inside Hermes Desktop
-      jsxs('div', {
-        style: {
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          padding: '6px 14px',
-          background: 'rgba(12, 18, 32, 0.98)',
-          borderBottom: '1px solid rgba(6, 182, 212, 0.25)',
-          fontSize: '12px',
-          color: '#94a3b8',
-          flexShrink: 0,
-          zIndex: 10,
-        },
-        children: [
-          // Left: Identity & Live Badges
-          jsxs('div', {
-            style: { display: 'flex', alignItems: 'center', gap: '10px' },
-            children: [
-              jsx('img', {
-                src: 'http://127.0.0.1:9123/dashboard/icon/cyan',
-                alt: 'Souls Engine',
-                width: 14,
-                height: 14,
-                style: {
-                  borderRadius: '3px',
-                  flexShrink: 0,
-                  display: 'inline-block',
-                },
-              }),
-              jsx('span', {
-                style: {
-                  display: 'inline-block',
-                  width: '8px',
-                  height: '8px',
-                  borderRadius: '50%',
-                  background: '#10b981',
-                  boxShadow: '0 0 8px #10b981',
-                  animation: 'pulse 2s infinite',
-                },
-              }),
-              jsx('strong', {
-                style: {
-                  color: '#f1f5f9',
-                  fontFamily: 'system-ui, -apple-system, sans-serif',
-                  fontWeight: 600,
-                  fontSize: '12px',
-                },
-                children: '⚡ Souls Engine Bare-Metal Daemon',
-              }),
-              jsx('span', {
-                style: {
-                  fontFamily: 'monospace',
-                  fontSize: '11px',
-                  color: '#06b6d4',
-                  background: 'rgba(6, 182, 212, 0.1)',
-                  padding: '2px 6px',
-                  borderRadius: '4px',
-                  border: '1px solid rgba(6, 182, 212, 0.25)',
-                },
-                children: '127.0.0.1:9123',
-              }),
-              jsx('span', {
-                style: {
-                  fontSize: '10px',
-                  color: '#10b981',
-                  background: 'rgba(16, 185, 129, 0.1)',
-                  padding: '2px 6px',
-                  borderRadius: '4px',
-                  border: '1px solid rgba(16, 185, 129, 0.25)',
-                },
-                children: 'WDDM Safe • VRAM Dinâmica',
-              }),
-            ],
-          }),
-
-          // Right: Action Buttons
-          jsxs('div', {
-            style: { display: 'flex', gap: '8px', alignItems: 'center' },
-            children: [
-              jsx('button', {
-                onClick: handleRefresh,
-                title: 'Recarregar painel local',
-                style: {
-                  background: 'rgba(255, 255, 255, 0.05)',
-                  border: '1px solid rgba(255, 255, 255, 0.12)',
-                  color: isRefreshing ? '#06b6d4' : '#cbd5e1',
-                  borderRadius: '5px',
-                  padding: '3px 8px',
-                  fontSize: '11px',
-                  cursor: 'pointer',
-                  fontWeight: 500,
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '4px',
-                  transition: 'all 0.2s',
-                },
-                children: isRefreshing ? 'Recarregando...' : '🔄 Recarregar',
-              }),
-              jsx('button', {
-                onClick: handleOpenExternal,
-                title: 'Abrir em aba de navegador externo',
-                style: {
-                  background: 'rgba(6, 182, 212, 0.15)',
-                  border: '1px solid rgba(6, 182, 212, 0.4)',
-                  color: '#06b6d4',
-                  borderRadius: '5px',
-                  padding: '3px 9px',
-                  fontSize: '11px',
-                  cursor: 'pointer',
-                  fontWeight: 600,
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '4px',
-                  transition: 'all 0.2s',
-                },
-                children: 'Abrir no Navegador ↗',
-              }),
-            ],
-          }),
-        ],
-      }),
-
-      // The embedded Dashboard iframe
-      jsx('iframe', {
-        key: iframeKey,
-        src: DASHBOARD_URL,
-        style: {
-          width: '100%',
-          height: 'calc(100% - 37px)',
-          flex: 1,
-          border: 'none',
-          background: '#060911',
-        },
-        title: 'Souls Engine Bare-Metal Dashboard',
-      }),
-    ],
+    children: jsx('iframe', {
+      key: iframeKey,
+      src: iframeSrc,
+      style: {
+        width: '100%',
+        height: '100%',
+        flex: 1,
+        border: 'none',
+        background: '#0E0E11',
+      },
+      title: 'Souls Engine',
+    }),
   });
 }
 
@@ -211,33 +130,33 @@ function SoulsStatusBarPill() {
     if (typeof host?.navigate === 'function') {
       host.navigate(SOULS_ROUTE);
     } else if (typeof window !== 'undefined') {
-      window.open(DASHBOARD_URL, '_blank');
+      window.open(DASHBOARD_URL, '_blank', 'noopener,noreferrer');
     }
   };
 
-  return jsx('button', {
+  return jsxs('button', {
     onClick: handleClick,
     style: {
       display: 'inline-flex',
       alignItems: 'center',
-      gap: '4px',
+      gap: '6px',
       height: '100%',
       padding: '0 8px',
-      background: 'rgba(6, 182, 212, 0.12)',
+      background: 'rgba(103, 184, 205, 0.1)',
       border: 'none',
-      borderLeft: '1px solid rgba(6, 182, 212, 0.25)',
-      borderRight: '1px solid rgba(6, 182, 212, 0.25)',
-      color: '#06b6d4',
+      borderLeft: '1px solid rgba(245, 240, 232, 0.08)',
+      borderRight: '1px solid rgba(245, 240, 232, 0.08)',
+      color: '#67B8CD',
       fontSize: '0.6875rem',
-      fontFamily: 'monospace',
+      fontFamily: "'Segoe UI Variable', 'Inter', system-ui, sans-serif",
       fontWeight: 600,
       cursor: 'pointer',
-      transition: 'background 0.2s, color 0.2s',
+      transition: 'background 0.15s, color 0.15s',
     },
-    title: '⚡ Souls Engine: Clique para abrir o Dashboard Bare-Metal (Ctrl+Alt+S)',
+    title: 'Souls Engine: Clique para abrir o painel local (Ctrl+Alt+S)',
     children: [
       jsx('img', {
-        src: 'http://127.0.0.1:9123/dashboard/icon/cyan',
+        src: `${DASHBOARD_ORIGIN}/dashboard/icon/cyan`,
         alt: 'Souls Engine',
         width: 14,
         height: 14,
@@ -253,8 +172,7 @@ function SoulsStatusBarPill() {
           width: '6px',
           height: '6px',
           borderRadius: '50%',
-          background: '#10b981',
-          boxShadow: '0 0 6px #10b981',
+          background: '#55A583',
         },
       }),
       jsx('span', { children: 'Souls Engine' }),
@@ -265,7 +183,7 @@ function SoulsStatusBarPill() {
 export default {
   id: 'hermes_dashboard_souls',
   name: 'Souls Engine',
-  description: 'Painel Bare-Metal, Governança, Cloud Arena e Telemetria de Silício',
+  description: 'Painel local, agenda/Google Hub, pesquisa e gestão inteligente de modelos',
   defaultEnabled: true,
 
   register(ctx) {
@@ -273,12 +191,11 @@ export default {
       if (typeof host?.navigate === 'function') {
         host.navigate(SOULS_ROUTE);
       } else if (typeof window !== 'undefined') {
-        window.open(DASHBOARD_URL, '_blank');
+        window.open(DASHBOARD_URL, '_blank', 'noopener,noreferrer');
       }
     };
 
     // 1. ABA / BOTÃO NA BARRA LATERAL (SIDEBAR_NAV_AREA: 'sidebar.nav')
-    // Adiciona o botão com ícone 'pulse' e rótulo 'Souls Engine' na navegação lateral do Hermes Desktop
     ctx.register({
       id: 'nav',
       area: AREA_SIDEBAR_NAV,
@@ -291,11 +208,10 @@ export default {
     });
 
     // 2. PÁGINA COMPLETA INTEGRADA NO HERMES DESKTOP (ROUTES_AREA: 'routes')
-    // Monta o dashboard bare-metal na rota /souls do Hermes Desktop
     ctx.register({
       id: 'page',
       area: AREA_ROUTES,
-      title: 'Souls Engine Bare-Metal',
+      title: 'Souls Engine',
       data: {
         path: SOULS_ROUTE,
       },
@@ -303,7 +219,6 @@ export default {
     });
 
     // 3. PILL / CHIP NA BARRA DE STATUS (STATUSBAR_AREAS.right: 'statusBar.right')
-    // Exibe o status bare-metal no rodapé direito do Hermes Desktop
     ctx.register({
       id: 'status-pill',
       area: AREA_STATUSBAR_RIGHT,
@@ -317,7 +232,7 @@ export default {
       area: AREA_PALETTE,
       data: {
         id: 'souls.open',
-        label: 'Souls Engine: Abrir Dashboard de Silício e Governança',
+        label: 'Souls Engine: Abrir Painel Principal',
         keywords: ['souls', 'gpu', 'telemetry', 'dashboard', 'silicon', 'arena', 'vram', 'pareto'],
         run: navigateToSouls,
       },
@@ -331,7 +246,7 @@ export default {
         id: 'souls.open',
         category: 'view',
         defaults: ['mod+alt+s'],
-        label: 'Souls Engine: Abrir Dashboard',
+        label: 'Souls Engine: Abrir Painel',
         run: navigateToSouls,
       },
     });
@@ -345,31 +260,31 @@ export default {
         return jsxs('div', {
           style: {
             padding: '24px',
-            color: '#f1f5f9',
-            fontFamily: 'system-ui, -apple-system, sans-serif',
+            color: '#F3F1EC',
+            fontFamily: "'Segoe UI Variable', 'Inter', system-ui, sans-serif",
             maxWidth: '640px',
           },
           children: [
             jsx('h3', {
               style: {
-                color: '#06b6d4',
+                color: '#67B8CD',
                 fontSize: '1.25rem',
                 marginBottom: '8px',
                 fontWeight: 600,
               },
-              children: '⚡ Souls Engine — Bare-Metal Daemon',
+              children: 'Souls Engine — Assistente Local & Governança',
             }),
             jsx('p', {
               style: {
-                color: '#94a3b8',
+                color: '#A7A49E',
                 fontSize: '0.875rem',
                 lineHeight: '1.6',
                 marginBottom: '16px',
               },
               children:
-                'O daemon bare-metal está ativo em 127.0.0.1:9123 com teto de VRAM protegido por telemetria WDDM dinâmica, Two-Stage Pareto Switchboard e memória ontológica no FrankenSQLite STRICT WAL.',
+                'O serviço local está ativo em 127.0.0.1:9123, integrando sua rotina pessoal, pesquisa profunda, modelos locais com proteção automática de memória e comparador de modelos em nuvem.',
             }),
-            jsx('div', {
+            jsxs('div', {
               style: {
                 display: 'flex',
                 gap: '12px',
@@ -379,8 +294,8 @@ export default {
                 jsx('button', {
                   onClick: navigateToSouls,
                   style: {
-                    background: '#06b6d4',
-                    color: '#060911',
+                    background: '#D89B52',
+                    color: '#18130D',
                     border: 'none',
                     borderRadius: '6px',
                     padding: '8px 16px',
@@ -389,20 +304,20 @@ export default {
                     fontSize: '0.85rem',
                     transition: 'opacity 0.2s',
                   },
-                  children: 'Abrir Aba Souls Engine ⚡',
+                  children: 'Abrir Souls Engine',
                 }),
                 jsx('button', {
                   onClick: () => {
                     if (ctx?.os?.openExternal) {
                       ctx.os.openExternal(DASHBOARD_URL);
                     } else if (typeof window !== 'undefined') {
-                      window.open(DASHBOARD_URL, '_blank');
+                      window.open(DASHBOARD_URL, '_blank', 'noopener,noreferrer');
                     }
                   },
                   style: {
-                    background: 'rgba(255, 255, 255, 0.08)',
-                    color: '#f1f5f9',
-                    border: '1px solid rgba(255, 255, 255, 0.2)',
+                    background: '#16161B',
+                    color: '#F3F1EC',
+                    border: '1px solid rgba(245, 240, 232, 0.16)',
                     borderRadius: '6px',
                     padding: '8px 16px',
                     fontWeight: 600,
