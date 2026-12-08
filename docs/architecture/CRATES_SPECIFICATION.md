@@ -89,7 +89,7 @@ Prover serviços bare-metal de baixo nível, inicialização do Tokio Runtime, t
 
 - **Dependências do Workspace:** `souls_protocol`.
 - **Crates Dependentes:** `souls_ast`, `souls_memory`, `souls_inference_runtime`, `souls_model_router`, `souls_llm_local_arena`, `souls_anthropophagy`, `souls_server`.
-- **Crates Externas Homologadas:** `tokio` (features `full`), `tracing`, `tracing-subscriber`, `tracing-appender`, `windows-sys` (`0.59`), `thiserror`.
+- **Crates Externas Homologadas:** `tokio` (features `full`), `tracing`, `tracing-subscriber`, `tracing-appender`, `windows-sys` (`0.61`), `thiserror`.
 
 #### Estrutura Canônica de Módulos (`crates/souls_core/src/`)
 
@@ -101,7 +101,7 @@ Prover serviços bare-metal de baixo nível, inicialização do Tokio Runtime, t
 - `mpsc_flusher.rs`: Canal produtor-consumidor MPSC para amortização de escritas em disco (Batch Flushing de 5s).
 - `fs.rs`: Primitivos de manipulação de arquivos com detecção dinâmica de volume (`GetVolumeInformationW`): ReFS Block Cloning CoW (`FSCTL_DUPLICATE_EXTENTS_TO_FILE`) em ReFS e fallback seguro/snapshots `VACUUM INTO` em **NTFS de primeira classe (`ADR-038`)**, com validação de caminho confinada a `data_dir()` e `workspace_root()`.
 - `subprocess_guard.rs` & `file_locker.rs`: Isolamento de subprocessos Windows NT via `WindowsJobGuard` (`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`) com timeout/dreno de pipes e travamento de arquivos.
-- **Fronteira `unsafe` (`ADR-037`):** Exceção Win32 FFI (`windows-sys = "0.59"`) restrita estritamente a `fs.rs` e `subprocess_guard.rs`; módulos de lógica pura (`google_bridge/*`, `harness/*`) mantêm `#[forbid(unsafe_code)]` / `#![forbid(unsafe_code)]`.
+- **Fronteira `unsafe` (`ADR-037`):** Exceção Win32 FFI (`windows-sys = "0.61"`) restrita estritamente a `fs.rs` e `subprocess_guard.rs`; módulos de lógica pura (`google_bridge/*`, `harness/*`) mantêm `#[forbid(unsafe_code)]` / `#![forbid(unsafe_code)]`.
 - `vision/`: Percepção cognitiva híbrida O(1) (`ax_tree.rs` UIA `-STA`/LEAN, `diff.rs` estrutural, `snapshot.rs` SoM + Blind-Spot + GDI `0 MB VRAM`).
 - `audio/`: Pipeline vocal PT-BR soberano em CPU (`ZERO_AUDIO_VRAM_CONSUMPTION_MB = 0`, PCOMP, SenseVoice, Camada 3, cascatas TTS/STT e provisionamento `Systran/faster-whisper-base`).
 - `harness/`: Evolutive Harness `v0.9.4` (`surface.rs` SHA-256 `c1` fail-closed + `SCRUB_ENV` + POSIX path normalization + ACI folding, `cordis.rs` microkernel LIFO + coeffects + drift guard, `catnap.rs` `< 1 ms` preemption + Quiet Hours + backoff isolado + `runmark.fingerprint`).
@@ -117,7 +117,7 @@ Prover serviços bare-metal de baixo nível, inicialização do Tokio Runtime, t
 
 - **PROIBIDO** importar runtimes de IA (`llama.cpp`, `ort`) ou bibliotecas de parsing sintático.
 - **PROIBIDO** referenciar bibliotecas de banco de dados (`sqlx`, `lancedb`).
-- **PROIBIDO** utilizar `winapi v0.3.9` ou `core_affinity` (usar exclusivamente `windows-sys = "0.59"`).
+- **PROIBIDO** utilizar `winapi v0.3.9` ou `core_affinity` (usar exclusivamente `windows-sys = "0.61"`).
 - **PROIBIDO** realizar escritas síncronas bloqueantes de telemetria direto no disco.
 
 #### Comando de Validação
@@ -137,7 +137,7 @@ Executar análise sintática estática de código-fonte em alta velocidade e em 
 
 - **Dependências do Workspace:** `souls_protocol`, `souls_core`.
 - **Crates Dependentes:** `souls_anthropophagy`, `souls_server`.
-- **Crates Externas Homologadas:** `tree-sitter`, `tree-sitter-rust`, `tree-sitter-python`, `tree-sitter-typescript`, `tree-sitter-go`, `similar` (algoritmo Myers Diff), `gix` (gitoxide v0.66+).
+- **Crates Externas Homologadas:** `wasmtime` (`51+`, sandbox puro sem WASI/component-model), `similar` (algoritmo Myers Diff), `gix` (`gitoxide v0.91+`, modular sem `default-features`), `dashmap`.
 
 #### Estrutura Canônica de Módulos (`crates/souls_ast/src/`)
 
@@ -435,7 +435,7 @@ Gerenciar o inventário de modelos de IA locais, profiling de compatibilidade de
 
 - **Dependências do Workspace:** `souls_protocol`, `souls_inference_runtime`.
 - **Crates Dependentes:** `souls_server`.
-- **Crates Externas Homologadas:** `tokio`, `reqwest`, `sha2`, `serde`, `serde_json`, `windows-sys` (`0.59`, feature `Win32_System_SystemInformation`), `thiserror`, `tracing`.
+- **Crates Externas Homologadas:** `tokio`, `reqwest`, `sha2`, `serde`, `serde_json`, `windows-sys` (`0.61`, feature `Win32_System_SystemInformation`), `thiserror`, `tracing`.
 
 #### Estrutura Canônica de Módulos (`crates/souls_llm_inventory/src/`)
 
@@ -462,7 +462,7 @@ Atuar como o daemon executável bare-metal **100% headless** (`souls_server.exe`
 
 - **Dependências do Workspace:** Todas as 10 crates anteriores (`souls_protocol`, `souls_core`, `souls_ast`, `souls_memory`, `souls_inference_runtime`, `souls_llm_local_arena`, `souls_llm_cloud_arena`, `souls_llm_inventory`, `souls_model_router`, `souls_anthropophagy`).
 - **Crates Dependentes:** Nenhuma (é a raiz executável do binário).
-- **Crates Externas Homologadas:** `axum`, `tower-http`, `tokio`, `tracing`, `windows-sys` (`0.59`), `serde_json`.
+- **Crates Externas Homologadas:** `axum`, `tower-http`, `tokio`, `tracing`, `windows-sys` (`0.61`), `serde_json`.
 
 #### Estrutura Canônica de Módulos (`crates/souls_server/src/`)
 
