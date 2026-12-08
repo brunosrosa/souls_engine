@@ -185,7 +185,7 @@ pub fn calculate_repo_frecency_from_repo(
         if let Some(ref parent) = parent_tree {
             if let Ok(mut changes) = current_tree.changes() {
                 changes.options(|o| {
-                    o.track_path();
+                    o.track_path().track_rewrites(None);
                 });
                 let mut changes_collector = |change: gix::object::tree::diff::Change| {
                     let path = change.location().to_string();
