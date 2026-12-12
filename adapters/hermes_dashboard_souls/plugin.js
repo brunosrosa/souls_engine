@@ -103,7 +103,7 @@ function SoulsDashboardPageView({ ctx }) {
       minHeight: '100%',
       display: 'flex',
       flexDirection: 'column',
-      background: '#0E0E11',
+      background: '#070709',
       position: 'relative',
       overflow: 'hidden',
     },
@@ -115,7 +115,7 @@ function SoulsDashboardPageView({ ctx }) {
         height: '100%',
         flex: 1,
         border: 'none',
-        background: '#0E0E11',
+        background: '#070709',
       },
       title: 'Souls Engine',
     }),
@@ -142,13 +142,13 @@ function SoulsStatusBarPill() {
       gap: '6px',
       height: '100%',
       padding: '0 8px',
-      background: 'rgba(103, 184, 205, 0.1)',
+      background: 'rgba(34, 211, 238, 0.1)',
       border: 'none',
-      borderLeft: '1px solid rgba(245, 240, 232, 0.08)',
-      borderRight: '1px solid rgba(245, 240, 232, 0.08)',
-      color: '#67B8CD',
+      borderLeft: '1px solid rgba(255, 255, 255, 0.09)',
+      borderRight: '1px solid rgba(255, 255, 255, 0.09)',
+      color: '#22D3EE',
       fontSize: '0.6875rem',
-      fontFamily: "'Segoe UI Variable', 'Inter', system-ui, sans-serif",
+      fontFamily: "'Plus Jakarta Sans', 'Segoe UI Variable', system-ui, sans-serif",
       fontWeight: 600,
       cursor: 'pointer',
       transition: 'background 0.15s, color 0.15s',
@@ -172,7 +172,7 @@ function SoulsStatusBarPill() {
           width: '6px',
           height: '6px',
           borderRadius: '50%',
-          background: '#55A583',
+          background: '#34D399',
         },
       }),
       jsx('span', { children: 'Souls Engine' }),
@@ -260,14 +260,14 @@ export default {
         return jsxs('div', {
           style: {
             padding: '24px',
-            color: '#F3F1EC',
-            fontFamily: "'Segoe UI Variable', 'Inter', system-ui, sans-serif",
+            color: '#FAFAFA',
+            fontFamily: "'Plus Jakarta Sans', 'Segoe UI Variable', system-ui, sans-serif",
             maxWidth: '640px',
           },
           children: [
             jsx('h3', {
               style: {
-                color: '#67B8CD',
+                color: '#22D3EE',
                 fontSize: '1.25rem',
                 marginBottom: '8px',
                 fontWeight: 600,
@@ -276,7 +276,7 @@ export default {
             }),
             jsx('p', {
               style: {
-                color: '#A7A49E',
+                color: '#A1A1AA',
                 fontSize: '0.875rem',
                 lineHeight: '1.6',
                 marginBottom: '16px',
@@ -294,8 +294,8 @@ export default {
                 jsx('button', {
                   onClick: navigateToSouls,
                   style: {
-                    background: '#D89B52',
-                    color: '#18130D',
+                    background: '#FAFAFA',
+                    color: '#070709',
                     border: 'none',
                     borderRadius: '6px',
                     padding: '8px 16px',
@@ -315,9 +315,9 @@ export default {
                     }
                   },
                   style: {
-                    background: '#16161B',
-                    color: '#F3F1EC',
-                    border: '1px solid rgba(245, 240, 232, 0.16)',
+                    background: '#121216',
+                    color: '#FAFAFA',
+                    border: '1px solid rgba(255, 255, 255, 0.18)',
                     borderRadius: '6px',
                     padding: '8px 16px',
                     fontWeight: 600,
