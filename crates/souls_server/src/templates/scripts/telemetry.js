@@ -119,19 +119,59 @@
         if (subEl) subEl.textContent = p.active_preset || p.evolution_level || 'Ecossistema Aumentado';
 
         const finopsEl = document.getElementById('pulse-finops-saved');
-        if (finopsEl) finopsEl.textContent = `$${p.finops_savings_usd} USD`;
+        if (finopsEl) finopsEl.textContent = `$${p.finops_savings_usd}`;
 
         const cacheEl = document.getElementById('pulse-cache-eff');
-        if (cacheEl) cacheEl.textContent = `${p.finops_cache_efficiency} via Cache & Silício Local`;
+        if (cacheEl) cacheEl.textContent = `${p.finops_cache_efficiency} em cache e uso local`;
 
         const entEl = document.getElementById('pulse-entities-count');
-        if (entEl) entEl.textContent = `${p.sovereign_entities_count} Entidades / Fatos`;
+        if (entEl) entEl.textContent = String(p.sovereign_entities_count ?? 0);
 
+        if (p.evolution_breakdown) {
+          const b = p.evolution_breakdown;
+          const factsCount = Number(b.memories_stable || 0) + Number(b.memories_evolving || 0);
+          const notesCount = Number(b.obsidian_raw || 0) + Number(b.obsidian_wiki || 0);
+          const graphCount = Number(b.ladybug_nodes || 0);
+          const memTotal = Math.max(1, factsCount + notesCount + graphCount);
+
+          const fBar = document.getElementById('home-mem-facts-bar');
+          const nBar = document.getElementById('home-mem-notes-bar');
+          const gBar = document.getElementById('home-mem-graph-bar');
+          if (fBar) fBar.style.width = `${Math.round((factsCount / memTotal) * 100)}%`;
+          if (nBar) nBar.style.width = `${Math.round((notesCount / memTotal) * 100)}%`;
+          if (gBar) gBar.style.width = `${Math.max(4, Math.round((graphCount / memTotal) * 100))}%`;
+
+          const fLbl = document.getElementById('home-mem-facts-lbl');
+          const nLbl = document.getElementById('home-mem-notes-lbl');
+          const gLbl = document.getElementById('home-mem-graph-lbl');
+          if (fLbl) fLbl.textContent = `${factsCount} fatos`;
+          if (nLbl) nLbl.textContent = `${notesCount} notas`;
+          if (gLbl) gLbl.textContent = `${graphCount} conexões`;
+        }
+
+        const rawHw = String(p.hardware_readiness || 'Estável');
+        const hwParts = rawHw.match(/^([^\(]+?)\s*(?:\((.+)\))?$/);
         const hwEl = document.getElementById('pulse-hw-readiness');
-        if (hwEl) hwEl.textContent = p.hardware_readiness || 'Estável';
+        if (hwEl) hwEl.textContent = (hwParts && hwParts[1]) ? hwParts[1].trim() : rawHw;
+        const hwDetEl = document.getElementById('home-hw-detail');
+        if (hwDetEl && hwParts && hwParts[2]) {
+          hwDetEl.textContent = hwParts[2].trim();
+        }
 
-        const provEl = document.getElementById('pulse-providers-active');
-        if (provEl) provEl.textContent = `${p.active_providers_count} Provedores Configurados`;
+        const chipsContainer = document.getElementById('home-providers-chips');
+        const labels = Array.isArray(p.active_providers_labels) ? p.active_providers_labels : [];
+        if (chipsContainer) {
+          if (labels.length > 0) {
+            chipsContainer.innerHTML = labels.map((lbl) =>
+              `<span class="home-provider-chip">${escapeHtml(lbl)}</span>`
+            ).join('');
+          } else {
+            chipsContainer.innerHTML = `<span class="home-section-sub" id="pulse-providers-active">${Number(p.active_providers_count || 0)} provedor(es) conectado(s)</span>`;
+          }
+        } else {
+          const provEl = document.getElementById('pulse-providers-active');
+          if (provEl) provEl.textContent = `${p.active_providers_count} provedores prontos`;
+        }
 
         if (isManual) {
           if (btn) {
@@ -641,13 +681,45 @@
         if (pcDeferred) pcDeferred.innerText = govInfo.deferredLabel || 'Nenhuma tarefa em espera';
       }
 
+      if (data.vram_used_mb !== undefined && data.vram_limit_mb) {
+        const pct = Math.min(100, Math.max(0, Math.round((Number(data.vram_used_mb) / Number(data.vram_limit_mb)) * 100)));
+        const headroom = Math.max(0, 100 - pct);
+        const hEl = document.getElementById('home-hw-headroom');
+        if (hEl) hEl.textContent = `Folga segura ${headroom}%`;
+        const vBar = document.getElementById('home-hw-vram-bar');
+        if (vBar) vBar.style.width = `${pct}%`;
+      }
+
+      if (data.local_share_pct !== undefined) {
+        const localPct = Math.min(100, Math.max(0, Math.round(Number(data.local_share_pct || 0))));
+        const lBar = document.getElementById('home-finops-local-bar');
+        const cBar = document.getElementById('home-finops-cloud-bar');
+        if (lBar) lBar.style.width = `${localPct}%`;
+        if (cBar) cBar.style.width = `${Math.max(0, 100 - localPct)}%`;
+      }
+
       if (data.hermes_finops && data.hermes_finops.periods) {
         const hAll = data.hermes_finops.periods.all_time || {};
         const hProj = Number(data.hermes_finops.periods.projected_monthly_run_rate_usd || 0);
+        const projEl = document.getElementById('home-finops-proj');
+        if (projEl) projEl.textContent = `Proj. $${hProj.toFixed(2)}/mês`;
+
+        const cacheHitEl = document.getElementById('home-assistant-cache');
+        if (cacheHitEl && hAll.cache_hit_pct !== undefined) {
+          cacheHitEl.textContent = `${Number(hAll.cache_hit_pct || 0).toFixed(0)}%`;
+        }
+
         const pulseCache = document.getElementById('pulse-cache-eff');
         if (pulseCache && Number(hAll.spend_usd || 0) > 0) {
-          pulseCache.innerText = `Hermes API: $${Number(hAll.spend_usd).toFixed(2)} (Proj: $${hProj.toFixed(2)}/mês) • Cache ${Number(hAll.cache_hit_pct || 0).toFixed(0)}%`;
+          const localPart = data.local_share_pct !== undefined ? `${Math.round(Number(data.local_share_pct))}% no PC ($0) · ` : '';
+          pulseCache.innerText = `${localPart}Hermes API: $${Number(hAll.spend_usd).toFixed(2)} · Cache ${Number(hAll.cache_hit_pct || 0).toFixed(0)}%`;
         }
+      }
+
+      if (govRaw && typeof formatResourceGovernorHuman === 'function') {
+        const gHead = formatResourceGovernorHuman(govRaw);
+        const pcHeadEl = document.getElementById('home-greeting-pc-text');
+        if (pcHeadEl) pcHeadEl.textContent = gHead.label || 'Motor local pronto';
       }
     }
     window.updateDashboardMetrics = updateDashboardMetrics;

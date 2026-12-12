@@ -293,6 +293,9 @@
       } else if (tabId === 'tab-overview') {
         fetchEcosystemPulse();
         fetchTelemetry();
+        if (typeof loadHomeDailySurface === 'function') {
+          loadHomeDailySurface();
+        }
         if (typeof refreshAnthropophagyOverviewBadge === 'function') {
           refreshAnthropophagyOverviewBadge();
         }

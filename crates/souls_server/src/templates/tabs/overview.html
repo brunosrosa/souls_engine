@@ -1,117 +1,246 @@
     <section class="tab-pane active" id="tab-overview">
+      <!-- 1. CABEÇALHO EDITORIAL CALMO -->
+      <header class="home-studio-header" id="home-editorial-header">
+        <div class="home-date-kicker" id="home-date-kicker">HOJE</div>
+        <h1 class="home-greeting-title" id="home-greeting-title">Olá</h1>
+        <div class="home-greeting-pulse">
+          <span id="home-greeting-day-text">Carregando resumo do dia</span>
+          <span class="home-pulse-sep is-hidden" id="home-greeting-inbox-sep">&bull;</span>
+          <button type="button" class="home-pulse-action-link is-hidden" id="home-greeting-inbox-pill" onclick="switchTab('tab-agent-inbox')">0 ações esperando aprovação</button>
+          <span class="home-pulse-sep">&bull;</span>
+          <span id="home-greeting-pc-text">Motor local pronto</span>
+        </div>
+      </header>
 
-      <!-- BANNER HERO DO MASTER BRAIN GERAL -->
-      <div class="brain-hero">
-        <div class="brain-info">
-          <div class="brain-avatar"><svg class="ui-icon icon-md" aria-hidden="true"><use href="#icon-brain"></use></svg></div>
-          <div class="brain-details">
-            <h3>
-              <span>Master Brain Geral:</span>
-              <span class="u-text-cyan" id="hero-brain-model">deepseek/deepseek-chat</span>
-              <span class="brain-badge badge-cloud" id="hero-brain-badge">Cloud API</span>
-              <span class="badge badge-champion u-s-60c951" id="hero-snapshot-badge" title="FrozenMemorySnapshot Imutável (Prefix Cache >95%)"><svg class="ui-icon icon-xs" aria-hidden="true"><use href="#icon-lock"></use></svg> Snap Ativo</span>
-            </h3>
-            <div class="brain-meta">
-              <span>Provedor: <strong class="u-text-white" id="hero-brain-provider">nous</strong></span>
-              <span>&bull;</span>
-              <span>Janela: <strong class="u-text-white" id="hero-brain-ctx">64,000 tokens</strong></span>
-              <span>&bull;</span>
-              <span>Recall L3: <strong class="u-text-cyan" id="hero-recall-mode-text"><svg class="ui-icon icon-xs" aria-hidden="true"><use href="#icon-zap"></use></svg> Adaptativo</strong></span>
-              <span>&bull;</span>
-              <span>Status: <strong class="u-text-green" id="hero-brain-status">Conectado / Saudável</strong></span>
-              <span>&bull;</span>
-              <span class="u-text-muted u-d-inline-flex u-items-center u-gap-6p">
-                Modelo fixo durante o diálogo &bull; Governança:
-                <button class="agents-doc-link" onclick="openAgentsMdModal('hermes')" title="Clique para ler o AGENTS.md do Hermes Agent (Invariantes de Prompt Caching e Arquitetura)">
-                  <svg class="ui-icon icon-sm" aria-hidden="true"><use href="#icon-file-text"></use></svg> Hermes AGENTS.md
-                </button>
-              </span>
+      <!-- 2. GRADE ASSIMÉTRICA DE ESTÚDIO (OPERATE + MONITOR) -->
+      <div class="home-studio-columns">
+        <!-- COLUNA ESQUERDA: BARRA RÁPIDA + SEU DIA -->
+        <div class="home-col-primary">
+          <form class="home-command-deck" id="home-command-deck">
+            <div class="home-deck-top">
+              <div class="home-deck-glyph" aria-hidden="true">
+                <svg class="ui-icon icon-sm"><use href="#icon-command"></use></svg>
+              </div>
+              <input type="text" class="home-deck-input" id="home-quick-input" placeholder="Anote uma ideia ou crie uma tarefa..." autocomplete="off">
+              <div class="home-deck-modes" role="group" aria-label="Modo de ação rápida">
+                <button type="button" class="home-deck-mode-btn is-active" id="btn-home-mode-note" data-home-quick-mode="note">Anotar</button>
+                <button type="button" class="home-deck-mode-btn" id="btn-home-mode-research" data-home-quick-mode="research">Pesquisar</button>
+                <button type="button" class="home-deck-mode-btn" id="btn-home-mode-cmd" data-home-quick-mode="cmd">Comandos</button>
+              </div>
+              <button type="submit" class="home-cta-primary" id="home-quick-submit">Salvar nota</button>
             </div>
-          </div>
-        </div>
-        <div class="brain-hero-actions">
-          <button class="btn u-nowrap u-s-486f51" onclick="pinOrRefreshSnapshot(true)" title="Recarregar MEMORY.md e USER.md na próxima sessão">
-            <svg class="ui-icon icon-sm" aria-hidden="true"><use href="#icon-pin"></use></svg> Atualizar Snapshot
-          </button>
-          <button class="btn btn-cyan u-nowrap u-s-486f51" onclick="switchTab('tab-settings')">
-            <svg class="ui-icon icon-sm" aria-hidden="true"><use href="#icon-settings"></use></svg> Alternar Preset do Brain
-          </button>
-        </div>
-      </div>
-
-      <!-- PAINEL CENTRAL: EVOLUÇÃO PESSOAL & PULSO DO ECOSSISTEMA -->
-      <div class="card card-highlight u-mb-6">
-        <div class="card-header u-mb-3">
-          <div class="card-title">
-            <div class="card-icon icon-cyan"><svg class="ui-icon icon-md" aria-hidden="true"><use href="#icon-seedling"></use></svg></div>
-            <div>
-              <div class="u-fw-700 u-text-white u-s-7a04c0">Evolução Pessoal & Pulso do Ecossistema</div>
-              <div class="u-text-muted u-mt-2p u-s-d3bc8d">
-                Seu cofre cognitivo aprende e amadurece a cada interação, economizando tokens e blindando seus dados soberanos.
+            <div class="home-deck-footer">
+              <div class="home-deck-chips">
+                <button type="button" class="home-deck-chip" data-home-chip-mode="note" data-home-chip-fill="Revisar comparativo de preços dos modelos na Nuvem">+ Tarefa: revisar preços na Nuvem</button>
+                <button type="button" class="home-deck-chip" data-home-chip-mode="research" data-home-chip-fill="Melhores modelos econômicos com suporte a cache">Pesquisar modelos com cache</button>
+              </div>
+              <div class="home-deck-shortcuts">
+                <span><kbd class="kbd-chip">Tab</kbd> modo</span>
+                <span><kbd class="kbd-chip">Enter</kbd> enviar</span>
               </div>
             </div>
-          </div>
-          <div class="u-d-flex u-gap-2 u-items-center">
-            <span class="badge badge-champion" id="pulse-level-badge">Nível 2 — Curadoria Ativa</span>
-            <button class="btn btn-sm qa-btn qa-cyan" id="btn-pulse-refresh" onclick="fetchEcosystemPulse(true)" title="Sincronizar métricas de evolução">
-              <svg class="ui-icon icon-sm" aria-hidden="true"><use href="#icon-refresh"></use></svg> Atualizar
-            </button>
-          </div>
+          </form>
+          <div class="home-deck-feedback" id="home-quick-feedback" aria-live="polite"></div>
+
+          <!-- PAINEL: SEU DIA -->
+          <section class="home-studio-card" id="home-day-card" aria-labelledby="home-day-heading">
+            <div class="home-section-head">
+              <div class="home-section-head-left">
+                <h2 class="home-section-title" id="home-day-heading">Seu Dia</h2>
+                <button type="button" class="home-info-btn" aria-expanded="false" data-info-title="O que aparece em Seu Dia" data-info-body="Reúne seus compromissos de hoje, tarefas pendentes e ações preparadas pelo assistente aguardando seu aval — nada é enviado sem você aprovar." aria-label="Explicação sobre Seu Dia">i</button>
+              </div>
+              <button type="button" class="home-ghost-btn" onclick="switchTab('tab-google-hub')">Abrir Minha Vida &rarr;</button>
+            </div>
+
+            <!-- FAIXA DE APROVAÇÃO PENDENTE -->
+            <div class="home-approval-banner is-hidden" id="home-inline-approval">
+              <div class="home-approval-text">
+                <span class="home-approval-dot" aria-hidden="true"></span>
+                <div>
+                  <div class="home-approval-title" id="home-inline-approval-title">Ação aguardando sua aprovação</div>
+                  <div class="home-approval-sub" id="home-inline-approval-sub">Revise na fila antes de executar.</div>
+                </div>
+              </div>
+              <div class="home-approval-actions">
+                <button type="button" class="home-btn-approve-inline" id="btn-home-inline-approve">Aprovar</button>
+                <button type="button" class="home-ghost-btn" onclick="switchTab('tab-agent-inbox')">Ver fila</button>
+              </div>
+            </div>
+
+            <!-- ESTADO CONECTADO (AGENDA + PRIORIDADES) -->
+            <div class="home-day-stack is-hidden" id="home-day-connected">
+              <div>
+                <div class="home-day-block-head">
+                  <span class="home-day-kicker">Linha do tempo &bull; Hoje</span>
+                  <span class="home-section-sub">Google Agenda</span>
+                </div>
+                <div class="home-timeline-list" id="home-timeline-list">
+                  <div class="home-now-marker">
+                    <span class="home-now-dot" aria-hidden="true"></span>
+                    <span class="home-now-label" id="home-timeline-now">Agora</span>
+                    <span class="home-now-line"></span>
+                  </div>
+                </div>
+              </div>
+
+              <div>
+                <div class="home-day-block-head">
+                  <span class="home-day-kicker">Prioridades</span>
+                  <div class="home-tasks-progress-wrap">
+                    <span class="home-section-sub tabular" id="home-tasks-counter">0 tarefas</span>
+                    <div class="home-tasks-progress-track"><div class="home-tasks-progress-fill" id="home-tasks-progress-fill"></div></div>
+                  </div>
+                </div>
+                <div class="home-clean-list" id="home-tasks-list"></div>
+              </div>
+            </div>
+
+            <!-- ESTADO SEM GOOGLE CONECTADO -->
+            <div class="home-day-stack" id="home-day-disconnected">
+              <div class="home-connect-empty">
+                <div class="home-connect-copy">
+                  <strong>Conecte sua conta Google para ver seu dia aqui</strong>
+                  <span>Traga seus compromissos de hoje, tarefas e e-mails prioritários em um só lugar, com permissão explícita.</span>
+                </div>
+                <button type="button" class="home-cta-primary" onclick="switchTab('tab-connections')">Conectar conta Google &rarr;</button>
+              </div>
+
+              <div>
+                <div class="home-day-block-head">
+                  <span class="home-day-kicker">Pesquisas recentes</span>
+                  <button type="button" class="home-ghost-btn" onclick="switchTab('tab-research')">Abrir Pesquisa &rarr;</button>
+                </div>
+                <div class="home-clean-list" id="home-recent-research-list">
+                  <div class="home-clean-row">
+                    <span class="home-section-sub">Carregando pesquisas recentes...</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
         </div>
 
-        <!-- 4 KPIS DE ALTO IMPACTO HUMANO -->
-        <div class="stat-row stat-row-4 u-mb-4" id="pulse-kpi-grid">
-          <div class="stat-box u-flex-1 u-s-d369d4" title="Nível cognitivo do ecossistema pessoal">
-            <div class="stat-lbl"><svg class="ui-icon icon-xs u-text-cyan" aria-hidden="true"><use href="#icon-trending-up"></use></svg> Nível de Maturidade</div>
-            <div class="stat-num u-text-cyan u-s-ff0d51" id="pulse-evolution-score">Nível 3 &bull; 65/100</div>
-            <div class="u-text-muted u-mt-1 u-s-923ef2" id="pulse-evolution-sub">Ecossistema Aumentado</div>
-          </div>
-          <div class="stat-box u-flex-1 u-s-d369d4" title="Economia consolidada em dólares">
-            <div class="stat-lbl"><svg class="ui-icon icon-xs u-text-green" aria-hidden="true"><use href="#icon-dollar"></use></svg> Economia FinOps Total</div>
-            <div class="stat-num u-text-green u-s-ff0d51" id="pulse-finops-saved">$14.20 USD</div>
-            <div class="u-text-green u-mt-1 u-s-923ef2" id="pulse-cache-eff">88.4% via Cache & Silício Local</div>
-          </div>
-          <div class="stat-box u-flex-1 u-s-d369d4" title="Total de entidades e fatos catalogados">
-            <div class="stat-lbl"><svg class="ui-icon icon-xs u-text-purple" aria-hidden="true"><use href="#icon-brain"></use></svg> Conhecimento Soberano</div>
-            <div class="stat-num u-text-purple u-s-ff0d51" id="pulse-entities-count">158 Fatos / Nós</div>
-            <div class="u-text-muted u-mt-1 u-s-923ef2">Cofre Seguro (Zero Vazamento)</div>
-          </div>
-          <div class="stat-box u-flex-1 u-s-d369d4" title="Estado das acelerações e provedores">
-            <div class="stat-lbl"><svg class="ui-icon icon-xs u-text-amber" aria-hidden="true"><use href="#icon-zap"></use></svg> Prontidão de Hardware</div>
-            <div class="stat-num u-text-cyan u-s-ff0d51" id="pulse-hw-readiness">Estável / Pronto</div>
-            <div class="u-text-muted u-mt-1 u-s-923ef2" id="pulse-providers-active">Provedores Conectados</div>
-          </div>
-        </div>
+        <!-- COLUNA DIREITA: ASSISTENTE PADRÃO + PULSO DO MOTOR -->
+        <aside class="home-col-instruments" aria-label="Assistente e pulso do motor">
+          <section class="home-studio-card home-assistant-card" id="home-assistant-card" aria-labelledby="home-assistant-heading">
+            <div class="home-section-head">
+              <div class="home-section-head-left">
+                <h2 class="home-section-title" id="home-assistant-heading">Assistente Padrão</h2>
+                <button type="button" class="home-info-btn" aria-expanded="false" data-info-title="Como funciona o Assistente Padrão" data-info-body="Define qual modelo abre novas conversas e reinícios do sistema. Conversas já abertas continuam no modelo original para preservar o contexto e economizar cache." aria-label="Explicação sobre Assistente Padrão">i</button>
+              </div>
+              <span class="home-status-pill" id="hero-brain-status">Conectado</span>
+            </div>
 
-        <!-- AÇÕES RÁPIDAS EM 1 CLIQUE -->
-        <div class="quick-actions-strip u-s-0c5bf3">
-          <span class="quick-actions-label u-text-muted u-fw-600 u-uppercase u-s-13664d">Ações Rápidas do Produto:</span>
-          <div class="quick-actions-buttons">
-            <button class="btn btn-sm qa-btn qa-cyan" onclick="switchTab('tab-research')" title="Iniciar pesquisa de mercado ou técnica">
-              <svg class="ui-icon icon-sm" aria-hidden="true"><use href="#icon-microscope"></use></svg> Nova Pesquisa Profunda
-            </button>
-            <button class="btn btn-sm qa-btn qa-cyan" onclick="switchTab('tab-anthropophagy')" title="Analisar repositórios abertos e decidir o que incorporar">
-              <svg class="ui-icon icon-sm" aria-hidden="true"><use href="#icon-scissors"></use></svg> Antropofagia Digital
-            </button>
-            <button class="btn btn-sm qa-btn qa-purple" onclick="switchTab('tab-personas')" title="Ajustar tom e diretrizes do agente">
-              <svg class="ui-icon icon-sm" aria-hidden="true"><use href="#icon-masks"></use></svg> Personalizar Persona
-            </button>
-            <button class="btn btn-sm qa-btn qa-emerald" onclick="switchTab('tab-skills')" title="Explorar ou aprovar habilidades">
-              <svg class="ui-icon icon-sm" aria-hidden="true"><use href="#icon-puzzle"></use></svg> Gerenciar Habilidades
-            </button>
-            <button class="btn btn-sm qa-btn qa-amber" onclick="switchTab('tab-local')" title="Testar velocidade do silício">
-              <svg class="ui-icon icon-sm" aria-hidden="true"><use href="#icon-zap"></use></svg> Modelos & Arena
-            </button>
-            <button class="btn btn-sm qa-btn qa-indigo" onclick="switchTab('tab-connections')" title="Configurar chaves de API e CLIs">
-              <svg class="ui-icon icon-sm" aria-hidden="true"><use href="#icon-plug"></use></svg> Conexões & Chaves
-            </button>
-          </div>
-        </div>
+            <div>
+              <div class="home-assistant-model" id="hero-brain-model">deepseek/deepseek-chat</div>
+              <div class="home-assistant-facts">
+                <span>Provedor: <strong id="hero-brain-provider">Nous Portal</strong></span>
+                <span class="home-pulse-sep">&bull;</span>
+                <span>Janela: <strong class="tabular" id="hero-brain-ctx">64.000 tokens</strong></span>
+                <span class="home-pulse-sep">&bull;</span>
+                <span>Cache: <strong class="tabular u-text-green" id="home-assistant-cache">--%</strong></span>
+                <span class="brain-badge badge-cloud is-hidden" id="hero-brain-badge">Cloud API</span>
+              </div>
+            </div>
+
+            <div class="home-continuity-note">
+              Aplicado em <strong>novas sessões</strong>. Chats já abertos seguem com o modelo original para manter a continuidade.
+            </div>
+
+            <div class="home-assistant-actions">
+              <button type="button" class="home-cta-primary" id="btn-open-home-model-picker">Trocar modelo padrão</button>
+              <div class="home-assistant-adv-btns" data-advanced-only="true">
+                <span class="badge badge-champion" id="hero-snapshot-badge" title="Snapshot congelado da memória inicial"><svg class="ui-icon icon-xs" aria-hidden="true"><use href="#icon-lock"></use></svg> Snap</span>
+                <button type="button" class="home-ghost-btn" onclick="pinOrRefreshSnapshot(true)" title="Recarregar MEMORY.md e USER.md na próxima sessão">
+                  <svg class="ui-icon icon-xs" aria-hidden="true"><use href="#icon-pin"></use></svg> Snapshot
+                </button>
+                <button type="button" class="home-ghost-btn" onclick="openAgentsMdModal('hermes')" title="Ler regras do Hermes AGENTS.md">
+                  <svg class="ui-icon icon-xs" aria-hidden="true"><use href="#icon-file-text"></use></svg> AGENTS.md
+                </button>
+              </div>
+            </div>
+          </section>
+
+          <!-- BLOCO UNIFICADO: PULSO DO MOTOR -->
+          <section class="home-instrument-panel" id="home-instrument-panel" aria-label="Pulso do motor e economia">
+            <!-- 1. ECONOMIA REAL -->
+            <div class="home-instrument-row">
+              <div class="home-instrument-head">
+                <div class="home-instrument-label">
+                  <svg class="ui-icon icon-xs u-text-green" aria-hidden="true"><use href="#icon-dollar"></use></svg>
+                  <span>Economia Real</span>
+                  <button type="button" class="home-info-btn" aria-expanded="false" data-info-title="De onde vem essa economia?" data-info-body="Soma o custo evitado ao executar tarefas de apoio no seu computador (sem API paga) com o reaproveitamento de prompt cache nas chamadas em nuvem." aria-label="Explicação sobre Economia Real">i</button>
+                </div>
+                <span class="home-section-sub tabular" id="home-finops-proj">Proj. --/mês</span>
+              </div>
+              <div class="home-instrument-figure-wrap">
+                <span class="home-instrument-figure tabular u-text-green" id="pulse-finops-saved">$0.00</span>
+                <span class="home-instrument-unit">USD</span>
+              </div>
+              <div class="home-seg-bar" aria-hidden="true">
+                <div class="home-seg-fill-ok" id="home-finops-local-bar"></div>
+                <div class="home-seg-fill-cyan" id="home-finops-cloud-bar"></div>
+              </div>
+              <div class="home-instrument-meta">
+                <span id="pulse-cache-eff">Calculando cache e uso local...</span>
+              </div>
+            </div>
+
+            <!-- 2. SUA MEMÓRIA -->
+            <div class="home-instrument-row">
+              <div class="home-instrument-head">
+                <div class="home-instrument-label">
+                  <svg class="ui-icon icon-xs u-text-cyan" aria-hidden="true"><use href="#icon-database"></use></svg>
+                  <span>Sua Memória</span>
+                  <button type="button" class="home-info-btn" aria-expanded="false" data-info-title="O que fica no seu cofre?" data-info-body="Reúne preferências e fatos estáveis, notas do seu cofre Obsidian e conexões no grafo local. Tudo permanece gravado apenas no seu PC." aria-label="Explicação sobre Sua Memória">i</button>
+                </div>
+                <span class="home-section-sub">Cofre local protegido</span>
+              </div>
+              <div class="home-instrument-figure-wrap">
+                <span class="home-instrument-figure tabular u-text-cyan" id="pulse-entities-count">0</span>
+                <span class="home-instrument-unit">itens no cofre</span>
+              </div>
+              <div class="home-seg-bar" aria-hidden="true">
+                <div class="home-seg-fill-cyan" id="home-mem-facts-bar"></div>
+                <div class="home-seg-fill-indigo" id="home-mem-notes-bar"></div>
+                <div class="home-seg-fill-teal" id="home-mem-graph-bar"></div>
+              </div>
+              <div class="home-instrument-meta tabular">
+                <span id="home-mem-facts-lbl">-- fatos</span>
+                <span id="home-mem-notes-lbl">-- notas</span>
+                <span id="home-mem-graph-lbl">-- conexões</span>
+              </div>
+            </div>
+
+            <!-- 3. SEU COMPUTADOR -->
+            <div class="home-instrument-row">
+              <div class="home-instrument-head">
+                <div class="home-instrument-label">
+                  <svg class="ui-icon icon-xs u-text-cyan" aria-hidden="true"><use href="#icon-zap"></use></svg>
+                  <span>Seu Computador</span>
+                  <button type="button" class="home-info-btn" aria-expanded="false" data-info-title="Monitoramento do computador" data-info-body="Acompanha temperatura e memória de vídeo livre para impedir lentidão enquanto você usa o computador, e mostra quais provedores estão prontos." aria-label="Explicação sobre Seu Computador">i</button>
+                </div>
+                <span class="home-section-sub tabular" id="home-hw-headroom">Folga --%</span>
+              </div>
+              <div class="home-instrument-figure-wrap">
+                <span class="home-instrument-figure" id="pulse-hw-readiness">Estável</span>
+                <span class="home-instrument-unit tabular" id="home-hw-detail">--°C &bull; -- / -- GB</span>
+              </div>
+              <div class="home-seg-bar" aria-hidden="true">
+                <div class="home-seg-fill-cyan" id="home-hw-vram-bar"></div>
+              </div>
+              <div class="home-provider-chips" id="home-providers-chips">
+                <span class="home-section-sub" id="pulse-providers-active">Verificando provedores...</span>
+              </div>
+            </div>
+          </section>
+        </aside>
       </div>
 
-      <!-- GRID 2x2 TELEMETRIA & HARDWARE -->
-      <div class="grid-2x2">
-        
+      <!-- 3. MODO AVANÇADO: TELEMETRIA & ENGENHARIA PRESERVADOS INTEGRALMENTE -->
+      <div class="home-adv-divider" data-advanced-only="true">Telemetria &amp; Engenharia (Modo Avançado)</div>
+
+      <div class="grid-2x2" data-advanced-only="true">
         <!-- CARD 1: HARDWARE LOCAL & WATCHDOG -->
         <div class="card">
           <div class="card-header">
@@ -150,8 +279,8 @@
           <div class="stat-row">
             <div class="stat-box" title="Leitura física em tempo real do controlador EC (ATKACPI) e NVML">
               <div class="stat-lbl" id="cooling-lbl">Coolers (CPU / GPU)</div>
-              <div class="stat-num u-text-green u-s-13ccaf" id="fan-speed">CPU: 2100 RPM</div>
-              <div class="u-text-amber u-mt-2p u-s-3b4cd3" id="fan-sub">GPU: 0 RPM (Exaustor)</div>
+              <div class="stat-num u-text-green u-s-13ccaf" id="fan-speed">CPU: -- RPM</div>
+              <div class="u-text-amber u-mt-2p u-s-3b4cd3" id="fan-sub">GPU: -- RPM</div>
             </div>
             <div class="stat-box">
               <div class="stat-lbl">Power Draw</div>
@@ -160,7 +289,7 @@
             </div>
             <div class="stat-box">
               <div class="stat-lbl">Host CPU</div>
-              <div class="stat-num" id="cpu-threads">16T AVX2</div>
+              <div class="stat-num" id="cpu-threads">-- AVX2</div>
               <div class="u-text-muted u-mt-2p u-s-3b4cd3" id="cpu-name-sub">Host CPU AVX2</div>
             </div>
           </div>
@@ -172,7 +301,7 @@
             <div class="card-title">
               <div class="card-icon icon-green"><svg class="ui-icon icon-md" aria-hidden="true"><use href="#icon-dollar"></use></svg></div>
               <div>
-                <div>FinOps & Eficiência de Silício (E³)</div>
+                <div>FinOps &amp; Eficiência de Silício (E³)</div>
                 <div class="card-subtitle" id="finops-period-subtitle">Métricas reais extraídas do SQLite &bull; Últimos 30 Dias (Mensal)</div>
               </div>
             </div>
@@ -182,20 +311,20 @@
                 <button class="filter-provider-btn active u-s-2ef2ca" id="btn-finops-month" onclick="setFinopsPeriod('month')" title="Filtrar métricas reais dos últimos 30 dias">Mês</button>
                 <button class="filter-provider-btn u-s-2ef2ca" id="btn-finops-year" onclick="setFinopsPeriod('year')" title="Filtrar métricas reais acumuladas nos últimos 365 dias">Ano</button>
               </div>
-              <span class="badge badge-value" id="finops-arena-runs-badge">137 Ensaios Locais</span>
+              <span class="badge badge-value" id="finops-arena-runs-badge">-- Ensaios Locais</span>
             </div>
           </div>
 
           <div class="stat-row u-mb-14p u-s-c31228">
-            <div class="stat-box" title="Total real de tokens processados no período selecionado (Arena + Checkpoints L3 + Diários + Telemetria)">
+            <div class="stat-box" title="Total real de tokens processados no período selecionado">
               <div class="stat-lbl" id="tokens-period-lbl">Tokens (Mês)</div>
               <div class="stat-num" id="tokens-today">--</div>
             </div>
-            <div class="stat-box" title="Economia real calculada sobre execuções locais vs tarifa média Cloud Frontier no período">
+            <div class="stat-box" title="Economia real calculada sobre execuções locais vs tarifa Cloud no período">
               <div class="stat-lbl" id="usd-period-lbl">Economia USD</div>
               <div class="stat-num u-text-green" id="usd-saved">$--</div>
             </div>
-            <div class="stat-box" title="Média empírica de eficiência E³ dos 14 modelos homologados no Heuristic Vault">
+            <div class="stat-box" title="Média empírica de eficiência E³ dos modelos homologados no Heuristic Vault">
               <div class="stat-lbl">E³ Score Médio</div>
               <div class="stat-num u-text-cyan" id="e3-score">--</div>
             </div>
@@ -229,10 +358,10 @@
               <div class="card-icon icon-purple"><svg class="ui-icon icon-md" aria-hidden="true"><use href="#icon-brain"></use></svg></div>
               <div>
                 <div>Memória de Longo Prazo & Cofre Pessoal</div>
-                <div class="card-subtitle">Hipocampo L3 &bull; Ponte Bidirecional Hermes &bull; Partição ReFS</div>
+                <div class="card-subtitle">Hipocampo L3 &bull; Ponte Bidirecional Hermes &bull; STRICT WAL</div>
               </div>
             </div>
-            <span class="badge badge-champion" id="sqlite-vault-size-badge" title="Tamanho físico real dos bancos SQLite (modo STRICT WAL de alta integridade) gravados no diretório de dados ativo"><svg class="ui-icon icon-xs" aria-hidden="true"><use href="#icon-database"></use></svg> Cofre WAL &bull; -- MB</span>
+            <span class="badge badge-champion" id="sqlite-vault-size-badge" title="Tamanho físico real dos bancos SQLite gravados no diretório de dados ativo"><svg class="ui-icon icon-xs" aria-hidden="true"><use href="#icon-database"></use></svg> Cofre WAL &bull; -- MB</span>
           </div>
 
           <div class="stat-row u-mb-3 u-s-c31228">
@@ -242,11 +371,11 @@
             </div>
             <div class="stat-box" title="Grafo Causal Ontológico LadybugDB em RAM + SQLite">
               <div class="stat-lbl">Grafo LadybugDB</div>
-              <div class="stat-num u-s-e1fb4b" id="ladybug-nodes">-- nós • -- arestas</div>
+              <div class="stat-num u-s-e1fb4b" id="ladybug-nodes">-- nós &bull; -- arestas</div>
             </div>
             <div class="stat-box" title="Notas brutas imutáveis (raw/) e páginas destiladas (wiki/) no Cofre Obsidian">
               <div class="stat-lbl">Cofre Obsidian</div>
-              <div class="stat-num u-s-e1fb4b" id="obsidian-vault-stat">-- raw • -- wiki</div>
+              <div class="stat-num u-s-e1fb4b" id="obsidian-vault-stat">-- raw &bull; -- wiki</div>
             </div>
           </div>
 
@@ -255,13 +384,13 @@
               Modo de Recall L3:
             </div>
             <div class="filter-pills-group u-gap-1 u-s-22eebb">
-              <button class="filter-provider-btn active u-s-c0672e" id="btn-recall-adaptive" onclick="setRecallModePreference('adaptive')" title="Alterna automaticamente entre Enxuto (800c) e Expandido + Grafo (2400c) conforme o prompt">
+              <button class="filter-provider-btn active u-s-c0672e" id="btn-recall-adaptive" onclick="setRecallModePreference('adaptive')" title="Alterna automaticamente entre Enxuto e Expandido + Grafo conforme o prompt">
                 <svg class="ui-icon icon-xs" aria-hidden="true"><use href="#icon-zap"></use></svg><span>Adaptativo</span>
               </button>
-              <button class="filter-provider-btn u-s-c0672e" id="btn-recall-lean" onclick="setRecallModePreference('lean')" title="Recall Enxuto: top-4 memórias diretas (800 chars)">
+              <button class="filter-provider-btn u-s-c0672e" id="btn-recall-lean" onclick="setRecallModePreference('lean')" title="Recall Enxuto: memórias diretas (800 chars)">
                 <svg class="ui-icon icon-xs" aria-hidden="true"><use href="#icon-target"></use></svg><span>Enxuto</span>
               </button>
-              <button class="filter-provider-btn u-s-c0672e" id="btn-recall-expanded" onclick="setRecallModePreference('expanded')" title="Recall Expandido: top-8 memórias + Grafo Ontológico LadybugDB (2400 chars)">
+              <button class="filter-provider-btn u-s-c0672e" id="btn-recall-expanded" onclick="setRecallModePreference('expanded')" title="Recall Expandido: memórias + Grafo Ontológico LadybugDB (2400 chars)">
                 <svg class="ui-icon icon-xs" aria-hidden="true"><use href="#icon-brain"></use></svg><span>Expandido</span>
               </button>
             </div>
@@ -278,7 +407,7 @@
           <div class="card-header">
             <div class="card-title">
               <div class="card-icon icon-amber"><svg class="ui-icon icon-md" aria-hidden="true"><use href="#icon-bot"></use></svg></div>
-              Atividade Agêntica & Roteamento Real
+              Atividade Agêntica &amp; Roteamento Real
             </div>
             <span class="badge badge-lowcost">MCP Loopback :9123</span>
           </div>
@@ -293,48 +422,25 @@
               <strong class="mono u-text-white u-text-right" id="act-last-model">Carregando...</strong>
             </div>
             <div class="u-d-flex u-justify-between u-s-0993c7">
-              <span>Throughput Médio Empírico (14 GGUFs):</span>
+              <span>Throughput Médio Empírico:</span>
               <strong class="mono u-text-green" id="act-avg-tps">-- tokens/s</strong>
             </div>
             <div class="u-d-flex u-justify-between u-s-39ffdc">
-              <span>Uptime do Daemon & Conexões Ativas:</span>
+              <span>Uptime do Daemon &amp; Conexões Ativas:</span>
               <strong class="mono" id="server-uptime">-- min</strong>
             </div>
           </div>
         </div>
-
       </div>
 
-      <!-- CARD 5: ATALHO DIRETO PARA SUBAGENTS ROUTER -->
-      <div class="card card-highlight u-s-ef7a9d">
-        <div class="card-header u-flex-wrap u-gap-14p">
-          <div class="card-header-media">
-            <div class="card-icon icon-amber"><svg class="ui-icon icon-md" aria-hidden="true"><use href="#icon-bot"></use></svg></div>
-            <div class="card-header-text">
-              <div class="card-title">
-                Orquestrador de Subagentes, Roteamento Pareto &amp; Handoff (L3 Vault)
-              </div>
-              <p class="u-text-muted u-mt-1 u-mb-0 u-s-a768c1">
-                Gerencie os 9 domínios cognitivos de subagentes, selecione entre silício local (<strong class="u-text-cyan">dGPU Bare-Metal $0</strong>) e Cloud, e inspecione diários de pensamento confinados no L3.
-              </p>
-            </div>
-          </div>
-          <div class="card-header-actions">
-            <button class="btn btn-cyan u-fw-600 u-s-940887" onclick="switchTab('tab-subagents')">
-              <svg class="ui-icon icon-sm" aria-hidden="true"><use href="#icon-bot"></use></svg> Abrir Subagents Router &rarr;
-            </button>
-          </div>
-        </div>
-      </div>
-
-      <!-- CARD 6: RESUMO ANTROPOFAGIA DIGITAL -->
-      <div class="card u-mt-4" id="cockpit-anthropophagy-card">
+      <!-- CARD AVANÇADO: RESUMO ANTROPOFAGIA DIGITAL -->
+      <div class="card u-mt-4" id="cockpit-anthropophagy-card" data-advanced-only="true">
         <div class="card-header u-flex-wrap u-gap-14p">
           <div class="card-header-media">
             <div class="card-icon icon-cyan"><svg class="ui-icon icon-md" aria-hidden="true"><use href="#icon-scissors"></use></svg></div>
             <div class="card-header-text">
               <div class="card-title">
-                Antropofagia Digital &amp; Curadoria de Repositórios
+                Referências &amp; Antropofagia Digital
               </div>
               <p class="u-text-muted u-mt-1 u-mb-0">
                 Fila de repositórios avaliados com firewall de licenças e triagem humana assistida:
@@ -346,7 +452,7 @@
           </div>
           <div class="card-header-actions">
             <button class="btn btn-secondary u-fw-600" onclick="switchTab('tab-anthropophagy')">
-              <svg class="ui-icon icon-sm" aria-hidden="true"><use href="#icon-scissors"></use></svg> Abrir Antropofagia &rarr;
+              <svg class="ui-icon icon-sm" aria-hidden="true"><use href="#icon-scissors"></use></svg> Abrir Referências &rarr;
             </button>
           </div>
         </div>

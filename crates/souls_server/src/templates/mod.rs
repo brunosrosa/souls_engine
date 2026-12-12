@@ -46,6 +46,8 @@ pub const DASHBOARD_HTML: &str = concat!(
     "\n",
     include_str!("scripts/telemetry.js"),
     "\n",
+    include_str!("scripts/home.js"),
+    "\n",
     include_str!("scripts/dashboard.js"),
     "\n",
     include_str!("scripts/skills_hub.js"),
@@ -107,18 +109,24 @@ mod tests {
             r#"id="pc-health-popover""#,
             r#"id="pill-agent-inbox""#,
             r#"data-advanced-only="true""#,
-            "#0E0E11",
-            "#D89B52",
-            "#67B8CD",
+            r#"id="home-command-deck""#,
+            r#"id="home-day-card""#,
+            r#"id="home-model-picker-modal""#,
+            r#"id="shared-info-popover""#,
+            "loadHomeDailySurface",
+            "#070709",
+            "#FAFAFA",
+            "#22D3EE",
         ] {
             assert!(
                 html.contains(required),
-                "Expected '{required}' in Etapa 1 Sovereign Warm Slate DASHBOARD_HTML"
+                "Expected '{required}' in Monolith Noir DASHBOARD_HTML"
             );
         }
 
         let topbar_html = include_str!("components/topbar.html");
         let nav_html = include_str!("components/navigation.html");
+        let overview_html = include_str!("tabs/overview.html");
         assert!(
             !topbar_html.contains("style=\""),
             "topbar.html must not contain inline style=\"...\""
@@ -126,6 +134,10 @@ mod tests {
         assert!(
             !nav_html.contains("style=\""),
             "navigation.html must not contain inline style=\"...\""
+        );
+        assert!(
+            !overview_html.contains("style=\""),
+            "overview.html must not contain inline style=\"...\""
         );
 
         let studio_js = include_str!("scripts/studio_overlay.js");

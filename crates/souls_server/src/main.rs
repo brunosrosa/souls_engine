@@ -1582,6 +1582,40 @@ impl FixtureService {
 
     #[tokio::test]
     async fn test_dashboard_html_and_telemetry_endpoints() {
+        struct HermesConfigIsolationGuard {
+            prev_cfg: Option<std::ffi::OsString>,
+            temp_dir: std::path::PathBuf,
+        }
+        impl Drop for HermesConfigIsolationGuard {
+            fn drop(&mut self) {
+                match &self.prev_cfg {
+                    Some(prev) => std::env::set_var("SOULS_HERMES_CONFIG_PATH", prev),
+                    None => std::env::remove_var("SOULS_HERMES_CONFIG_PATH"),
+                }
+                let _ = std::fs::remove_dir_all(&self.temp_dir);
+            }
+        }
+
+        let temp_dir = std::env::temp_dir().join(format!(
+            "souls_test_dashboard_cfg_{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let _ = std::fs::create_dir_all(&temp_dir);
+        let cfg_file = temp_dir.join("config.yaml");
+        std::fs::write(
+            &cfg_file,
+            "model:\n  default: \"tencent/hy4\"\n  provider: \"nous\"\n",
+        )
+        .unwrap();
+        let _iso_guard = HermesConfigIsolationGuard {
+            prev_cfg: std::env::var_os("SOULS_HERMES_CONFIG_PATH"),
+            temp_dir,
+        };
+        std::env::set_var("SOULS_HERMES_CONFIG_PATH", &cfg_file);
+
         let state = create_test_state().await;
         let app = build_router(state);
 
@@ -1657,6 +1691,11 @@ impl FixtureService {
         let json_preset: serde_json::Value = serde_json::from_slice(&bytes_preset).unwrap();
         assert_eq!(json_preset["status"], "success");
         assert_eq!(json_preset["applied_model"], "deepseek/deepseek-chat");
+        let isolated_written = std::fs::read_to_string(&cfg_file).unwrap();
+        assert!(
+            isolated_written.contains("deepseek/deepseek-chat"),
+            "Expected isolated test config.yaml to receive the test switch without touching host config"
+        );
 
         // 7. Testa POST /api/v1/system/checkpoint
         let req_ckpt = Request::builder()

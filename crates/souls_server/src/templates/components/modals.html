@@ -526,3 +526,28 @@
       </div>
     </div>
   </div>
+
+  <!-- POPOVER EDUCATIVO COMPARTILHADO (i) -->
+  <div class="home-info-popover" id="shared-info-popover" role="dialog" aria-modal="false" aria-labelledby="shared-info-popover-title">
+    <div class="home-info-popover-title" id="shared-info-popover-title"></div>
+    <div class="home-info-popover-body" id="shared-info-popover-body"></div>
+  </div>
+
+  <!-- MODAL HOME: TROCAR ASSISTENTE PADRÃO -->
+  <div class="modal-backdrop" id="home-model-picker-modal" role="dialog" aria-modal="true" aria-labelledby="home-model-picker-title">
+    <div class="modal-dialog home-model-picker-dialog">
+      <div class="modal-header">
+        <div>
+          <div class="modal-title" id="home-model-picker-title">Escolher Assistente Padrão</div>
+          <div class="home-section-sub">Aplicado em novas sessões sem interromper conversas abertas.</div>
+        </div>
+        <button type="button" class="modal-close" id="btn-close-home-model-picker" aria-label="Fechar">&times;</button>
+      </div>
+      <div class="modal-body">
+        <input type="text" id="home-model-search" class="setting-input u-w-full u-box-border" placeholder="Filtrar por nome, provedor ou custo..." autocomplete="off">
+        <div class="home-model-picker-list" id="home-model-picker-list">
+          <div class="home-section-sub">Carregando modelos disponíveis...</div>
+        </div>
+      </div>
+    </div>
+  </div>

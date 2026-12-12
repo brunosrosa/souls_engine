@@ -4962,15 +4962,36 @@ pub async fn system_pulse_handler(
         + obsidian_wiki_count;
 
     let frontier_providers = souls_model_router::get_canonical_frontier_providers();
-    let active_providers_count = frontier_providers
-        .iter()
-        .filter(|p| {
-            p.auth_header_env.is_empty()
-                || std::env::var(&p.auth_header_env)
-                    .map(|v| !v.trim().is_empty())
-                    .unwrap_or(false)
-        })
-        .count();
+    let hermes_root = crate::profiles::resolve_hermes_root_dir(None);
+    let customs = crate::profiles::inspect_hermes_customs_with_options(&hermes_root, false).await;
+
+    let mut active_providers_labels: Vec<String> = Vec::new();
+    let mut seen_provider_keys: std::collections::HashSet<String> = std::collections::HashSet::new();
+    for gw in &customs.gateways {
+        if gw.authenticated {
+            let norm = gw.label.trim().to_ascii_lowercase();
+            if !norm.is_empty() && seen_provider_keys.insert(norm) {
+                active_providers_labels.push(gw.label.clone());
+            }
+        }
+    }
+    for p in &frontier_providers {
+        let env_configured = p.auth_header_env.is_empty()
+            || std::env::var(&p.auth_header_env)
+                .map(|v| !v.trim().is_empty())
+                .unwrap_or(false);
+        if env_configured {
+            let slug_match = p.provider.canonical_slug().to_ascii_lowercase();
+            let label_norm = p.name.trim().to_ascii_lowercase();
+            let already_present = seen_provider_keys
+                .iter()
+                .any(|k| k.contains(&slug_match) || k == &label_norm);
+            if !already_present && seen_provider_keys.insert(label_norm) {
+                active_providers_labels.push(p.name.clone());
+            }
+        }
+    }
+    let active_providers_count = active_providers_labels.len();
 
     let profiles = crate::profiles::get_available_profiles(&state).await;
     let active_profile = profiles
@@ -5098,6 +5119,7 @@ pub async fn system_pulse_handler(
             "finops_cache_efficiency": format!("{:.1}%", context_savings_pct),
             "completed_missions_count": completed_missions,
             "active_providers_count": active_providers_count,
+            "active_providers_labels": active_providers_labels,
             "sovereign_entities_count": sovereign_entities_count,
             "epistemic_health_pct": (epistemic_health_pct * 10.0).round() / 10.0,
             "hardware_readiness": hardware_readiness,
