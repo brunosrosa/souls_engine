@@ -9730,7 +9730,7 @@
     #tab-overview.active {
       display: flex;
       flex-direction: column;
-      gap: 24px;
+      gap: 18px;
     }
 
     .home-studio-header {
@@ -9794,7 +9794,7 @@
     .home-col-instruments {
       display: flex;
       flex-direction: column;
-      gap: 20px;
+      gap: 14px;
       min-width: 0;
     }
 
@@ -9977,10 +9977,10 @@
       border: 1px solid var(--border-subtle);
       border-radius: 14px;
       box-shadow: var(--specular-edge), 0 14px 36px rgba(0, 0, 0, 0.45);
-      padding: 20px 22px;
+      padding: 16px 20px;
       display: flex;
       flex-direction: column;
-      gap: 16px;
+      gap: 12px;
     }
     .home-section-head {
       display: flex;
@@ -10000,6 +10000,7 @@
       letter-spacing: -0.015em;
       color: var(--text-primary);
       margin: 0;
+      white-space: nowrap;
     }
     .home-section-sub {
       font-size: 12.5px;
@@ -10319,6 +10320,19 @@
       border-radius: 999px;
       padding: 3px 10px;
       white-space: nowrap;
+      flex-shrink: 0;
+    }
+    .home-status-pill::before {
+      content: '';
+      width: 5px;
+      height: 5px;
+      border-radius: 999px;
+      background: currentColor;
+    }
+    .home-status-pill.is-warn {
+      color: var(--status-warn);
+      background: rgba(251, 191, 36, 0.12);
+      border-color: rgba(251, 191, 36, 0.30);
     }
     .home-assistant-facts {
       display: flex;
@@ -10329,15 +10343,18 @@
       color: var(--text-secondary);
       margin-top: 6px;
     }
+    .home-assistant-facts #hero-brain-badge {
+      display: none;
+    }
     .home-assistant-facts strong {
       color: var(--text-primary);
       font-weight: 600;
     }
     .home-continuity-note {
-      font-size: 12.5px;
-      line-height: 1.5;
+      font-size: 12px;
+      line-height: 1.4;
       color: var(--text-secondary);
-      padding: 10px 12px;
+      padding: 8px 11px;
       border-radius: 9px;
       background: rgba(255, 255, 255, 0.025);
       border: 1px solid var(--border-subtle);
@@ -10364,10 +10381,10 @@
       overflow: hidden;
     }
     .home-instrument-row {
-      padding: 18px 22px;
+      padding: 13px 18px;
       display: flex;
       flex-direction: column;
-      gap: 10px;
+      gap: 7px;
     }
     .home-instrument-row + .home-instrument-row {
       border-top: 1px solid var(--border-subtle);
@@ -10396,7 +10413,7 @@
       overflow: hidden;
     }
     .home-instrument-figure {
-      font-size: 26px;
+      font-size: 24px;
       font-weight: 600;
       letter-spacing: -0.03em;
       line-height: 1.08;

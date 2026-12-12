@@ -56,9 +56,9 @@
     function setHomeQuickMode(nextMode) {
       homeQuickMode = ['note', 'research', 'cmd'].includes(nextMode) ? nextMode : 'note';
       const placeholders = {
-        note: 'Anote uma ideia ou crie uma tarefa...',
-        research: 'O que você quer pesquisar a fundo hoje?',
-        cmd: 'Digite um termo para abrir a paleta (Ctrl+K)...'
+        note: 'Anote uma ideia ou tarefa...',
+        research: 'O que você quer pesquisar hoje?',
+        cmd: 'Buscar ação ou aba (Ctrl+K)...'
       };
       const labels = {
         note: 'Salvar nota',
@@ -438,8 +438,7 @@
       const searchEl = document.getElementById('home-model-search');
       if (!modal || !listEl) return;
 
-      modal.style.display = 'flex';
-      modal.classList.add('is-open');
+      modal.classList.add('active');
       listEl.innerHTML = '<div class="home-section-sub">Carregando modelos disponíveis...</div>';
       if (searchEl) {
         searchEl.value = '';
@@ -483,8 +482,7 @@
     function closeHomeModelPickerModal() {
       const modal = document.getElementById('home-model-picker-modal');
       if (!modal) return;
-      modal.classList.remove('is-open');
-      modal.style.display = 'none';
+      modal.classList.remove('active');
     }
 
     async function applyHomeDefaultModelSelection(modelId, providerId) {

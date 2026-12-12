@@ -615,14 +615,17 @@
           const authOk = mb.provider_authenticated !== false;
           const stuckCount = Number(mb.stuck_fallback_sessions || 0);
           if (!authOk || mb.customs_health === 'critical') {
-            heroStatusEl.innerText = 'Atenção: Autenticação / Rota Pendente';
-            heroStatusEl.className = 'u-text-amber';
+            heroStatusEl.innerText = 'Atenção';
+            heroStatusEl.title = 'Autenticação ou rota pendente';
+            heroStatusEl.className = 'home-status-pill is-warn';
           } else if (stuckCount > 0) {
-            heroStatusEl.innerText = `Ativo (${stuckCount} sessão em local)`;
-            heroStatusEl.className = 'u-text-amber';
+            heroStatusEl.innerText = `Ativo (${stuckCount} local)`;
+            heroStatusEl.title = `${stuckCount} sessão em fallback local`;
+            heroStatusEl.className = 'home-status-pill is-warn';
           } else {
-            heroStatusEl.innerText = 'Conectado / Saudável';
-            heroStatusEl.className = 'u-text-green';
+            heroStatusEl.innerText = 'Conectado';
+            heroStatusEl.title = 'Conectado e saudável';
+            heroStatusEl.className = 'home-status-pill is-ok';
           }
         }
 
