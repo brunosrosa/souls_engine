@@ -1,6 +1,6 @@
 ---
 name: souls-product-craft
-description: Playbook exclusivo de acabamento de produto, design Sovereign Warm Slate, voz humana PT-BR, neuro-inclusão 2e/TDAH e validação das 4 dimensões do Souls Engine (v0.9.8+).
+description: Playbook exclusivo de acabamento de produto, design Monolith Noir, voz humana PT-BR, neuro-inclusão 2e/TDAH e validação das 4 dimensões do Souls Engine (v0.9.8+).
 version: 1.0.0
 author: Souls Engine Team
 license: MIT
@@ -23,10 +23,11 @@ Não use para alterações puramente internas de banco de dados, kernel Win32 ou
 
 ## Procedure
 
-### 1. Disciplina Visual ("Sovereign Warm Slate" — Zero AI Slop)
-- Use exclusivamente os tokens definidos em `docs/product/DESIGN.md` (`#0E0E11` canvas, `#131317` sidebar, `#16161B` surface, `#1D1D23` elevated, `#F3F1EC` text primary, `#D89B52` Âmbar Soberano, `#67B8CD` Ciano Mineral, `#55A583` Verde Sálvia).
-- Utilize ícones vetoriais Duotone de `crates/souls_server/src/templates/components/icons.svg` via `uiIcon()` com cores minerais suaves por área. Emojis e gradientes neon são proibidos.
-- Evite caixas aninhadas dentro de caixas: prefira listas limpas com divisores `1px solid` sutis (`rgba(245, 240, 232, 0.08)`).
+### 1. Disciplina Visual ("Monolith Noir" — Precisão Raycast/Leica, Zero AI Slop)
+- Use exclusivamente os tokens definidos em `docs/product/DESIGN.md` (`#070709` canvas, `#0C0C0F` sidebar, `#121216` surface, `#1B1B21` elevated, `#FAFAFA` texto e CTA primário nítido, `#A1A1AA` secundário, `#22D3EE` Soul Cyan cirúrgico e `#34D399` Emerald para status saudável), com bordas especulares `inset 0 1px 0 rgba(255, 255, 255, 0.095)`.
+- Preserve sempre o mascote oficial **Soul** (`souls_icon_cyan_128.png`) na marca e utilize ícones vetoriais Duotone de `crates/souls_server/src/templates/components/icons.svg` via `uiIcon()`. Nunca substitua o mascote por estrelinhas, nunca use estética bege/"cozy", serifa itálica ornamental ou emojis crus.
+- Evite caixas aninhadas dentro de caixas e gráficos decorativos sem lastro real: prefira painéis de instrumentos unificados com divisores `1px solid` sutis (`rgba(255, 255, 255, 0.09)`) e barras proporcionais reais.
+- Inclua botões educativos **`(i)`** discretos e acessíveis nos indicadores e seções-chave do Modo Simples para explicar em português claro o propósito e a origem real de cada dado.
 - Respeite a neuro-inclusão (2e/TDAH): limite a densidade simultânea acima da dobra, evite badges piscando ou múltiplas cores competindo pela atenção e use `tabular-nums` em toda métrica.
 
 ### 2. Dupla Camada Cognitiva (Modo Simples vs. Modo Avançado)

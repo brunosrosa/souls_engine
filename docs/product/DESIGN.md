@@ -1,68 +1,68 @@
 ---
 version: alpha
-name: "Souls Engine — Sovereign Warm Slate"
-description: "Identidade visual Hermes-Native de precisão silenciosa e calor humano: grafite levemente aquecido, ícones SVG Duotone minerais e navegação lateral adaptativa."
+name: "Souls Engine — Monolith Noir"
+description: "Identidade visual Hermes-Native acromática de precisão extrema (estilo Raycast/Leica/Linear): preto obsídian puro, bordas especulares prata fina, CTA branco nítido, ciano cirúrgico do mascote Soul e navegação lateral adaptativa."
 colors:
-  primary: "#D89B52"
-  secondary: "#67B8CD"
-  tertiary: "#A7A49E"
-  neutral: "#0E0E11"
-  canvas: "#0E0E11"
-  sidebar: "#131317"
-  surface: "#16161B"
-  elevated: "#1D1D23"
-  border: "#2A292E"
-  textPrimary: "#F3F1EC"
-  textSecondary: "#A7A49E"
-  textTertiary: "#8A867F"
-  accentInk: "#18130D"
-  statusOk: "#55A583"
-  statusWarn: "#D89B52"
-  statusDanger: "#E06C75"
-  domainHome: "#67B8CD"
-  domainLife: "#5DB08D"
-  domainResearch: "#D89B52"
-  domainModels: "#78A8D8"
-  domainSettings: "#9CA3AF"
+  primary: "#FAFAFA"
+  secondary: "#22D3EE"
+  tertiary: "#A1A1AA"
+  neutral: "#070709"
+  canvas: "#070709"
+  sidebar: "#0C0C0F"
+  surface: "#121216"
+  elevated: "#1B1B21"
+  border: "#27272E"
+  textPrimary: "#FAFAFA"
+  textSecondary: "#A1A1AA"
+  textTertiary: "#8A8A94"
+  accentInk: "#070709"
+  statusOk: "#34D399"
+  statusWarn: "#F59E0B"
+  statusDanger: "#F87171"
+  domainHome: "#22D3EE"
+  domainLife: "#34D399"
+  domainResearch: "#818CF8"
+  domainModels: "#2DD4BF"
+  domainSettings: "#A1A1AA"
 typography:
   h1:
-    fontFamily: "Segoe UI Variable, Inter, system-ui, sans-serif"
-    fontSize: "1.5rem"
+    fontFamily: "Plus Jakarta Sans, Segoe UI Variable, system-ui, sans-serif"
+    fontSize: "1.875rem"
     fontWeight: 600
-    lineHeight: 1.2
-    letterSpacing: "-0.02em"
+    lineHeight: 1.15
+    letterSpacing: "-0.03em"
   h2:
-    fontFamily: "Segoe UI Variable, Inter, system-ui, sans-serif"
+    fontFamily: "Plus Jakarta Sans, Segoe UI Variable, system-ui, sans-serif"
     fontSize: "1.125rem"
     fontWeight: 600
     lineHeight: 1.3
     letterSpacing: "-0.015em"
   h3:
-    fontFamily: "Segoe UI Variable, Inter, system-ui, sans-serif"
-    fontSize: "0.9375rem"
+    fontFamily: "Plus Jakarta Sans, Segoe UI Variable, system-ui, sans-serif"
+    fontSize: "1rem"
     fontWeight: 600
     lineHeight: 1.35
-    letterSpacing: "-0.01em"
+    letterSpacing: "-0.015em"
   body-md:
-    fontFamily: "Segoe UI Variable, Inter, system-ui, sans-serif"
+    fontFamily: "Plus Jakarta Sans, Segoe UI Variable, system-ui, sans-serif"
     fontSize: "0.875rem"
     fontWeight: 400
     lineHeight: 1.5
     letterSpacing: "0em"
   body-sm:
-    fontFamily: "Segoe UI Variable, Inter, system-ui, sans-serif"
+    fontFamily: "Plus Jakarta Sans, Segoe UI Variable, system-ui, sans-serif"
     fontSize: "0.8125rem"
     fontWeight: 400
     lineHeight: 1.45
     letterSpacing: "0em"
   caption:
-    fontFamily: "Segoe UI Variable, Inter, system-ui, sans-serif"
+    fontFamily: "Plus Jakarta Sans, Segoe UI Variable, system-ui, sans-serif"
     fontSize: "0.75rem"
     fontWeight: 500
     lineHeight: 1.4
     letterSpacing: "0.02em"
   mono-tabular:
-    fontFamily: "Cascadia Code, JetBrains Mono, ui-monospace, monospace"
+    fontFamily: "JetBrains Mono, Cascadia Code, ui-monospace, monospace"
     fontSize: "0.75rem"
     fontWeight: 500
     lineHeight: 1.4
@@ -90,7 +90,7 @@ components:
   sidebar-panel:
     backgroundColor: "{colors.sidebar}"
     textColor: "{colors.textSecondary}"
-    width: "212px"
+    width: "218px"
     padding: "12px"
   sidebar-item-active:
     backgroundColor: "{colors.elevated}"
@@ -100,7 +100,7 @@ components:
   card-surface:
     backgroundColor: "{colors.surface}"
     textColor: "{colors.textPrimary}"
-    rounded: "{rounded.lg}"
+    rounded: "{rounded.xl}"
     padding: "20px"
   button-primary:
     backgroundColor: "{colors.primary}"
@@ -165,7 +165,7 @@ components:
   modal-dialog:
     backgroundColor: "{colors.elevated}"
     textColor: "{colors.textPrimary}"
-    rounded: "{rounded.lg}"
+    rounded: "{rounded.xl}"
     padding: "24px"
   muted-caption:
     backgroundColor: "{colors.surface}"
@@ -180,86 +180,80 @@ components:
 
 ## Overview
 
-O **Souls Engine** adota a personalidade visual **"Sovereign Precision & Warm Calm"** sob o sistema **Sovereign Warm Slate**: precisão silenciosa de instrumento de engenharia (inspirada em *Linear*, *Raycast* e *Hermes Desktop*) combinada com acolhimento humano para pessoas curiosas não-programadoras.
+O **Souls Engine** adota a personalidade visual **"Monolith Noir"** (decisão de direção de arte aprovada em `v0.9.8`): precisão acromática inspirada em *Raycast*, *Leica* e *Linear*, combinada ao ciano cirúrgico (`#22D3EE`) herdado diretamente do mascote oficial **Soul** ([souls_icon_cyan_128.png](file:///z:/souls_engine/assets/branding/souls_icon_cyan_128.png)) e zero estética "cozy" ou decorativa.
 
 Três pilares estruturais regem toda a interface (`v0.9.8` ➔ `v1.0.0`):
-1. **Arquitetura Lateral Adaptativa ("Opção C Refinada"):** barra superior ultrafina de `44 px` e menu lateral esquerdo adaptativo (`212 px` expandido em telas `>= 1180 px`, auto-recolhido para `56 px` com ícones e tooltips em janelas estreitas, preservando preferência manual).
+1. **Arquitetura Lateral Adaptativa ("Opção C Refinada"):** barra superior ultrafina de `44 px` e menu lateral esquerdo adaptativo (`218 px` expandido em telas `>= 1180 px`, auto-recolhido para `56 px` com ícones e tooltips em janelas estreitas, preservando preferência manual).
 2. **Dupla Camada Cognitiva em 2 Níveis (`ADR-038 D1`):**
-   - **Modo Simples (padrão):** exibe apenas 5 áreas humanas (*Início*, *Minha Vida*, *Pesquisa*, *Meus Modelos*, *Configurações*) e os controles essenciais dentro de cada área, sem jargão técnico.
-   - **Modo Avançado:** revela a seção **Laboratório** na barra lateral (*Referências*, *Habilidades & MCP*, *Personalidades*, *Auto-Aprendizado*, *Subagentes*, *Conexões & CLIs*) e libera as sub-opções e gavetas técnicas dentro de cada área, sem perder nenhuma das 23 superfícies existentes.
+   - **Modo Simples (padrão):** exibe apenas 5 áreas humanas (*Início*, *Minha Vida*, *Pesquisa*, *Meus Modelos*, *Configurações*) e os controles essenciais dentro de cada área, com botões `(i)` educativos e zero jargão técnico.
+   - **Modo Avançado:** revela a seção **Laboratório** na barra lateral (*Referências*, *Personalidades*, *Habilidades & MCP*, *Auto-Aprendizado*, *Subagentes*, *Conexões & CLIs*) e libera sub-abas, gavetas e telemetria técnica sem perder nenhuma das 23 superfícies existentes.
 3. **Harmonia Hermes-Native (`ADR-038 D10`):** eliminação da barra extra redundante do plugin em `adapters/hermes_dashboard_souls`, respeitando integralmente a área segura de `152 px` dos botões nativos (`— □ ×`) da janela *frameless* do Hermes Desktop.
 
 ## Colors
 
-A paleta **Sovereign Warm Slate** equilibra neutralidade quente de longo uso (reduzindo fadiga ocular) com acentos minerais suaves e contraste WCAG AA (`>= 4.5:1`):
+A paleta **Monolith Noir** trabalha com neutralidade pura de altíssimo contraste e um único acento cirúrgico ligado à identidade do mascote **Soul**, mantendo contraste WCAG AA (`>= 4.5:1`):
 
-- **Superfícies Neutras Quentes (90% da tela):**
-  - `canvas` (`#0E0E11` / `oklch(16.2% 0.006 270)`): fundo principal silencioso em grafite levemente aquecido.
-  - `sidebar` (`#131317` / `oklch(18.5% 0.007 270)`): coluna lateral com separação sutil por hairline (`1px solid rgba(245, 240, 232, 0.08)`).
-  - `surface` (`#16161B` / `oklch(20% 0.007 270)`): cartões e agrupamentos principais.
-  - `elevated` (`#1D1D23` / `oklch(23% 0.008 270)`): modais, popovers, barras de ferramentas flutuantes e itens selecionados.
-  - `border` (`#2A292E` sólido / `rgba(245, 240, 232, 0.08)` hairline): contorno discreto sem ruído luminoso.
+- **Superfícies Neutras Acromáticas (90% da tela):**
+  - `canvas` (`#070709` / `oklch(13% 0.004 270)`): fundo principal profundo em obsídian puro sem viés bege ou marrom.
+  - `sidebar` (`#0C0C0F` / `oklch(16% 0.004 270)`): coluna lateral com separação precisa por hairline (`1px solid rgba(255, 255, 255, 0.09)`).
+  - `surface` (`#121216` / `oklch(18.5% 0.005 270)`): cartões e painéis principais com borda especular superior (`inset 0 1px 0 rgba(255, 255, 255, 0.095)`).
+  - `elevated` (`#1B1B21` / `oklch(22.5% 0.006 270)`): modais, popovers `(i)`, barras selecionadas e itens ativos.
+  - `border` (`#27272E` sólido / `rgba(255, 255, 255, 0.09)` hairline): contorno limpo de instrumento.
 - **Hierarquia Tipográfica:**
-  - `textPrimary` (`#F3F1EC` / `oklch(95.5% 0.008 85)`): marfim suave para títulos e leitura principal (contraste > `15:1` sobre `surface`).
-  - `textSecondary` (`#A7A49E`): descrições, rótulos de apoio e texto secundário (contraste > `6.5:1`).
-  - `textTertiary` (`#8A867F`): metadados sutis, carimbos de tempo e legendas auxiliares (contraste `>= 4.5:1` garantido sobre `surface` e `canvas`).
+  - `textPrimary` (`#FAFAFA`): branco nítido para títulos, números principais e ações primárias (contraste `> 17:1`).
+  - `textSecondary` (`#A1A1AA`): descrições, rótulos de apoio e texto secundário (contraste `> 7.2:1`).
+  - `textTertiary` (`#8A8A94`): metadados sutis, carimbos de tempo e rótulos uppercase (contraste `>= 5.3:1` sobre `surface` e `canvas`).
 - **Acentos & Estados Semânticos (9% estrutura / 1% ação):**
-  - `primary` — **Âmbar Soberano** (`#D89B52` / `oklch(74% 0.105 72)` com texto `accentInk` `#18130D`, contraste `~7.8:1`): reservado para a ação principal da tela e destaques humanos.
-  - `secondary` — **Ciano Mineral** (`#67B8CD` / `oklch(74% 0.08 212)`): identidade do mascote Souls, telemetria local e indicadores de sistema.
-  - `statusOk` (**Verde Sálvia** `#55A583`), `statusWarn` (**Âmbar** `#D89B52`), `statusDanger` (**Coral Contido** `#E06C75`): usados exclusivamente para sinalizar estado real, nunca como decoração.
-- **Ícones Duotone por Domínio (Cores Minerais Suaves, Zero Neon):**
-  - `Início` (`#67B8CD`), `Minha Vida` (`#5DB08D`), `Pesquisa` (`#D89B52`), `Meus Modelos` (`#78A8D8`), `Configurações` (`#9CA3AF`). Os domínios de Laboratório reutilizam essa mesma escala mineral dessaturada com `fill-opacity: 0.16` sobre fundo neutro.
+  - `primary` — **Crisp White** (`#FAFAFA` com texto `accentInk` `#070709`, contraste `~19:1`): reservado para botões primários de ação direta (estilo *Linear* / *Vercel*).
+  - `secondary` — **Soul Cyan** (`#22D3EE` / `oklch(79% 0.125 208)`): cor cirúrgica oficial dos olhos do mascote **Soul**, foco ativo, modelo padrão selecionado, marcador `"Agora"` na linha do tempo e popovers `(i)`.
+  - `statusOk` (**Emerald** `#34D399`), `statusWarn` (**Amber** `#F59E0B`), `statusDanger` (**Coral** `#F87171`): exclusivos para sinalização factual de estado e saúde.
+- **Ícones Duotone por Domínio (Zero Neon, Harmonia Monolith):**
+  - `Início` (`#22D3EE`), `Minha Vida` (`#34D399`), `Pesquisa` (`#818CF8`), `Meus Modelos` (`#2DD4BF`), `Configurações` (`#A1A1AA`).
 
 ## Typography
 
-A tipografia prioriza legibilidade imediata em português e alinhamento numérico rigoroso em tabelas financeiras e métricas de silício:
+A tipografia rejeita qualquer ornamentalidade ou serifa "cozy", priorizando nitidez de software moderno e precisão numérica:
 
-- **Família UI:** `'Segoe UI Variable', 'Inter', system-ui, -apple-system, sans-serif` — limpa, nativa no Windows 11 e sem peso ornamental excessivo.
-- **Família Numérica/Técnica:** `'Cascadia Code', 'JetBrains Mono', ui-monospace, monospace` com `font-variant-numeric: tabular-nums` obrigatório em preços (`$/1M`), temperaturas (`°C`), VRAM (`GB`), contagens e atalhos de teclado.
+- **Família UI:** `'Plus Jakarta Sans', 'Segoe UI Variable', system-ui, -apple-system, sans-serif` — geométrica contemporânea com leitura confortável em português.
+- **Família Numérica/Técnica:** `'JetBrains Mono', 'Cascadia Code', ui-monospace, monospace` com `font-variant-numeric: tabular-nums` obrigatório em preços (`$/1M`), horários, temperaturas (`°C`), VRAM (`GB`), contagens e atalhos `<kbd>`.
 - **Escala:**
-  - `h1` (`1.5rem` / `24px`, peso `600`, tracking `-0.02em`): título da área aberta.
-  - `h2` (`1.125rem` / `18px`, peso `600`, tracking `-0.015em`): cabeçalho de seção principal.
-  - `h3` (`0.9375rem` / `15px`, peso `600`): título de cartão ou grupo.
-  - `body-md` (`0.875rem` / `14px`, peso `400`, line-height `1.5`): texto padrão de leitura e descrições.
-  - `body-sm` (`0.8125rem` / `13px`): itens de menu, tabelas densas e sub-abas.
-  - `caption` (`0.75rem` / `12px`, peso `500`): rótulos de formulário, badges e metadados mínimos (nunca texto funcional abaixo de `12px`).
+  - `h1` (`1.875rem` / `30px`, peso `600`, tracking `-0.03em`): saudação e títulos principais de estúdio.
+  - `h2` (`1.125rem` / `18px`, peso `600`, tracking `-0.015em`): cabeçalho de painel principal.
+  - `h3` (`1rem` / `16px`, peso `600`): título de cartão ou seção.
+  - `body-md` (`0.875rem` / `14px`, peso `400`, line-height `1.5`): leitura padrão e descrições humanas.
+  - `body-sm` (`0.8125rem` / `13px`): itens de menu, tarefas e tabelas densas.
+  - `caption` (`0.75rem` / `12px`, peso `500`): rótulos de instrumento, badges e metadados.
 
 ## Layout
 
-- **Ritmo Espacial:** grade estrita de `4px / 8px` (`--space-1` a `--space-8`), com `20px` a `24px` de respiro entre blocos principais e largura máxima confortável de leitura (`1120px` a `1280px`) para evitar linhas intermináveis em monitores ultrawide.
-- **Topo Ultrafino (`44px`):** contém apenas o botão de recolher/expandir lateral, ícone e nome da área atual, atalho de busca `Ctrl+K`, chave `Modo Simples / Modo Avançado` e, quando embarcado no Hermes Desktop, botão discreto `Abrir fora` seguido da **reserva obrigatória de `152px`** (`144px` dos controles `— □ ×` + `8px` de folga).
-- **Barra Lateral Adaptativa (`212px` ↔ `56px`):**
-  - Expandida (`212px`) em janelas `>= 1180px`, agrupando *Uso Diário* (5 áreas), *Laboratório* (apenas no Modo Avançado) e rodapé fixo com *Aprovações* e *Saúde do PC* (`PC livre · °C · VRAM`).
-  - Auto-recolhida (`56px` só ícones SVG Duotone + tooltips acessíveis) abaixo de `1180px`, preservando alternância manual em `localStorage`.
-- **Composição por Arquétipo:** telas de acompanhamento (*Início*, *Modelos*) usam fluxo assimétrico *Monitor + Operate* (coluna principal acionável + coluna lateral calma), nunca "hero de marketing + 3 cartões idênticos".
+- **Ritmo Espacial:** grade estrita de `4px / 8px` (`--space-1` a `--space-8`), respiro de `20px` a `24px` entre colunas e largura máxima confortável (`1280px`).
+- **Topo Ultrafino (`44px`):** botão de recolher/expandir lateral, ícone e nome da área atual, atalho `Ctrl+K`, chave `Simples / Avançado` e, no Hermes Desktop, botão discreto `Abrir fora` + reserva obrigatória de `152px` (`144px` + `8px`).
+- **Barra Lateral Adaptativa (`218px` ↔ `56px`):** exibe o mascote oficial **Soul** (`souls_icon_cyan_128.png`) no topo, *Uso Diário* (5 áreas), *Laboratório* (Modo Avançado) e rodapé fixo com *Aprovações* e *Saúde do PC*.
+- **Composição por Arquétipo:** a tela *Início* separa claramente ação/dia (**Operate**, coluna esquerda ~62% com Barra de Comando `⌘` + Linha do Tempo *Seu Dia*) de instrumentos de acompanhamento (**Monitor**, coluna direita ~38% com *Assistente Padrão* + bloco unificado *Pulso do Motor*).
 
 ## Elevation & Depth
 
-- **Hierarquia por Luminância, não por Sombras:** superfícies em repouso (`canvas` ➔ `sidebar` ➔ `surface`) são planas e diferenciadas por passos de luminância e bordas hairline de `1px` em `8%` de opacidade marfim (`rgba(245, 240, 232, 0.08)`).
-- **Zero Caixas Aninhadas:** evite colocar cartões com borda dentro de outros cartões com borda; use divisores horizontais (`hairline-t` / `divide-y`) para listar ações e métricas relacionadas dentro de uma mesma superfície.
-- **Elevação Reservada a Camadas Flutuantes:** apenas popovers (`Saúde do PC`), command palette (`Ctrl+K`), toasts e modais utilizam fundo `elevated` (`#1D1D23`) com borda mais nítida (`15%`) e sombra difusa de recorte.
+- **Bordas Especulares (*Edge-Lit Dark*):** superfícies `surface` e `recessed` recebem borda fina prata (`rgba(255, 255, 255, 0.09)`) somada a brilho especular superior de `1px` (`inset 0 1px 0 rgba(255, 255, 255, 0.095)`).
+- **Zero Caixas Aninhadas:** métricas relacionadas (*Economia Real*, *Sua Memória*, *Seu Computador*) dividem um único painel com separadores `1px solid` horizontais e barras proporcionais reais.
+- **Elevação Flutuante:** popovers `(i)`, `Saúde do PC`, paleta `Ctrl+K` e modais utilizam fundo `elevated` (`#1B1B21`), `backdrop-filter: blur(4px)` no backdrop e fechamento por `Escape`.
 
 ## Shapes
 
-- **Contenção Geométrica:** raios consistentes por função sem excesso de arredondamento decorativo:
-  - `4px` (`xs`): chips compactos, atalhos `<kbd>`, micro-barras de progresso.
-  - `6px` (`sm`): inputs, selects, botões compactos de tabela e itens da barra lateral.
-  - `8px` (`md`): botões primários/secundários, sub-tabs e superfícies elevadas internas.
-  - `10px` (`lg`): cartões principais, modais e popovers.
-  - `14px` (`xl`): moldura externa em previews e embeds.
-  - `999px` (`full`): exclusivamente pílulas de status e pontos indicadores (`status-dot`).
+- `4px` (`xs`): chips `<kbd>`, barras de progresso.
+- `6px` (`sm`): inputs, botões compactos e badges internos.
+- `8px` (`md`): botões primários `#FAFAFA`, itens da lateral, blocos de eventos.
+- `10px` (`lg`): popovers `(i)` e banners inline.
+- `14px` (`xl`): cartões principais do estúdio, Command Deck e modais.
+- `999px` (`full`): pílulas de status e botões circulares `(i)`.
 
 ## Components
 
-- **Ícones Vetoriais SVG Duotone (`components/icons.svg`):** uso obrigatório de `uiIcon()` (`stroke-width: 1.75`, preenchimento interno `0.14–0.18`). Emojis na interface são proibidos.
-- **Sub-tabs em 2 Níveis:** na barra de sub-opções dentro de *Minha Vida*, *Pesquisa*, *Meus Modelos* e *Configurações*, as opções avançadas ficam ocultas no Modo Simples e aparecem claramente sinalizadas no Modo Avançado.
-- **Gavetas Técnicas (`<details class="lab-drawer">`):** métricas brutas de engenharia (`SHA`, `WDDM`, `NVML`, payloads JSON, comandos CLI) permanecem recolhidas por padrão em gavetas discretas, nunca competindo com o texto humano principal.
-- **Estados Vazios Educativos:** toda lista vazia explica em 1–2 frases humanas o que aparece ali quando houver atividade e oferece 1 botão claro de próximo passo.
-- **Modais Acessíveis (`AGENTS.md §10.3`):** todo diálogo possui `role="dialog"`, `aria-modal="true"`, foco gerenciado, fechamento via `Escape` e zero `onclick` inline com interpolação de strings externas.
+- **Mascote Oficial Inegociável (`souls_icon_cyan_128.png`):** nunca substituir o mascote **Soul** por ícones genéricos ou estrelinhas; na barra de comando rápida usa-se o símbolo vetorial centralizado `⌘` (`#icon-command`).
+- **Botões Educativos `(i)`:** pontos-chave do Modo Simples oferecem um botão circular `(i)` com popover explicando em português direto de onde vem o dado e para que serve.
+- **Gavetas Técnicas (`<details class="lab-drawer">`):** métricas brutas ficam recolhidas ou abaixo do divisor de Modo Avançado.
+- **Modais Acessíveis (`AGENTS.md §10.3`):** `role="dialog"`, `aria-modal="true"`, fechamento via `Escape`, listeners delegados via `data-*` e sanitização com `escapeHtml()` / `safeHttpUrl()`.
 
 ## Do's and Don'ts
 
-- **Faça (Do):** traduza todo termo interno no Modo Simples para benefício real do dia a dia (ex.: *"Memória de vídeo usada"* em vez de *"Alocação de VRAM sob WDDM"*; *"PC livre"* em vez de *"Quiet / Nominal Zone"*), aplicando o filtro `humanizer` contra frases artificiais de IA.
-- **Faça (Do):** valide toda superfície nova ou refatorada nas 4 dimensões de `docs/product/UX_AUDIT_MATRIX.md` contra o daemon vivo em `127.0.0.1:9123`.
-- **Não faça (Don't):** nunca use gradientes roxo/azul neon, glow colorido em botões/abas, bordas laterais coloridas decorativas (`accent rail`), mais de 2 faixas de navegação no topo ou exposição do overlay dev-only `?studio=1` para usuários finais.
-- **Não faça (Don't):** nunca delete funcionalidades avançadas existentes ao simplificar a visão padrão — tudo permanece acessível em 1 clique pelo **Modo Avançado**.
+- **Faça (Do):** use linguagem humana clara, números tabulares reais vindos do backend (zero gráficos ou curvas decorativas falsas) e preserve 100% da telemetria no Modo Avançado.
+- **Não faça (Don't):** nunca use tons bege/"cozy", serifa itálica ornamental, estrelinhas como substituto da marca Soul, gradientes roxo/azul slop ou sobrecarga visual sem hierarquia.
