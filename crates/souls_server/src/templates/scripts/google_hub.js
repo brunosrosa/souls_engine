@@ -434,6 +434,12 @@
 
   async function loadGoogleTasks() {
     const listEl = document.getElementById('gh-tasks-list');
+    if (!Array.isArray(state.accounts) || state.accounts.length === 0) {
+      if (listEl) {
+        listEl.innerHTML = '<div class="gh-empty-state">Conecte sua Conta Google em Conexões para visualizar e gerenciar suas tarefas.</div>';
+      }
+      return;
+    }
     const accountId = getActiveAccountId();
     const qs = accountId ? `?account_id=${encodeURIComponent(accountId)}` : '';
     try {

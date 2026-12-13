@@ -6175,8 +6175,11 @@
       min-width: 0;
     }
     .card-title-inline {
-      display: inline;
-      line-height: 1.4;
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      flex-wrap: wrap;
+      line-height: 1.35;
       min-width: 0;
     }
     .card-title-inline .info-icon {

@@ -24,17 +24,17 @@
             </div>
             <div class="soul-settings-field">
               <span class="u-fw-600 u-text-main u-fs-xs">Tom da voz do Soul</span>
-              <div class="soul-pill-row" id="cfg-soul-tone" role="group" aria-label="Tom da voz do Soul">
-                <button type="button" class="soul-pill-btn" data-cfg-soul-tone="parceiro">Parceiro</button>
-                <button type="button" class="soul-pill-btn" data-cfg-soul-tone="direto">Direto</button>
-                <button type="button" class="soul-pill-btn" data-cfg-soul-tone="calmo">Calmo</button>
+              <div class="soul-tone-pills" id="cfg-soul-tone" role="group" aria-label="Tom da voz do Soul">
+                <button type="button" class="soul-tone-btn" data-cfg-soul-tone="parceiro">Parceiro</button>
+                <button type="button" class="soul-tone-btn" data-cfg-soul-tone="direto">Direto</button>
+                <button type="button" class="soul-tone-btn" data-cfg-soul-tone="calmo">Calmo</button>
               </div>
             </div>
             <div class="soul-settings-field">
               <span class="u-fw-600 u-text-main u-fs-xs">Intensidade visual</span>
-              <div class="soul-pill-row" id="cfg-soul-motion" role="group" aria-label="Intensidade visual">
-                <button type="button" class="soul-pill-btn" data-cfg-motion-target="vivo">Vivo</button>
-                <button type="button" class="soul-pill-btn" data-cfg-motion-target="sobrio">Sóbrio (foco)</button>
+              <div class="soul-tone-pills" id="cfg-soul-motion" role="group" aria-label="Intensidade visual">
+                <button type="button" class="soul-tone-btn" data-cfg-motion-target="vivo">Vivo</button>
+                <button type="button" class="soul-tone-btn" data-cfg-motion-target="sobrio">Sóbrio (foco)</button>
               </div>
             </div>
           </div>
@@ -50,14 +50,6 @@
               <span class="card-title-inline">
                 Assistente Padrão &amp; Perfis de Uso
                 <button type="button" class="home-info-btn" aria-expanded="false" data-info-title="Assistente Padrão &amp; Perfis" data-info-body="Defina qual modelo responde às suas conversas principais e o perfil recomendado da Cloud Arena para equilibrar velocidade, raciocínio e custo.">i</button>
-                <span class="info-icon">i
-                  <span class="tooltip-box">
-                    <strong>Arquitetura Aberta de Perfis Cognitivos</strong>
-                    O <strong>Master Brain</strong> atua como a âncora fixa do diálogo do Hermes. Novos <strong>Perfis de Trabalho (Subagentes)</strong> podem ser criados dinamicamente para delegar tarefas pelo ParetoBandit sem recompilar o motor.
-                    <div class="tooltip-impact"><svg class="ui-icon icon-xs" aria-hidden="true"><use href="#icon-lightbulb"></use></svg> Cada perfil se liga a uma categoria cognitiva da Cloud Arena e resolve a Tríade de Pareto em tempo real.</div>
-                    <div class="tooltip-def">Universal: orchestrator (Master Brain)</div>
-                  </span>
-                </span>
               </span>
             </div>
             <div class="card-header-actions">
@@ -71,7 +63,7 @@
           </div>
 
           <p class="u-text-muted u-mb-4 u-s-a768c1">
-            Selecione o perfil desejado para inspecionar e configurar sua <strong>Tríade de Modelos</strong> (Líder de Qualidade, Best Value ROI e Custo Ultrabaixo). Perfis de subagentes direcionam sub-tarefas pelo <code>delegate_task</code>:
+            Escolha um perfil para ajustar qual modelo responde primeiro, qual entrega melhor equilíbrio e qual economiza mais.
           </p>
 
           <!-- SELETOR DINÂMICO DE PERFIS (GERADO VIA JS) -->

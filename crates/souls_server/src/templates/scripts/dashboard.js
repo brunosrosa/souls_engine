@@ -4756,6 +4756,12 @@
     let cloudSortOrder = 'score_desc';
     let currentSortCol = 'score';
     let currentSortAsc = false;
+    let cloudTableVisibleLimit = 40;
+
+    window.showMoreCloudModels = function(showAll) {
+      cloudTableVisibleLimit = showAll ? 10000 : cloudTableVisibleLimit + 60;
+      renderCloudRankedTable();
+    };
 
     const GATEWAY_KEY_URLS = {
       OPENROUTER_API_KEY: 'https://openrouter.ai/settings/keys',
@@ -5239,6 +5245,7 @@
 
     function handleCloudSearch(val) {
       cloudSearchQuery = (val || '').trim().toLowerCase();
+      cloudTableVisibleLimit = 40;
       renderCloudTable();
       renderCloudRankedTable();
     }
@@ -5248,6 +5255,7 @@
       currentCloudModalityFilter = 'all';
       selectedManufacturers.clear();
       cloudSearchQuery = '';
+      cloudTableVisibleLimit = 40;
       const searchEl = document.getElementById('cloud-search-input');
       if (searchEl) searchEl.value = '';
       document.querySelectorAll('#cloud-provider-filter-pills .filter-provider-btn').forEach(btn => btn.classList.remove('active'));
@@ -5287,6 +5295,7 @@
 
     function setCloudModalityFilter(modality) {
       currentCloudModalityFilter = modality;
+      cloudTableVisibleLimit = 40;
       document.querySelectorAll('#cloud-modality-filter-pills .filter-provider-btn').forEach(btn => btn.classList.remove('active'));
       const btnId = `btn-cloud-modal-${modality === 'multimodal' ? 'vision' : modality}`;
       const activeBtn = document.getElementById(btnId) || document.getElementById('btn-cloud-modal-all');
@@ -5429,6 +5438,7 @@
     }
 
     function applyColumnVisibility() {
+      const root = document.getElementById('panel-cloud-arena') || document;
       const keys = Object.keys(cloudColVisibility);
       let visibleCount = 0;
       keys.forEach(k => {
@@ -5437,7 +5447,7 @@
         const chk = document.getElementById(`chk-col-${k}`);
         if (chk) chk.checked = isVisible;
 
-        document.querySelectorAll(`.th-col-${k}, .td-col-${k}`).forEach(el => {
+        root.querySelectorAll(`.th-col-${k}, .td-col-${k}`).forEach(el => {
           if (isVisible) {
             el.classList.remove('col-hidden');
           } else {
@@ -5850,6 +5860,7 @@
 
     function handleCloudSort(val) {
       cloudSortOrder = val || 'score_desc';
+      cloudTableVisibleLimit = 40;
       if (val === 'score_desc') { currentSortCol = 'score'; currentSortAsc = false; }
       else if (val === 'status_asc') { currentSortCol = 'status'; currentSortAsc = true; }
       else if (val === 'roi_desc') { currentSortCol = 'roi'; currentSortAsc = false; }
@@ -5871,6 +5882,7 @@
 
     function setTableSort(col) {
       if (!col) return;
+      cloudTableVisibleLimit = 40;
       if (currentSortCol === col) {
         currentSortAsc = !currentSortAsc;
       } else {
@@ -5925,6 +5937,7 @@
 
     function selectProfile(profile) {
       const normalized = (profile || 'executive').toLowerCase();
+      cloudTableVisibleLimit = 40;
       currentProfile = (normalized === 'orchestrator' || normalized === 'maestro' || normalized === 'brain')
         ? 'executive'
         : normalized;
@@ -5955,6 +5968,7 @@
 
     function setCloudProviderFilter(provider) {
       currentCloudProviderFilter = (provider || 'nous').toLowerCase();
+      cloudTableVisibleLimit = 40;
       document.querySelectorAll('#cloud-provider-filter-pills .filter-provider-btn').forEach(btn => btn.classList.remove('active'));
       const activeBtn = document.getElementById(`btn-cloud-prov-${currentCloudProviderFilter}`);
       if (activeBtn) activeBtn.classList.add('active');
@@ -6498,7 +6512,10 @@
         return;
       }
 
-      tbody.innerHTML = list.map((m, idx) => {
+      const favSet = getCloudFavoritesSet();
+      const visibleRows = list.slice(0, cloudTableVisibleLimit);
+
+      const rowsHtml = visibleRows.map((m, idx) => {
         const eff = m._eff;
         const isTop3 = idx < 3;
         const isActive = eff.isActive;
@@ -6622,7 +6639,7 @@
                   </div>
                 </div>
                 <div class="u-d-flex u-items-center u-gap-1">
-                  <button type="button" class="cloud-fav-btn ${getCloudFavoritesSet().has(m.canonical_id) ? 'is-fav' : ''}" onclick="toggleCloudFavorite('${escapeJsSingleQuote(m.canonical_id)}', event)" title="Favoritar modelo (sincronizado com a Tela Início)">${getCloudFavoritesSet().has(m.canonical_id) ? '★' : '☆'}</button>
+                  <button type="button" class="cloud-fav-btn ${favSet.has(m.canonical_id) ? 'is-fav' : ''}" onclick="toggleCloudFavorite('${escapeJsSingleQuote(m.canonical_id)}', event)" title="Favoritar modelo (sincronizado com a Tela Início)">${favSet.has(m.canonical_id) ? '★' : '☆'}</button>
                   <button class="btn u-text-muted u-pointer u-shrink-0 u-mt-2p u-s-0385fb" onclick="copyCloudModelId('${escapeJsSingleQuote(m.canonical_id)}')" title="Copiar ID do Modelo">
                     ${uiIcon("list", "icon-xs")}
                   </button>
@@ -6633,6 +6650,13 @@
           </tr>
         `;
       }).join('');
+
+      const remainingCount = list.length - visibleRows.length;
+      const paginationHtml = remainingCount > 0
+        ? `<tr><td class="u-text-center u-p-3" colspan="19"><div class="u-d-flex u-items-center u-justify-center u-gap-3 u-flex-wrap"><span class="u-text-muted u-fs-xs">Mostrando ${visibleRows.length} de ${list.length} modelos</span><button type="button" class="btn btn-sm btn-outline" onclick="showMoreCloudModels(false)">Mostrar mais ${Math.min(60, remainingCount)}</button><button type="button" class="btn btn-sm btn-outline" onclick="showMoreCloudModels(true)">Mostrar todos (${list.length})</button></div></td></tr>`
+        : '';
+
+      tbody.innerHTML = rowsHtml + paginationHtml;
 
       applyColumnVisibility();
     }
