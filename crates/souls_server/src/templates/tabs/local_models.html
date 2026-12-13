@@ -412,9 +412,9 @@
           </div>
         </div>
 
-        <!-- CARD DE DESTAQUE & ALFÂNDEGA: MODELO ATIVO NO HERMES (MASTER BRAIN) -->
-        <div class="customs-banner-shell u-mb-4" id="active-hermes-brain-banner">
-          <div class="u-d-flex u-items-center u-justify-between u-flex-wrap u-gap-3">
+        <!-- CARD DE DESTAQUE & ALFÂNDEGA: MODELO ATIVO NO HERMES (COMPACTO FOLD-1) -->
+        <div class="customs-banner-shell cloud-fold1-banner u-mb-3" id="active-hermes-brain-banner">
+          <div class="u-d-flex u-items-center u-justify-between u-flex-wrap u-gap-2">
             <div class="u-d-flex u-items-center u-gap-3">
               <div class="u-d-flex u-items-center u-justify-center u-shrink-0 u-s-82eb64">
                 <svg class="ui-icon icon-md" aria-hidden="true"><use href="#icon-target"></use></svg>
@@ -422,14 +422,12 @@
               <div>
                 <div class="u-d-flex u-items-center u-gap-2 u-flex-wrap">
                   <span class="badge badge-active-hermes">
-                    <svg class="ui-icon icon-xs u-text-emerald" aria-hidden="true"><use href="#icon-check-circle"></use></svg> Cérebro Mestre Ativo no Hermes
+                    <svg class="ui-icon icon-xs u-text-emerald" aria-hidden="true"><use href="#icon-check-circle"></use></svg> Assistente Padrão
                   </span>
-                  <span class="u-text-muted u-mono u-s-dbc8d1" id="active-hermes-preset-tag">Preset: Frontier Balanced</span>
-                  <span class="customs-status-pill customs-pill-ok" id="active-hermes-customs-badge">Alfândega: Verificando...</span>
-                </div>
-                <div class="u-d-flex u-items-center u-gap-2 u-mt-3p u-flex-wrap">
                   <span class="u-fw-700 u-text-white u-mono u-s-90c8f9" id="active-hermes-model-name">deepseek/deepseek-chat</span>
                   <span class="badge badge-nous" id="active-hermes-provider-tag"><svg class="ui-icon icon-xs" aria-hidden="true"><use href="#icon-brain"></use></svg> Nous Portal</span>
+                  <span class="u-text-muted u-mono u-s-dbc8d1" id="active-hermes-preset-tag">Preset: Frontier Balanced</span>
+                  <span class="customs-status-pill customs-pill-ok" id="active-hermes-customs-badge">Rotas OK</span>
                   <span class="customs-status-pill customs-pill-warn is-hidden" id="active-hermes-moa-badge">MoA Ativo</span>
                   <span class="customs-status-pill customs-pill-crit is-hidden" id="active-hermes-stuck-badge">0 sessões presas em local</span>
                   <span class="customs-status-pill customs-pill-ok is-hidden" id="active-hermes-kanban-badge">Kanban: --</span>
@@ -441,19 +439,19 @@
             </div>
             <div class="u-d-flex u-items-center u-gap-2 u-flex-wrap">
               <button class="btn btn-sm is-hidden" id="btn-hermes-repair-customs" onclick="repairHermesCustoms(true, true, null)" title="Corrige slugs inválidos, rota base e destrava conversas presas no modelo local">
-                <svg class="ui-icon icon-xs" aria-hidden="true"><use href="#icon-wrench"></use></svg> Reparar Alfândega
+                <svg class="ui-icon icon-xs" aria-hidden="true"><use href="#icon-wrench"></use></svg> Reparar
               </button>
               <button class="btn btn-sm btn-cyan is-hidden" id="btn-hermes-harden-delegation" onclick="hardenHermesDelegationPreview()" title="Mostra a prévia das alterações e trava subagentes e tarefas automáticas no silício local ($0,00) em todos os perfis">
-                <svg class="ui-icon icon-xs" aria-hidden="true"><use href="#icon-shield"></use></svg> Blindar Subagentes &amp; Tarefas (Prévia)
+                <svg class="ui-icon icon-xs" aria-hidden="true"><use href="#icon-shield"></use></svg> Blindar Subagentes
               </button>
               <button class="btn btn-sm is-hidden" id="btn-hermes-moa-toggle" onclick="toggleHermesMoa()" title="Alterna o modo paralelo multi-modelo (MoA) nos perfis do Hermes">
                 <svg class="ui-icon icon-xs" aria-hidden="true"><use href="#icon-layers"></use></svg> <span id="btn-hermes-moa-label">Desligar MoA</span>
               </button>
               <button class="btn btn-sm is-hidden" id="btn-hermes-reconnect-nous" onclick="toggleCustomsAuthDrawer(true)" title="Reconectar Nous Portal OAuth ou salvar chave de outro gateway">
-                <svg class="ui-icon icon-xs" aria-hidden="true"><use href="#icon-key"></use></svg> Reconectar / Chaves
+                <svg class="ui-icon icon-xs" aria-hidden="true"><use href="#icon-key"></use></svg> Chaves
               </button>
               <button class="btn btn-purple u-fw-600 u-s-bf9e47" onclick="openQuickApplyModal(window.currentHermesMasterModel || 'deepseek/deepseek-chat', window.currentHermesMasterProvider || 'nous', false)">
-                <svg class="ui-icon icon-sm" aria-hidden="true"><use href="#icon-settings"></use></svg> Trocar Cérebro no Hermes
+                <svg class="ui-icon icon-sm" aria-hidden="true"><use href="#icon-settings"></use></svg> Trocar no Hermes
               </button>
             </div>
           </div>
@@ -494,16 +492,17 @@
           </details>
         </div>
 
-        <!-- LEDGER FINOPS REAL DO HERMES -->
-        <div class="finops-hermes-card u-mb-4" id="cloud-hermes-finops-strip">
+        <!-- LEDGER FINOPS REAL DO HERMES (COMPACTO FOLD-1 COM DETALHAMENTO RECOLHIDO) -->
+        <div class="finops-hermes-card cloud-finops-compact u-mb-3" id="cloud-hermes-finops-strip">
           <div class="u-d-flex u-items-center u-justify-between u-flex-wrap u-gap-2 u-mb-2">
             <div class="u-d-flex u-items-center u-gap-2">
               <svg class="ui-icon icon-sm u-text-emerald" aria-hidden="true"><use href="#icon-dollar"></use></svg>
-              <strong class="u-text-white u-s-604fde">Histórico de Gastos &amp; FinOps Real do Hermes</strong>
+              <strong class="u-text-white u-s-604fde">Gastos &amp; Economia Reais</strong>
+              <button type="button" class="home-info-btn" aria-expanded="false" data-info-title="Como estes valores são calculados" data-info-body="Auditamos o histórico real de sessões do Hermes. A Projeção Mensal usa o ritmo dos últimos 7 dias quando há uso frequente (≥5 sessões) ou os 30 dias reais quando a semana teve poucas conversas. Prompt Cache mostra quanto foi poupado pelo reaproveitamento de contexto." aria-label="Explicação sobre Gastos e Economia Reais">i</button>
               <span class="u-text-muted u-s-dbc8d1" id="hermes-finops-sync-meta">Sincronizando sessões reais...</span>
             </div>
             <button type="button" class="btn btn-sm" onclick="fetchCloudFinops(true)">
-              <svg class="ui-icon icon-xs" aria-hidden="true"><use href="#icon-refresh"></use></svg> Atualizar Ledger
+              <svg class="ui-icon icon-xs" aria-hidden="true"><use href="#icon-refresh"></use></svg> Atualizar
             </button>
           </div>
           <div class="finops-hermes-grid">
@@ -525,7 +524,7 @@
             <div class="finops-kpi-tile">
               <div class="finops-kpi-label">Projeção Mensal</div>
               <div class="finops-kpi-val u-text-amber" id="hfin-projected-month">$0.00 / mês</div>
-              <div class="finops-kpi-sub" id="hfin-alltime-spend">Acumulado: $0.000</div>
+              <div class="finops-kpi-sub" id="hfin-alltime-spend">Base 30d real</div>
             </div>
             <div class="finops-kpi-tile">
               <div class="finops-kpi-label">Economia Prompt Cache</div>
@@ -534,7 +533,7 @@
             </div>
           </div>
           <details class="lab-drawer u-mt-2">
-            <summary class="u-text-muted u-pointer u-s-dbc8d1">Ver detalhamento financeiro por Gateway, Modelo, Perfil e Sessões Recentes</summary>
+            <summary class="u-text-muted u-pointer u-s-dbc8d1">Detalhamento por Gateway, Modelo, Perfil e Sessões Recentes</summary>
             <div class="finops-breakdown-grid" id="hermes-finops-breakdown">
               <div class="finops-mini-box" id="hfin-by-gateway">Carregando gateways...</div>
               <div class="finops-mini-box" id="hfin-by-model">Carregando modelos...</div>
@@ -543,8 +542,8 @@
           </details>
         </div>
 
-        <!-- BARRA DE CONTROLE: PERFIS COGNITIVOS + FILTRO DE PROVEDOR -->
-        <div class="u-d-flex u-justify-between u-items-center u-flex-wrap u-gap-10p u-mb-10p">
+        <!-- BARRA DE CONTROLE: PERFIS COGNITIVOS + FILTRO DE PROVEDOR (COM ★ FAVORITOS & PRONTOS) -->
+        <div class="u-d-flex u-justify-between u-items-center u-flex-wrap u-gap-10p u-mb-2">
           <div class="profile-selector u-mb-0" id="profile-pill-container">
             <button class="profile-pill active" data-profile="executive" onclick="selectProfile('executive')"><svg class="ui-icon icon-xs" aria-hidden="true"><use href="#icon-crown"></use></svg> Maestro / Brain</button>
             <button class="profile-pill" data-profile="coding" onclick="selectProfile('coding')"><svg class="ui-icon icon-xs" aria-hidden="true"><use href="#icon-code"></use></svg> Coding / SWE</button>
@@ -557,11 +556,13 @@
             <button class="profile-pill" data-profile="curation" onclick="selectProfile('curation')"><svg class="ui-icon icon-xs" aria-hidden="true"><use href="#icon-book"></use></svg> Curation / Wiki</button>
           </div>
 
-          <!-- FILTRO DINÂMICO DE GATEWAY (NOUS PORTAL DEFAULT -> OPENROUTER -> ATIVAS -> GRATUITOS -> TODOS) -->
+          <!-- FILTRO DINÂMICO DE GATEWAY + ★ FAVORITOS + PRONTOS -->
           <div class="u-d-flex u-items-center u-gap-6p u-flex-wrap u-s-b6a4dd">
             <span class="u-text-muted u-uppercase u-mono u-fw-700 u-s-269495">Gateway:</span>
             <div class="filter-pills-group u-flex-wrap" id="cloud-provider-filter-pills">
               <button class="filter-provider-btn active" id="btn-cloud-prov-nous" onclick="setCloudProviderFilter('nous')"><svg class="ui-icon icon-xs" aria-hidden="true"><use href="#icon-brain"></use></svg> Nous Portal</button>
+              <button class="filter-provider-btn" id="btn-cloud-prov-ready" onclick="setCloudProviderFilter('ready')" title="Mostrar apenas modelos cujos provedores já estão conectados no seu Hermes"><svg class="ui-icon icon-xs u-text-emerald" aria-hidden="true"><use href="#icon-check-circle"></use></svg> Prontos</button>
+              <button class="filter-provider-btn" id="btn-cloud-prov-favorites" onclick="setCloudProviderFilter('favorites')" title="Seus modelos favoritos (sincronizados com a Tela Início)"><svg class="ui-icon icon-xs u-text-amber" aria-hidden="true"><use href="#icon-star"></use></svg> Favoritos</button>
               <button class="filter-provider-btn" id="btn-cloud-prov-openrouter" onclick="setCloudProviderFilter('openrouter')"><svg class="ui-icon icon-xs" aria-hidden="true"><use href="#icon-git-branch"></use></svg> OpenRouter</button>
               <span class="u-d-contents" id="cloud-dynamic-gateways-pills"></span>
               <button class="filter-provider-btn" id="btn-cloud-prov-free" onclick="setCloudProviderFilter('free')"><svg class="ui-icon icon-xs u-text-emerald" aria-hidden="true"><use href="#icon-sparkles"></use></svg> Gratuitos ($0)</button>
@@ -752,14 +753,14 @@
             <div class="hw-spec-card">
               <div class="hw-spec-label">GPU Primária</div>
               <div class="hw-spec-val u-s-abdbc5" id="hw-gpu-name">Detectando...</div>
-              <div class="u-mt-3p u-s-de78a8" id="hw-gpu-sub">Turing TU106 &bull; CC 7.5 &bull; 1.920 CUDA Cores</div>
+              <div class="u-mt-3p u-s-de78a8" id="hw-gpu-sub">Analisando acelerador gráfico...</div>
             </div>
             <div class="hw-spec-card">
               <div class="hw-spec-label">VRAM Útil (Headroom WDDM)</div>
               <div class="hw-spec-val u-text-cyan u-s-604fde" id="hw-vram-usable">--</div>
               <div class="u-text-muted u-mt-3p u-s-807179" id="hw-vram-sub">
-                <div><svg class="ui-icon icon-xs" aria-hidden="true"><use href="#icon-layers"></use></svg> Teto Pesos: ~3.8 GB (Q4_K_M)</div>
-                <div class="u-mt-2p"><svg class="ui-icon icon-xs" aria-hidden="true"><use href="#icon-brain"></use></svg> Margem KV Cache: ~1.3 GB</div>
+                <div><svg class="ui-icon icon-xs" aria-hidden="true"><use href="#icon-layers"></use></svg> Teto Pesos: calculando...</div>
+                <div class="u-mt-2p"><svg class="ui-icon icon-xs" aria-hidden="true"><use href="#icon-brain"></use></svg> Margem KV Cache: calculando...</div>
               </div>
             </div>
             <div class="hw-spec-card">
@@ -886,7 +887,7 @@
                   O Trio Recomendado
                 </div>
                 <p class="u-text-muted u-mt-1 u-mb-0 u-s-a768c1">
-                  Os 3 modelos essenciais para velocidade, raciocínio e código — calibrados para rodar com folga nos 6 GB da sua placa de vídeo.
+                  Os 3 modelos essenciais para velocidade, raciocínio e código — calibrados automaticamente para a memória disponível no seu computador.
                 </p>
               </div>
             </div>

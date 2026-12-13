@@ -323,6 +323,20 @@ pub async fn cloud_ranked_models_handler(
         }
         let primary_provider = if has_nous > 0 { "nous" } else { "openrouter" };
 
+        let roi_index_safe = if is_free {
+            if score.is_finite() { score.max(0.0) } else { 0.0 }
+        } else if roi_index.is_finite() && roi_index >= 0.0 {
+            roi_index
+        } else {
+            (score / (1.0 + (1.0 + effective_blended.max(0.001)).ln())).max(0.0)
+        };
+        let score_safe = if score.is_finite() { score } else { 0.0 };
+        let cost_safe = if effective_blended.is_finite() {
+            effective_blended.max(0.0)
+        } else {
+            0.0
+        };
+
         models.push(json!({
             "rank": idx + 1,
             "canonical_id": canonical_id,
@@ -333,9 +347,9 @@ pub async fn cloud_ranked_models_handler(
             "supports_structured_outputs": supports_structured_outputs > 0,
             "supports_caching": supports_caching > 0,
             "is_free": is_free,
-            "composite_score": score,
-            "blended_cost": effective_blended,
-            "roi_index": roi_index,
+            "composite_score": score_safe,
+            "blended_cost": cost_safe,
+            "roi_index": roi_index_safe,
             "pareto_tag": pareto_tag,
             "is_verified": pareto_tag != "Estimated",
             "context_window": context_window,
@@ -910,33 +924,7 @@ pub async fn sync_and_summarize_hermes_finops(
     let p_30d = query_period(cut_30d).await;
     let p_all = query_period(0.0).await;
 
-    let spend_7d = p_7d.get("spend_usd").and_then(|v| v.as_f64()).unwrap_or(0.0);
-    let spend_30d = p_30d.get("spend_usd").and_then(|v| v.as_f64()).unwrap_or(0.0);
-    let projected_monthly_run_rate_usd = if spend_7d > 0.0 {
-        (spend_7d / 7.0) * 30.0
-    } else {
-        spend_30d
-    };
-
-    // Baseline monthly token estimate for the modal cost simulator (uses 30d or extrapolated 7d volume)
-    let t_7d = p_7d.get("total_tokens").and_then(|v| v.as_i64()).unwrap_or(0) as f64;
-    let t_30d = p_30d.get("total_tokens").and_then(|v| v.as_i64()).unwrap_or(0) as f64;
-    let projected_monthly_input_tokens = {
-        let in7 = p_7d.get("input_tokens").and_then(|v| v.as_i64()).unwrap_or(0) as f64;
-        let in30 = p_30d.get("input_tokens").and_then(|v| v.as_i64()).unwrap_or(0) as f64;
-        if in7 > 0.0 { ((in7 / 7.0) * 30.0).max(in30) } else { in30.max(500_000.0) }
-    };
-    let projected_monthly_output_tokens = {
-        let out7 = p_7d.get("output_tokens").and_then(|v| v.as_i64()).unwrap_or(0) as f64;
-        let out30 = p_30d.get("output_tokens").and_then(|v| v.as_i64()).unwrap_or(0) as f64;
-        if out7 > 0.0 { ((out7 / 7.0) * 30.0).max(out30) } else { out30.max(150_000.0) }
-    };
-    let projected_monthly_cache_read_tokens = {
-        let cr7 = p_7d.get("cache_read_tokens").and_then(|v| v.as_i64()).unwrap_or(0) as f64;
-        let cr30 = p_30d.get("cache_read_tokens").and_then(|v| v.as_i64()).unwrap_or(0) as f64;
-        if cr7 > 0.0 { ((cr7 / 7.0) * 30.0).max(cr30) } else { cr30 }
-    };
-    let monthly_tokens_estimate = if t_7d > 0.0 { ((t_7d / 7.0) * 30.0).max(t_30d) } else { t_30d };
+    let proj = compute_monthly_projection_summary(&p_7d, &p_30d);
 
     let mut by_gateway = Vec::new();
     if let Ok(rows) = sqlx::query(
@@ -1070,11 +1058,14 @@ pub async fn sync_and_summarize_hermes_finops(
             "last_7d": p_7d,
             "last_30d": p_30d,
             "all_time": p_all,
-            "projected_monthly_run_rate_usd": projected_monthly_run_rate_usd,
-            "monthly_tokens_estimate": monthly_tokens_estimate,
-            "monthly_input_tokens_estimate": projected_monthly_input_tokens,
-            "monthly_output_tokens_estimate": projected_monthly_output_tokens,
-            "monthly_cache_read_tokens_estimate": projected_monthly_cache_read_tokens
+            "projection_basis": proj.projection_basis,
+            "run_rate_7d_usd": proj.run_rate_7d_usd,
+            "run_rate_30d_usd": proj.run_rate_30d_usd,
+            "projected_monthly_run_rate_usd": proj.projected_monthly_run_rate_usd,
+            "monthly_tokens_estimate": proj.monthly_tokens_estimate,
+            "monthly_input_tokens_estimate": proj.monthly_input_tokens_estimate,
+            "monthly_output_tokens_estimate": proj.monthly_output_tokens_estimate,
+            "monthly_cache_read_tokens_estimate": proj.monthly_cache_read_tokens_estimate
         },
         "by_gateway": by_gateway,
         "by_model": by_model,
@@ -1096,6 +1087,124 @@ pub async fn cloud_finops_handler(
             StatusCode::INTERNAL_SERVER_ERROR,
             Json(json!({ "status": "error", "message": err })),
         )),
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+struct MonthlyFinopsProjection {
+    projection_basis: &'static str,
+    run_rate_7d_usd: f64,
+    run_rate_30d_usd: f64,
+    projected_monthly_run_rate_usd: f64,
+    monthly_tokens_estimate: f64,
+    monthly_input_tokens_estimate: f64,
+    monthly_output_tokens_estimate: f64,
+    monthly_cache_read_tokens_estimate: f64,
+}
+
+fn compute_monthly_projection_summary(p_7d: &Value, p_30d: &Value) -> MonthlyFinopsProjection {
+    let spend_7d = p_7d.get("spend_usd").and_then(|v| v.as_f64()).unwrap_or(0.0);
+    let spend_30d = p_30d.get("spend_usd").and_then(|v| v.as_f64()).unwrap_or(0.0);
+    let sessions_7d = p_7d.get("sessions").and_then(|v| v.as_i64()).unwrap_or(0);
+
+    let run_rate_7d_usd = if spend_7d > 0.0 {
+        (spend_7d / 7.0) * 30.0
+    } else {
+        0.0
+    };
+    let run_rate_30d_usd = spend_30d.max(0.0);
+
+    // Avoid extrapolating a sparse 1-4 session week into an artificially tiny monthly run-rate
+    // when 30-day actual usage already exists.
+    let use_7d_basis = (sessions_7d >= 5 && spend_7d > 0.0) || (spend_30d <= 0.0 && spend_7d > 0.0);
+    let (projection_basis, projected_monthly_run_rate_usd) = if use_7d_basis {
+        ("last_7d_run_rate", run_rate_7d_usd)
+    } else {
+        ("last_30d", run_rate_30d_usd)
+    };
+
+    let scale_7d_or_30d = |field: &str, min_fallback: f64| -> f64 {
+        let v7 = p_7d.get(field).and_then(|v| v.as_f64()).unwrap_or(0.0);
+        let v30 = p_30d.get(field).and_then(|v| v.as_f64()).unwrap_or(0.0);
+        let chosen = if use_7d_basis {
+            (v7 / 7.0) * 30.0
+        } else {
+            v30
+        };
+        if chosen > 0.0 {
+            chosen
+        } else {
+            min_fallback
+        }
+    };
+
+    MonthlyFinopsProjection {
+        projection_basis,
+        run_rate_7d_usd,
+        run_rate_30d_usd,
+        projected_monthly_run_rate_usd,
+        monthly_tokens_estimate: scale_7d_or_30d("total_tokens", 0.0),
+        monthly_input_tokens_estimate: scale_7d_or_30d("input_tokens", 500_000.0),
+        monthly_output_tokens_estimate: scale_7d_or_30d("output_tokens", 150_000.0),
+        monthly_cache_read_tokens_estimate: scale_7d_or_30d("cache_read_tokens", 0.0),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_monthly_projection_avoids_sparse_7d_underestimation_and_aligns_tokens() {
+        let p_7d = json!({
+            "sessions": 1,
+            "spend_usd": 1.19,
+            "total_tokens": 57_156_301,
+            "input_tokens": 2_707_780,
+            "output_tokens": 571_017,
+            "cache_read_tokens": 53_877_504
+        });
+        let p_30d = json!({
+            "sessions": 85,
+            "spend_usd": 53.94,
+            "total_tokens": 438_255_340,
+            "input_tokens": 31_694_337,
+            "output_tokens": 5_642_519,
+            "cache_read_tokens": 400_918_484
+        });
+
+        let proj = compute_monthly_projection_summary(&p_7d, &p_30d);
+        assert_eq!(proj.projection_basis, "last_30d");
+        assert!((proj.projected_monthly_run_rate_usd - 53.94).abs() < 1e-6);
+        assert!((proj.run_rate_7d_usd - 5.10).abs() < 1e-6);
+        assert!((proj.monthly_tokens_estimate - 438_255_340.0).abs() < 1e-3);
+        assert!((proj.monthly_input_tokens_estimate - 31_694_337.0).abs() < 1e-3);
+    }
+
+    #[test]
+    fn test_monthly_projection_uses_7d_run_rate_when_week_has_active_sessions() {
+        let p_7d = json!({
+            "sessions": 12,
+            "spend_usd": 14.0,
+            "total_tokens": 70_000_000,
+            "input_tokens": 7_000_000,
+            "output_tokens": 1_400_000,
+            "cache_read_tokens": 61_600_000
+        });
+        let p_30d = json!({
+            "sessions": 20,
+            "spend_usd": 40.0,
+            "total_tokens": 200_000_000,
+            "input_tokens": 20_000_000,
+            "output_tokens": 4_000_000,
+            "cache_read_tokens": 176_000_000
+        });
+
+        let proj = compute_monthly_projection_summary(&p_7d, &p_30d);
+        assert_eq!(proj.projection_basis, "last_7d_run_rate");
+        assert!((proj.projected_monthly_run_rate_usd - 60.0).abs() < 1e-6);
+        assert!((proj.monthly_input_tokens_estimate - 30_000_000.0).abs() < 1e-3);
+        assert!((proj.monthly_output_tokens_estimate - 6_000_000.0).abs() < 1e-3);
     }
 }
 

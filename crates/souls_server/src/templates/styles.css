@@ -11319,3 +11319,80 @@
         grid-template-columns: 1fr;
       }
     }
+
+    /* === v0.9.8 WAVE 2: MEUS MODELOS / CLOUD ARENA FOLD-1 & FAVORITOS === */
+    .cloud-fold1-banner {
+      padding: 11px 15px !important;
+      border-radius: 12px !important;
+      background: linear-gradient(180deg, rgba(255, 255, 255, 0.02), transparent 60%), var(--bg-recessed) !important;
+      border: 1px solid var(--border-subtle) !important;
+    }
+    .cloud-finops-compact {
+      padding: 12px 15px !important;
+      border-radius: 12px !important;
+      background: var(--bg-recessed) !important;
+      border: 1px solid var(--border-subtle) !important;
+    }
+    .cloud-finops-compact .finops-hermes-grid {
+      gap: 8px !important;
+    }
+    .cloud-finops-compact .finops-kpi-tile {
+      padding: 8px 11px !important;
+      background: var(--bg-surface) !important;
+      border-color: var(--border-subtle) !important;
+      border-radius: 10px !important;
+    }
+    .cloud-finops-compact .finops-kpi-val {
+      font-size: 16.5px !important;
+    }
+    .cloud-podium-grid {
+      gap: 12px !important;
+      margin-bottom: 14px !important;
+    }
+    .cloud-champion-card {
+      background: linear-gradient(180deg, rgba(255, 255, 255, 0.02), transparent 45%), var(--bg-surface) !important;
+      border: 1px solid var(--border-subtle) !important;
+      border-radius: 14px !important;
+      box-shadow: var(--specular-edge), 0 12px 32px rgba(0, 0, 0, 0.42) !important;
+      padding: 14px 16px !important;
+    }
+    .cloud-champion-card:hover {
+      border-color: var(--border-strong) !important;
+    }
+    .cloud-fav-btn {
+      width: 26px;
+      height: 26px;
+      border-radius: 7px;
+      border: 1px solid var(--border-subtle);
+      background: rgba(255, 255, 255, 0.025);
+      color: var(--text-muted);
+      font-size: 14px;
+      line-height: 1;
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+      flex-shrink: 0;
+      transition: color 0.15s, border-color 0.15s, background-color 0.15s, transform 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+    .cloud-fav-btn:hover {
+      color: #FBBF24;
+      border-color: rgba(251, 191, 36, 0.4);
+      background: rgba(251, 191, 36, 0.1);
+      transform: scale(1.08);
+    }
+    .cloud-fav-btn.is-fav {
+      color: #FBBF24;
+      border-color: rgba(251, 191, 36, 0.45);
+      background: rgba(251, 191, 36, 0.12);
+    }
+    .subtabs-bar {
+      background: var(--bg-recessed) !important;
+      border: 1px solid var(--border-subtle) !important;
+      border-radius: 12px !important;
+      padding: 4px !important;
+    }
+    .subtab-btn.active {
+      background: var(--bg-elevated) !important;
+      color: var(--text-primary) !important;
+      box-shadow: var(--specular-edge), inset 0 0 0 1px var(--border-strong) !important;
+    }

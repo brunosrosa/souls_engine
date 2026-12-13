@@ -5115,7 +5115,7 @@
       const all = p.all_time || {};
       const proj = Number(p.projected_monthly_run_rate_usd || 0);
 
-      setTxt('hermes-finops-sync-meta', `${fin.synced_rows || 0} registros auditados do state.db`);
+      setTxt('hermes-finops-sync-meta', `${fin.synced_rows || 0} registros auditados`);
       setTxt('hfin-today-spend', fmtUsd(td.spend_usd));
       setTxt('hfin-today-tokens', `${formatContextTokens(td.total_tokens || 0)} tokens (${td.sessions || 0} sessões)`);
       setTxt('hfin-7d-spend', fmtUsd(w7.spend_usd));
@@ -5123,7 +5123,8 @@
       setTxt('hfin-30d-spend', fmtUsd(m30.spend_usd));
       setTxt('hfin-30d-tokens', `${formatContextTokens(m30.total_tokens || 0)} tokens`);
       setTxt('hfin-projected-month', `$${proj.toFixed(2)} / mês`);
-      setTxt('hfin-alltime-spend', `Acumulado total: ${fmtUsd(all.spend_usd)}`);
+      const basisLabel = p.projection_basis === 'last_7d_run_rate' ? 'Ritmo 7d' : 'Base 30d real';
+      setTxt('hfin-alltime-spend', `${basisLabel} • Acumulado: ${fmtUsd(all.spend_usd)}`);
       setTxt('hfin-cache-saved', fmtUsd(all.cache_saved_usd));
       setTxt('hfin-cache-hit', `${Number(all.cache_hit_pct || 0).toFixed(1)}% cache hit • ${formatContextTokens(all.zero_cost_tokens || 0)} tokens $0`);
 
@@ -5962,8 +5963,54 @@
       renderCloudRankedTable();
     }
 
+    function getCloudFavoritesSet() {
+      try {
+        const raw = localStorage.getItem('souls.cloud_favorites');
+        const parsed = raw ? JSON.parse(raw) : [];
+        return Array.isArray(parsed) ? new Set(parsed.filter(Boolean)) : new Set();
+      } catch (_) {
+        return new Set();
+      }
+    }
+
+    function toggleCloudFavorite(modelId, ev) {
+      if (ev) ev.stopPropagation();
+      const id = String(modelId || '').trim();
+      if (!id) return;
+      const favs = getCloudFavoritesSet();
+      const added = !favs.has(id);
+      if (added) favs.add(id);
+      else favs.delete(id);
+      try {
+        localStorage.setItem('souls.cloud_favorites', JSON.stringify(Array.from(favs)));
+      } catch (_) {}
+      updateCloudProviderPillCounts();
+      renderCloudTable();
+      renderCloudRankedTable();
+      showToast(added ? `Favorito adicionado: ${id}` : `Removido dos favoritos: ${id}`, 'info');
+    }
+    window.toggleCloudFavorite = toggleCloudFavorite;
+
+    function getAuthedCloudGatewaySet() {
+      const set = new Set();
+      const gws = (window.cachedHermesCustoms && Array.isArray(window.cachedHermesCustoms.gateways))
+        ? window.cachedHermesCustoms.gateways
+        : [];
+      gws.forEach((g) => {
+        if (g.authenticated && g.id && g.id !== 'custom') set.add(String(g.id).toLowerCase());
+      });
+      return set;
+    }
+
     function modelMatchesProviderFilter(m, provFilter) {
       if (!provFilter || provFilter === 'all') return true;
+      if (provFilter === 'favorites') return getCloudFavoritesSet().has(m.canonical_id);
+      if (provFilter === 'ready') {
+        const authed = getAuthedCloudGatewaySet();
+        if (authed.size === 0) return Boolean(m.has_nous);
+        const gws = Array.isArray(m.available_gateways) ? m.available_gateways : [m.provider];
+        return gws.some((g) => authed.has(String(g).toLowerCase()));
+      }
       if (provFilter === 'nous') return Boolean(m.has_nous);
       if (provFilter === 'openrouter') return Boolean(m.has_openrouter);
       if (provFilter === 'free') {
@@ -5981,10 +6028,14 @@
       const setCount = (btnId, iconName, label, count) => {
         const btn = document.getElementById(btnId);
         if (!btn) return;
-        const iconCls = btnId === 'btn-cloud-prov-free' ? 'icon-xs u-text-emerald' : 'icon-xs';
+        const iconCls = btnId === 'btn-cloud-prov-free' || btnId === 'btn-cloud-prov-ready'
+          ? 'icon-xs u-text-emerald'
+          : (btnId === 'btn-cloud-prov-favorites' ? 'icon-xs u-text-amber' : 'icon-xs');
         btn.innerHTML = `${uiIcon(iconName, iconCls)} ${label} <span class="u-mono u-text-muted">(${count})</span>`;
       };
       setCount('btn-cloud-prov-nous', 'brain', 'Nous Portal', list.filter(m => modelMatchesProviderFilter(m, 'nous')).length);
+      setCount('btn-cloud-prov-ready', 'check-circle', 'Prontos', list.filter(m => modelMatchesProviderFilter(m, 'ready')).length);
+      setCount('btn-cloud-prov-favorites', 'star', 'Favoritos', list.filter(m => modelMatchesProviderFilter(m, 'favorites')).length);
       setCount('btn-cloud-prov-openrouter', 'git-branch', 'OpenRouter', list.filter(m => modelMatchesProviderFilter(m, 'openrouter')).length);
       setCount('btn-cloud-prov-free', 'sparkles', 'Gratuitos ($0)', list.filter(m => modelMatchesProviderFilter(m, 'free')).length);
       setCount('btn-cloud-prov-all', 'globe', 'Todos', list.length);
@@ -6285,12 +6336,15 @@
         const ctxStr = formatContextTokens(eff.ctxVal);
         const isActive = eff.isActive;
 
+        const isFav = getCloudFavoritesSet().has(cid);
+
         return `
           <div class="cloud-champion-card ${c.roleType} ${isActive ? 'active-hermes-card' : ''}">
             <div>
               <div class="champion-card-top">
                 <span class="champion-badge ${c.roleType}">${uiIcon(c.badgeIcon, 'icon-xs')} ${c.badgeText}</span>
                 <div class="u-d-flex u-items-center u-gap-6p">
+                  <button type="button" class="cloud-fav-btn ${isFav ? 'is-fav' : ''}" onclick="toggleCloudFavorite('${escapeJsSingleQuote(cid)}', event)" title="${isFav ? 'Remover dos favoritos' : 'Salvar nos favoritos'}" aria-pressed="${isFav ? 'true' : 'false'}">${isFav ? '★' : '☆'}</button>
                   ${isActive ? '<span class="badge badge-active-hermes">' + uiIcon('check-circle', 'icon-xs') + ' Ativo no Hermes</span>' : ''}
                   <span class="champion-role-tag">${c.roleSubtitle}</span>
                 </div>
@@ -6567,9 +6621,12 @@
                     ${escapeHtml(m.canonical_id)}
                   </div>
                 </div>
-                <button class="btn u-text-muted u-pointer u-shrink-0 u-mt-2p u-s-0385fb" onclick="copyCloudModelId('${escapeJsSingleQuote(m.canonical_id)}')" title="Copiar ID do Modelo">
-                  ${uiIcon("list", "icon-xs")}
-                </button>
+                <div class="u-d-flex u-items-center u-gap-1">
+                  <button type="button" class="cloud-fav-btn ${getCloudFavoritesSet().has(m.canonical_id) ? 'is-fav' : ''}" onclick="toggleCloudFavorite('${escapeJsSingleQuote(m.canonical_id)}', event)" title="Favoritar modelo (sincronizado com a Tela Início)">${getCloudFavoritesSet().has(m.canonical_id) ? '★' : '☆'}</button>
+                  <button class="btn u-text-muted u-pointer u-shrink-0 u-mt-2p u-s-0385fb" onclick="copyCloudModelId('${escapeJsSingleQuote(m.canonical_id)}')" title="Copiar ID do Modelo">
+                    ${uiIcon("list", "icon-xs")}
+                  </button>
+                </div>
               </div>
             </td>
             ${dynamicTds}
