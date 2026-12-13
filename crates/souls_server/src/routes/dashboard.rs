@@ -5228,6 +5228,365 @@ pub async fn llm_wiki_provision_handler(
     }
 }
 
+#[derive(Debug, Deserialize)]
+pub struct SoulVoiceQuery {
+    pub tone: Option<String>,
+    pub nickname: Option<String>,
+    pub refresh: Option<bool>,
+    pub use_slm: Option<bool>,
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct SoulVoicePayload {
+    pub detected_name: Option<String>,
+    pub effective_name: Option<String>,
+    pub greeting: String,
+    pub tone: String,
+    pub source: String,
+    pub lines: Vec<String>,
+    pub active_line: String,
+}
+
+fn sanitize_short_display_name(raw: &str) -> Option<String> {
+    let cleaned = raw
+        .trim()
+        .trim_matches(|c: char| {
+            matches!(
+                c,
+                '*' | '`' | '"' | '\'' | '-' | '•' | ':' | '.' | ',' | '[' | ']' | '(' | ')'
+            )
+        })
+        .trim();
+    if cleaned.is_empty()
+        || cleaned.contains('@')
+        || cleaned.contains("http")
+        || cleaned.contains('\\')
+        || cleaned.contains('/')
+    {
+        return None;
+    }
+    let first_word = cleaned
+        .split_whitespace()
+        .next()
+        .unwrap_or("")
+        .trim_matches(|c: char| !c.is_alphabetic());
+    let char_count = first_word.chars().count();
+    if !(2..=24).contains(&char_count) || !first_word.chars().all(|c| c.is_alphabetic()) {
+        return None;
+    }
+    let lower = first_word.to_ascii_lowercase();
+    if matches!(
+        lower.as_str(),
+        "user"
+            | "usuario"
+            | "usuário"
+            | "name"
+            | "nome"
+            | "perfil"
+            | "assistant"
+            | "hermes"
+            | "souls"
+            | "notes"
+            | "notas"
+    ) {
+        return None;
+    }
+    Some(first_word.to_string())
+}
+
+/// Passively reads a safe short first name/nickname from Hermes `USER.md` or `memories/USER.md` (`AGENTS.md` §4).
+fn extract_hermes_user_display_name(hermes_root: &Path) -> Option<String> {
+    for candidate in [
+        hermes_root.join("USER.md"),
+        hermes_root.join("memories").join("USER.md"),
+    ] {
+        let Ok(raw) = fs::read_to_string(&candidate) else {
+            continue;
+        };
+        for line in raw.lines().take(64) {
+            let trimmed = line.trim();
+            if trimmed.is_empty() || trimmed.starts_with('#') || trimmed.starts_with("---") {
+                continue;
+            }
+            let body = trimmed.trim_start_matches(['-', '*', '•', ' ']);
+            let lower = body.to_ascii_lowercase();
+            for prefix in [
+                "nome:",
+                "name:",
+                "apelido:",
+                "nickname:",
+                "call me:",
+                "chamar de:",
+                "operador:",
+            ] {
+                if let Some(idx) = lower.find(prefix) {
+                    let after = &body[idx + prefix.len()..];
+                    if let Some(name) = sanitize_short_display_name(after) {
+                        return Some(name);
+                    }
+                }
+            }
+            if let Some(name) = sanitize_short_display_name(body) {
+                return Some(name);
+            }
+        }
+    }
+    None
+}
+
+fn sanitize_soul_voice_line(raw: &str) -> Option<String> {
+    let single_line = raw
+        .replace(['\r', '\n', '\t'], " ")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    let trimmed = single_line.trim().trim_matches('"').trim_matches('\'').trim();
+    let count = trimmed.chars().count();
+    if !(12..=125).contains(&count) {
+        return None;
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    if lower.contains("json")
+        || lower.contains('{')
+        || lower.contains('}')
+        || lower.contains("executive_summary")
+    {
+        return None;
+    }
+    Some(trimmed.to_string())
+}
+
+fn build_deterministic_soul_voice_lines(
+    tone: &str,
+    name: Option<&str>,
+    period_bucket: &str,
+    pending_approvals: usize,
+    memories_count: usize,
+    gpu_temp_c: Option<f32>,
+) -> Vec<String> {
+    let call_name = name.unwrap_or("por aqui");
+    let has_name = name.is_some();
+    let vocative = if has_name { call_name } else { "você" };
+    let mem_txt = if memories_count > 0 {
+        format!("{memories_count} memórias no cofre")
+    } else {
+        "cofre pronto".to_string()
+    };
+    let thermal_txt = gpu_temp_c
+        .filter(|t| *t > 0.0)
+        .map(|t| format!("PC calmo a {:.0}°C", t))
+        .unwrap_or_else(|| "PC livre e silencioso".to_string());
+    let pending_txt = if pending_approvals == 1 {
+        "1 ação aguardando sua aprovação".to_string()
+    } else if pending_approvals > 1 {
+        format!("{pending_approvals} ações aguardando sua aprovação")
+    } else {
+        "tudo em dia".to_string()
+    };
+
+    let mut lines = match tone {
+        "direto" => vec![
+            format!("{vocative}, {pending_txt}. {thermal_txt} e {mem_txt}."),
+            format!("Motor pronto para capturar notas ou pesquisar — {pending_txt}."),
+            format!("Ambiente estável ({thermal_txt}); nenhuma pendência travada."),
+        ],
+        "calmo" => vec![
+            format!(
+                "Sem pressa{}: o motor segue silencioso e nada exige urgência.",
+                if has_name {
+                    format!(", {call_name}")
+                } else {
+                    String::new()
+                }
+            ),
+            format!("Tudo seguro no seu cofre ({mem_txt}) para quando quiser criar."),
+            format!("{thermal_txt}. Se surgir uma ideia, anote aqui embaixo em segundos."),
+        ],
+        _ => {
+            let period_hint = match period_bucket {
+                "manha" => "bom início de dia",
+                "tarde" => "boa sequência de tarde",
+                _ => "bom encerramento de dia",
+            };
+            vec![
+                format!(
+                    "Tudo em ordem{}, {period_hint}: {thermal_txt} e {pending_txt}.",
+                    if has_name {
+                        format!(", {call_name}")
+                    } else {
+                        String::new()
+                    }
+                ),
+                format!("Seu cofre local soma {mem_txt} — capture uma ideia ou comece uma pesquisa."),
+                format!("Pronto para trabalhar junto com {vocative}; {thermal_txt}."),
+            ]
+        }
+    };
+
+    for line in &mut lines {
+        if line.chars().count() > 118 {
+            let mut clipped: String = line.chars().take(115).collect();
+            clipped.push_str("...");
+            *line = clipped;
+        }
+    }
+    lines
+}
+
+/// Returns personalized Soul Voice greeting + context lines, cached in RAM and optionally enriched by CPU AVX2 compact SLM (`0 MB VRAM`).
+pub async fn soul_voice_handler(
+    State(state): State<AppState>,
+    Query(query): Query<SoulVoiceQuery>,
+) -> Json<Value> {
+    use chrono::Timelike;
+    use std::time::{Duration, Instant};
+
+    static VOICE_CACHE: OnceLock<std::sync::Mutex<HashMap<String, (Instant, SoulVoicePayload)>>> =
+        OnceLock::new();
+
+    let tone = match query.tone.as_deref().map(str::trim).unwrap_or("parceiro") {
+        "direto" => "direto".to_string(),
+        "calmo" => "calmo".to_string(),
+        _ => "parceiro".to_string(),
+    };
+
+    let hermes_root = crate::profiles::resolve_hermes_root_dir(None);
+    let detected_name = extract_hermes_user_display_name(&hermes_root);
+    let override_name = query
+        .nickname
+        .as_deref()
+        .and_then(sanitize_short_display_name);
+    let effective_name = override_name.or_else(|| detected_name.clone());
+
+    let local_hour = chrono::Local::now().hour();
+    let (greeting, period_bucket) = if local_hour < 12 {
+        ("Bom dia".to_string(), "manha")
+    } else if local_hour < 18 {
+        ("Boa tarde".to_string(), "tarde")
+    } else {
+        ("Boa noite".to_string(), "noite")
+    };
+
+    let cache_key = format!(
+        "{}::{}::{}",
+        period_bucket,
+        tone,
+        effective_name.as_deref().unwrap_or("_")
+    );
+    let force_refresh = query.refresh.unwrap_or(false);
+    let use_slm = query.use_slm.unwrap_or(false);
+
+    if !force_refresh && !use_slm {
+        if let Ok(guard) = VOICE_CACHE
+            .get_or_init(|| std::sync::Mutex::new(HashMap::new()))
+            .lock()
+        {
+            if let Some((ts, cached)) = guard.get(&cache_key) {
+                if ts.elapsed() < Duration::from_secs(900) {
+                    return Json(json!({
+                        "status": "success",
+                        "voice": cached
+                    }));
+                }
+            }
+        }
+    }
+
+    let pool = state.memory.pool();
+    let (stable_count, evolving_count) = state.memory.partition_counts().await.unwrap_or((0, 0));
+    let ladybug_nodes = sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM ladybug_nodes")
+        .fetch_one(&*pool)
+        .await
+        .unwrap_or(0)
+        .max(0) as usize;
+    let limits = read_finops_config_limits();
+    let (obsidian_raw, obsidian_wiki) = count_obsidian_vault_notes(&limits.vault_path);
+    let memories_count =
+        stable_count + evolving_count + ladybug_nodes + obsidian_raw + obsidian_wiki;
+
+    let pending_approvals = state.google_hub.inbox.pending_count();
+
+    let gpu_temp_c = if let Ok(mut wd) = state.runtime.watchdog().lock() {
+        wd.sample_once();
+        Some(wd.snapshot().gpu_temp_c)
+    } else {
+        None
+    };
+
+    let mut lines = build_deterministic_soul_voice_lines(
+        &tone,
+        effective_name.as_deref(),
+        period_bucket,
+        pending_approvals,
+        memories_count,
+        gpu_temp_c,
+    );
+    let mut source = "deterministic".to_string();
+
+    if use_slm {
+        if let (Some(model_path), Some(_bin_path)) = (
+            crate::google_hub::resolve_local_minions_model(),
+            souls_inference_runtime::resolve_llama_completion_binary(),
+        ) {
+            let name_hint = effective_name.as_deref().unwrap_or("você").to_string();
+            let tone_hint = tone.clone();
+            let context_brief = format!(
+                "Cumprimento em PT-BR curto (1 frase, 12 a 105 caracteres, sem aspas nem JSON). Tom: {tone_hint}. Pessoa: {name_hint}. Período: {period_bucket}. Pendências: {pending_approvals}. Memórias locais: {memories_count}."
+            );
+            let slm_fut = tokio::task::spawn_blocking(move || {
+                let orchestrator = souls_inference_runtime::MinionBatchOrchestrator::new()
+                    .with_model_path(&model_path)
+                    .with_forced_device(souls_inference_runtime::MinionDeviceTarget::CpuAvx2);
+                let task = souls_inference_runtime::MinionTask {
+                    task_id: format!("soul_voice_{}", chrono::Utc::now().timestamp()),
+                    kind: souls_inference_runtime::MinionTaskKind::SynthesizeSection,
+                    passage_text: context_brief,
+                    context_brief: Some(
+                        "Responder apenas 1 frase curta humana em PT-BR.".to_string(),
+                    ),
+                    max_tokens: 48,
+                };
+                orchestrator.execute_task(&task)
+            });
+
+            if let Ok(Ok(Ok(slm_out))) =
+                tokio::time::timeout(Duration::from_secs(4), slm_fut).await
+            {
+                if let Some(clean_slm) = sanitize_soul_voice_line(&slm_out.executive_summary) {
+                    lines.insert(0, clean_slm);
+                    source = "local_slm_cpu".to_string();
+                }
+            }
+        }
+    }
+
+    let active_line = lines.first().cloned().unwrap_or_default();
+    let payload = SoulVoicePayload {
+        detected_name,
+        effective_name,
+        greeting,
+        tone,
+        source,
+        lines,
+        active_line,
+    };
+
+    if let Ok(mut guard) = VOICE_CACHE
+        .get_or_init(|| std::sync::Mutex::new(HashMap::new()))
+        .lock()
+    {
+        if guard.len() > 32 {
+            guard.clear();
+        }
+        guard.insert(cache_key, (Instant::now(), payload.clone()));
+    }
+
+    Json(json!({
+        "status": "success",
+        "voice": payload
+    }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -5320,6 +5679,67 @@ mod tests {
         drop(rx2);
         // Only the temporary 3rd subscriber dropped above; verify 0 when all dropped.
         assert_eq!(state.telemetry_subscriber_count(), 0);
+    }
+
+    #[test]
+    fn test_extract_hermes_user_display_name_and_line_sanitization() {
+        let tmp = std::env::temp_dir().join(format!(
+            "souls_voice_test_{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(tmp.join("memories")).unwrap();
+        assert_eq!(extract_hermes_user_display_name(&tmp), None);
+
+        std::fs::write(
+            tmp.join("memories").join("USER.md"),
+            "# Perfil\n- Apelido: Marina\n- Preferencia: PT-BR\n",
+        )
+        .unwrap();
+        assert_eq!(
+            extract_hermes_user_display_name(&tmp).as_deref(),
+            Some("Marina")
+        );
+
+        assert_eq!(
+            sanitize_soul_voice_line("  \"Tudo tranquilo por aqui para começar.\" \n"),
+            Some("Tudo tranquilo por aqui para começar.".to_string())
+        );
+        assert_eq!(
+            sanitize_soul_voice_line("{\"executive_summary\": \"json\"}"),
+            None
+        );
+
+        let lines = build_deterministic_soul_voice_lines("parceiro", Some("Marina"), "manha", 2, 42, Some(45.0));
+        assert_eq!(lines.len(), 3);
+        assert!(lines.iter().all(|l| l.chars().count() <= 118));
+        assert!(lines[0].contains("Marina"));
+
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[tokio::test]
+    async fn test_soul_voice_handler_returns_clean_payload() {
+        let state = crate::tests::create_test_state().await;
+        let resp = soul_voice_handler(
+            State(state),
+            Query(SoulVoiceQuery {
+                tone: Some("calmo".to_string()),
+                nickname: Some("Alex".to_string()),
+                refresh: Some(true),
+                use_slm: Some(false),
+            }),
+        )
+        .await
+        .0;
+
+        assert_eq!(resp["status"], "success");
+        assert_eq!(resp["voice"]["effective_name"], "Alex");
+        assert_eq!(resp["voice"]["tone"], "calmo");
+        assert_eq!(resp["voice"]["source"], "deterministic");
+        assert!(!resp["voice"]["active_line"].as_str().unwrap_or("").is_empty());
     }
 }
 

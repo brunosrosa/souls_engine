@@ -104,8 +104,8 @@
         return;
       }
 
-      // Limita a 3 notificações ativas para nunca cobrir a tela
-      while (c.children.length >= 3) {
+      // Limita a 2 notificações ativas para nunca cobrir a tela
+      while (c.children.length >= 2) {
         c.firstElementChild.remove();
       }
 
@@ -127,17 +127,35 @@
           <div class="toast-msg-text"></div>
         </div>
         <button class="toast-close-btn" title="Fechar aviso">${uiIcon('x', 'icon-xs')}</button>
+        <span class="toast-progress-bar" aria-hidden="true"></span>
       `;
       const msgTextEl = el.querySelector('.toast-msg-text');
       if (msgTextEl) msgTextEl.textContent = String(msg ?? '');
 
       let timer = null;
+      let remaining = 4000;
+      let startedAt = Date.now();
       const removeToast = () => {
         if (timer) clearTimeout(timer);
         el.style.opacity = '0';
-        el.style.transform = 'translateX(100%)';
-        setTimeout(() => el.remove(), 250);
+        el.style.transform = 'translateY(12px)';
+        setTimeout(() => el.remove(), 220);
       };
+      const startTimer = () => {
+        startedAt = Date.now();
+        timer = setTimeout(removeToast, remaining);
+      };
+
+      el.addEventListener('mouseenter', () => {
+        if (timer) {
+          clearTimeout(timer);
+          timer = null;
+          remaining = Math.max(400, remaining - (Date.now() - startedAt));
+        }
+      });
+      el.addEventListener('mouseleave', () => {
+        if (!timer) startTimer();
+      });
 
       const closeBtn = el.querySelector('.toast-close-btn');
       if (closeBtn) {
@@ -149,7 +167,7 @@
       el.onclick = removeToast;
 
       c.appendChild(el);
-      timer = setTimeout(removeToast, 4000);
+      startTimer();
     }
 
     // MODAL DIALOGS UNIVERSAIS (SUBSTITUIÇÃO DE ALERT, CONFIRM E PROMPT)
@@ -850,6 +868,20 @@
       if (hermesOpts) hermesOpts.classList.toggle('is-hidden', val !== 'master');
     }
 
+    function recordRecentModel(modelId, providerId) {
+      const id = String(modelId || '').trim();
+      if (!id) return;
+      const provider = String(providerId || 'nous').trim() || 'nous';
+      try {
+        const raw = localStorage.getItem('souls.recent_models');
+        const list = raw ? JSON.parse(raw) : [];
+        const clean = Array.isArray(list) ? list.filter((x) => x && x.id && x.id !== id) : [];
+        clean.unshift({ id, provider, usedAt: Date.now() });
+        localStorage.setItem('souls.recent_models', JSON.stringify(clean.slice(0, 4)));
+      } catch (_) {}
+    }
+    window.recordRecentModel = recordRecentModel;
+
     async function submitQuickApply() {
       if (!quickApplyTargetModel) return;
       const val = document.querySelector('input[name="apply-target"]:checked')?.value;
@@ -864,7 +896,10 @@
           strictAuth: true,
           forceUnauthenticated: forceUnauth
         });
-        if (ok) closeQuickApplyModal();
+        if (ok) {
+          recordRecentModel(quickApplyTargetModel, quickApplyTargetProvider);
+          closeQuickApplyModal();
+        }
       } else if (val === 'domain') {
         const domSelect = document.getElementById('quick-apply-domain-select');
         const domId = domSelect ? domSelect.value : 'coding';
@@ -10931,7 +10966,12 @@ interval_minutes = ${getNum('cfg-obsidian-interval-min', 30)}
     // MILESTONE v0.9.1-A: GLOBAL COMMAND PALETTE (CTRL+K / CMD+K)
     // ========================================================
     const COMMAND_PALETTE_ITEMS = [
-      { id: 'nav-overview', title: 'Ir para Cockpit & Overview', desc: 'Pulso pessoal, telemetria de silício e status do Master Brain', category: 'Navegação', action: () => switchTab('tab-overview') },
+      { id: 'act-home-model-picker', title: 'Trocar Assistente Padrão (Favoritos & Recentes)', desc: 'Alterar o modelo padrão de novas conversas em 1 clique', category: 'Ação Rápida', action: () => { switchTab('tab-overview'); if (typeof openHomeModelPickerModal === 'function') openHomeModelPickerModal(); } },
+      { id: 'act-soul-identity', title: 'Personalizar nome e tom do Soul', desc: 'Ajustar apelido, tom da voz e modo visual Vivo/Sóbrio', category: 'Personalização', action: () => { switchTab('tab-overview'); if (typeof openSoulIdentityPopover === 'function') openSoulIdentityPopover(); } },
+      { id: 'act-toggle-ui-mode', title: 'Alternar Modo Simples / Avançado', desc: 'Mostrar ou recolher o Laboratório e ferramentas avançadas', category: 'Interface', action: () => { if (typeof setSoulsUiMode === 'function' && typeof getSoulsUiMode === 'function') setSoulsUiMode(getSoulsUiMode() === 'simple' ? 'advanced' : 'simple'); } },
+      { id: 'act-toggle-motion', title: 'Alternar Intensidade Visual (Vivo / Sóbrio)', desc: 'Ativar ou reduzir brilhos e animações contínuas (2e/TDAH)', category: 'Personalização', action: () => { if (typeof setSoulsMotionLevel === 'function' && typeof getSoulsMotionLevel === 'function') { const next = getSoulsMotionLevel() === 'vivo' ? 'sobrio' : 'vivo'; setSoulsMotionLevel(next); showToast(next === 'sobrio' ? 'Modo Sóbrio ativado.' : 'Modo Vivo ativado!', 'info'); } } },
+      { id: 'act-quick-note', title: 'Capturar Nota Rápida no Cofre', desc: 'Focar a barra rápida do Início para anotar uma ideia', category: 'Ação Rápida', action: () => { switchTab('tab-overview'); setTimeout(() => document.getElementById('home-quick-input')?.focus(), 50); } },
+      { id: 'nav-overview', title: 'Ir para Início (Painel Vivo)', desc: 'Pulso pessoal, agenda, assistente padrão e telemetria real', category: 'Navegação', action: () => switchTab('tab-overview') },
       { id: 'nav-google-hub', title: 'Ir para Google Life Hub', desc: 'Resumo diário, Gmail, Agenda, previsão de trânsito, Docs, Sheets, Tarefas e YouTube', category: 'Navegação', action: () => switchTab('tab-google-hub') },
       { id: 'nav-agent-inbox', title: 'Ir para Central de Aprovações', desc: 'Revisar alterações com destaque visual e confirmar envios com segurança', category: 'Navegação', action: () => switchTab('tab-agent-inbox') },
       { id: 'nav-multimodal', title: 'Ir para Voz & Visão Híbrida', desc: 'Modos de parceria, áudio local em português e leitura de tela', category: 'Navegação', action: () => switchTab('tab-multimodal') },

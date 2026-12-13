@@ -147,6 +147,10 @@
           if (fLbl) fLbl.textContent = `${factsCount} fatos`;
           if (nLbl) nLbl.textContent = `${notesCount} notas`;
           if (gLbl) gLbl.textContent = `${graphCount} conexões`;
+
+          if (typeof window.updateHomeConstellationData === 'function') {
+            window.updateHomeConstellationData({ factsCount, notesCount, graphCount });
+          }
         }
 
         const rawHw = String(p.hardware_readiness || 'Estável');
@@ -319,6 +323,11 @@
 
         const pillTemp = document.getElementById('pill-temp');
         if (pillTemp) pillTemp.innerText = Math.round(temp) + '°C';
+        const heroTemp = document.getElementById('home-hero-pc-temp');
+        if (heroTemp) heroTemp.innerText = `${Math.round(temp)}°C`;
+        if (typeof window.pushHomeThermalSample === 'function') {
+          window.pushHomeThermalSample(temp);
+        }
 
         const tempText = document.getElementById('temp-text');
         if (tempText) tempText.innerText = temp.toFixed(1) + '°C (Limite ' + throttleLimit.toFixed(1) + '°C)';
@@ -604,7 +613,28 @@
         const topBrainEl = document.getElementById('top-brain-name');
         if (topBrainEl) topBrainEl.innerText = mb.model;
         const heroBrainEl = document.getElementById('hero-brain-model');
-        if (heroBrainEl) heroBrainEl.innerText = mb.model;
+        if (heroBrainEl) {
+          const modelStr = String(mb.model || '');
+          if (modelStr.includes('/')) {
+            const slashIdx = modelStr.indexOf('/');
+            heroBrainEl.innerHTML = `${escapeHtml(modelStr.slice(0, slashIdx))}<span class="model-slash">/</span>${escapeHtml(modelStr.slice(slashIdx + 1))}`;
+          } else {
+            heroBrainEl.textContent = modelStr;
+          }
+        }
+        const monoEl = document.getElementById('home-assistant-mono');
+        if (monoEl) {
+          if (mb.is_local || String(mb.provider || '').toLowerCase() === 'custom') {
+            monoEl.textContent = 'PC';
+          } else {
+            const rawM = String(mb.model || mb.provider || 'AI').split('/').pop() || 'AI';
+            const cleanM = rawM.replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
+            monoEl.textContent = (cleanM.slice(0, 2) || 'AI');
+          }
+        }
+        if (typeof window.renderHomeAssistantFallbacks === 'function') {
+          window.renderHomeAssistantFallbacks(mb.provider);
+        }
         const heroProvEl = document.getElementById('hero-brain-provider');
         if (heroProvEl) heroProvEl.innerText = humanizeProviderName(mb.provider);
         const heroCtxEl = document.getElementById('hero-brain-ctx');
@@ -699,6 +729,10 @@
         const cBar = document.getElementById('home-finops-cloud-bar');
         if (lBar) lBar.style.width = `${localPct}%`;
         if (cBar) cBar.style.width = `${Math.max(0, 100 - localPct)}%`;
+        const ringPctEl = document.getElementById('home-eco-ring-pct');
+        if (ringPctEl) ringPctEl.textContent = `${localPct}%`;
+        const ringValEl = document.getElementById('home-eco-ring-val');
+        if (ringValEl) ringValEl.style.strokeDashoffset = String(207.3 * (1 - localPct / 100));
       }
 
       if (data.hermes_finops && data.hermes_finops.periods) {
@@ -723,6 +757,12 @@
         const gHead = formatResourceGovernorHuman(govRaw);
         const pcHeadEl = document.getElementById('home-greeting-pc-text');
         if (pcHeadEl) pcHeadEl.textContent = gHead.label || 'Motor local pronto';
+        const heroTemp = document.getElementById('home-hero-pc-temp');
+        if (heroTemp && window.soulsTelemetryState && window.soulsTelemetryState.gpuTempC !== undefined) {
+          heroTemp.innerText = `${Math.round(Number(window.soulsTelemetryState.gpuTempC))}°C`;
+        } else if (heroTemp) {
+          heroTemp.innerText = gHead.state === 'heavy_load' ? 'ocupado' : 'livre';
+        }
       }
     }
     window.updateDashboardMetrics = updateDashboardMetrics;

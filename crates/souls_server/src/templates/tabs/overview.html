@@ -1,51 +1,81 @@
     <section class="tab-pane active" id="tab-overview">
-      <!-- 1. CABEÇALHO EDITORIAL CALMO -->
-      <header class="home-studio-header" id="home-editorial-header">
-        <div class="home-date-kicker" id="home-date-kicker">HOJE</div>
-        <h1 class="home-greeting-title" id="home-greeting-title">Olá</h1>
-        <div class="home-greeting-pulse">
-          <span id="home-greeting-day-text">Carregando resumo do dia</span>
-          <span class="home-pulse-sep is-hidden" id="home-greeting-inbox-sep">&bull;</span>
-          <button type="button" class="home-pulse-action-link is-hidden" id="home-greeting-inbox-pill" onclick="switchTab('tab-agent-inbox')">0 ações esperando aprovação</button>
-          <span class="home-pulse-sep">&bull;</span>
-          <span id="home-greeting-pc-text">Motor local pronto</span>
+      <!-- 1. HERO VIVO: PRESENÇA DO SOUL + VOZ PESSOAL -->
+      <header class="home-hero-alive home-rise" id="home-editorial-header">
+        <button type="button" class="soul-core" id="home-soul-core" title="Clique para personalizar como o Soul te chama e o tom da voz" aria-haspopup="dialog" aria-expanded="false">
+          <span class="soul-halo" aria-hidden="true"></span>
+          <span class="soul-orbit" aria-hidden="true"></span>
+          <span class="soul-plate" aria-hidden="true"></span>
+          <span class="soul-ripple" id="home-soul-ripple" aria-hidden="true"></span>
+          <img src="/dashboard/icon/cyan" alt="Soul" class="soul-core-img">
+        </button>
+
+        <div class="home-hero-text">
+          <div class="home-hero-kicker-row">
+            <div class="home-date-kicker" id="home-date-kicker">HOJE</div>
+            <span class="home-slm-badge is-hidden" id="home-voice-source-tag">Voz local CPU</span>
+          </div>
+          <h1 class="home-greeting-title" id="home-greeting-title">
+            <span class="home-greet-grad" id="home-greeting-prefix">Olá</span><button type="button" class="home-nick-btn is-hidden" id="home-greeting-nick-btn" title="Clique para alterar como o Soul te chama"></button>
+          </h1>
+          <div class="home-voice-row">
+            <div class="home-soul-voice" id="home-soul-voice">
+              <span id="home-soul-voice-text">Carregando resumo do dia e prontidão do motor local...</span><span class="home-voice-cur" aria-hidden="true"></span>
+            </div>
+            <button type="button" class="home-voice-cycle-btn" id="btn-home-cycle-voice" title="Ver outra leitura do momento" aria-label="Alternar frase da voz do Soul">
+              <svg class="ui-icon icon-xs" aria-hidden="true"><use href="#icon-refresh"></use></svg>
+            </button>
+          </div>
+          <!-- Compatibilidade silenciosa com elementos legacy ocultos quando em repouso -->
+          <div class="home-greeting-pulse is-hidden" aria-hidden="true">
+            <span id="home-greeting-day-text">Carregando resumo do dia</span>
+            <span id="home-greeting-pc-text">Motor local pronto</span>
+          </div>
+        </div>
+
+        <div class="home-hero-stats">
+          <button type="button" class="home-hstat" id="btn-home-hero-pc" onclick="togglePcHealthPopover(event)" title="Ver saúde do computador e detalhes térmicos">
+            <span class="home-hstat-ping" aria-hidden="true"></span>
+            <span>PC <strong class="tabular" id="home-hero-pc-temp">livre</strong></span>
+          </button>
+          <button type="button" class="home-hstat" id="home-greeting-inbox-pill" onclick="switchTab('tab-agent-inbox')" title="Abrir Central de Aprovações">
+            <span class="home-pulse-sep is-hidden" id="home-greeting-inbox-sep"></span>
+            <span><strong class="tabular" id="home-hero-approvals-num">0</strong> pendências</span>
+          </button>
         </div>
       </header>
 
       <!-- 2. GRADE ASSIMÉTRICA DE ESTÚDIO (OPERATE + MONITOR) -->
       <div class="home-studio-columns">
-        <!-- COLUNA ESQUERDA: BARRA RÁPIDA + SEU DIA -->
+        <!-- COLUNA ESQUERDA: BARRA RÁPIDA VIVA + SEU DIA -->
         <div class="home-col-primary">
-          <form class="home-command-deck" id="home-command-deck">
+          <form class="home-command-deck home-rise" id="home-command-deck">
             <div class="home-deck-top">
-              <div class="home-deck-glyph" aria-hidden="true">
-                <svg class="ui-icon icon-sm"><use href="#icon-command"></use></svg>
+              <div class="home-deck-glyph" id="home-deck-glyph" aria-hidden="true">
+                <svg class="ui-icon icon-sm"><use id="home-deck-glyph-use" href="#icon-edit"></use></svg>
               </div>
               <input type="text" class="home-deck-input" id="home-quick-input" placeholder="Anote uma ideia ou tarefa..." autocomplete="off">
-              <div class="home-deck-modes" role="group" aria-label="Modo de ação rápida">
+              <button type="submit" class="home-cta-primary" id="home-quick-submit">Salvar nota</button>
+            </div>
+            <div class="home-deck-footer">
+              <div class="home-deck-modes" id="home-deck-modes" role="group" aria-label="Modo de ação rápida">
+                <span class="home-deck-mode-slider" id="home-deck-mode-slider" aria-hidden="true"></span>
                 <button type="button" class="home-deck-mode-btn is-active" id="btn-home-mode-note" data-home-quick-mode="note">Anotar</button>
                 <button type="button" class="home-deck-mode-btn" id="btn-home-mode-research" data-home-quick-mode="research">Pesquisar</button>
                 <button type="button" class="home-deck-mode-btn" id="btn-home-mode-cmd" data-home-quick-mode="cmd">Comandos</button>
               </div>
-              <button type="submit" class="home-cta-primary" id="home-quick-submit">Salvar nota</button>
-            </div>
-            <div class="home-deck-footer">
               <div class="home-deck-chips">
                 <button type="button" class="home-deck-chip" data-home-chip-mode="note" data-home-chip-fill="Revisar comparativo de preços dos modelos na Nuvem">+ Tarefa: revisar preços na Nuvem</button>
                 <button type="button" class="home-deck-chip" data-home-chip-mode="research" data-home-chip-fill="Melhores modelos econômicos com suporte a cache">Pesquisar modelos com cache</button>
-              </div>
-              <div class="home-deck-shortcuts">
-                <span><kbd class="kbd-chip">Tab</kbd> modo</span>
-                <span><kbd class="kbd-chip">Enter</kbd> enviar</span>
               </div>
             </div>
           </form>
           <div class="home-deck-feedback" id="home-quick-feedback" aria-live="polite"></div>
 
           <!-- PAINEL: SEU DIA -->
-          <section class="home-studio-card" id="home-day-card" aria-labelledby="home-day-heading">
+          <section class="home-studio-card home-rise" id="home-day-card" aria-labelledby="home-day-heading">
             <div class="home-section-head">
               <div class="home-section-head-left">
+                <span class="home-ico-tile" aria-hidden="true"><svg class="ui-icon icon-sm"><use href="#icon-calendar"></use></svg></span>
                 <h2 class="home-section-title" id="home-day-heading">Seu Dia</h2>
                 <button type="button" class="home-info-btn" aria-expanded="false" data-info-title="O que aparece em Seu Dia" data-info-body="Reúne seus compromissos de hoje, tarefas pendentes e ações preparadas pelo assistente aguardando seu aval — nada é enviado sem você aprovar." aria-label="Explicação sobre Seu Dia">i</button>
               </div>
@@ -69,43 +99,57 @@
 
             <!-- ESTADO CONECTADO (AGENDA + PRIORIDADES) -->
             <div class="home-day-stack is-hidden" id="home-day-connected">
-              <div>
-                <div class="home-day-block-head">
-                  <span class="home-day-kicker">Linha do tempo &bull; Hoje</span>
-                  <span class="home-section-sub">Google Agenda</span>
-                </div>
-                <div class="home-timeline-list" id="home-timeline-list">
-                  <div class="home-now-marker">
-                    <span class="home-now-dot" aria-hidden="true"></span>
-                    <span class="home-now-label" id="home-timeline-now">Agora</span>
-                    <span class="home-now-line"></span>
+              <div class="home-day-connected-cols">
+                <div>
+                  <div class="home-day-block-head">
+                    <span class="home-day-kicker">Agenda &bull; Hoje</span>
+                    <span class="home-section-sub">Google Agenda</span>
+                  </div>
+                  <div class="home-timeline-list" id="home-timeline-list">
+                    <div class="home-now-marker">
+                      <span class="home-now-dot" aria-hidden="true"></span>
+                      <span class="home-now-label" id="home-timeline-now">Agora</span>
+                      <span class="home-now-line"></span>
+                    </div>
                   </div>
                 </div>
-              </div>
 
-              <div>
-                <div class="home-day-block-head">
-                  <span class="home-day-kicker">Prioridades</span>
-                  <div class="home-tasks-progress-wrap">
-                    <span class="home-section-sub tabular" id="home-tasks-counter">0 tarefas</span>
-                    <div class="home-tasks-progress-track"><div class="home-tasks-progress-fill" id="home-tasks-progress-fill"></div></div>
+                <div>
+                  <div class="home-day-block-head">
+                    <span class="home-day-kicker">Prioridades</span>
+                    <div class="home-tasks-progress-wrap">
+                      <span class="home-section-sub tabular" id="home-tasks-counter">0 tarefas</span>
+                      <div class="home-tasks-progress-track"><div class="home-tasks-progress-fill" id="home-tasks-progress-fill"></div></div>
+                    </div>
                   </div>
+                  <div class="home-clean-list" id="home-tasks-list"></div>
                 </div>
-                <div class="home-clean-list" id="home-tasks-list"></div>
               </div>
             </div>
 
-            <!-- ESTADO SEM GOOGLE CONECTADO -->
+            <!-- ESTADO SEM GOOGLE CONECTADO (COM PRÉVIA VIVA) -->
             <div class="home-day-stack" id="home-day-disconnected">
-              <div class="home-connect-empty">
-                <div class="home-connect-copy">
-                  <strong>Conecte sua conta Google para ver seu dia aqui</strong>
-                  <span>Traga seus compromissos de hoje, tarefas e e-mails prioritários em um só lugar, com permissão explícita.</span>
+              <div class="home-day-invite">
+                <div class="home-connect-copy-box">
+                  <strong class="home-invite-title">Veja sua agenda e prioridades aqui</strong>
+                  <span class="home-invite-desc">Conecte seu Google quando quiser para acompanhar o dia sem abrir abas — você decide o que aprovar.</span>
+                  <div class="home-invite-perks">
+                    <span><svg class="ui-icon icon-xs" aria-hidden="true"><use href="#icon-check"></use></svg> Só leitura até você aprovar</span>
+                    <span><svg class="ui-icon icon-xs" aria-hidden="true"><use href="#icon-check"></use></svg> Desconecte em 1 clique</span>
+                  </div>
+                  <div>
+                    <button type="button" class="home-cta-primary" onclick="switchTab('tab-connections')">Conectar conta Google &rarr;</button>
+                  </div>
                 </div>
-                <button type="button" class="home-cta-primary" onclick="switchTab('tab-connections')">Conectar conta Google &rarr;</button>
+                <div class="home-day-preview" aria-hidden="true">
+                  <span class="home-prev-lbl">Prévia de como fica</span>
+                  <div class="home-prev-ev is-now"><span class="home-prev-t">Agora</span><span>Revisar rascunho de resposta</span></div>
+                  <div class="home-prev-ev"><span class="home-prev-t">14:30</span><span>Alinhamento semanal</span></div>
+                  <div class="home-prev-ev is-task"><span class="home-prev-t">Tarefa</span><span>Fechar pauta de amanhã</span></div>
+                </div>
               </div>
 
-              <div>
+              <div class="home-recent-research-wrap">
                 <div class="home-day-block-head">
                   <span class="home-day-kicker">Pesquisas recentes</span>
                   <button type="button" class="home-ghost-btn" onclick="switchTab('tab-research')">Abrir Pesquisa &rarr;</button>
@@ -122,33 +166,39 @@
 
         <!-- COLUNA DIREITA: ASSISTENTE PADRÃO + PULSO DO MOTOR -->
         <aside class="home-col-instruments" aria-label="Assistente e pulso do motor">
-          <section class="home-studio-card home-assistant-card" id="home-assistant-card" aria-labelledby="home-assistant-heading">
+          <section class="home-studio-card home-assistant-card home-rise" id="home-assistant-card" aria-labelledby="home-assistant-heading">
             <div class="home-section-head">
               <div class="home-section-head-left">
+                <span class="home-ico-tile" aria-hidden="true"><svg class="ui-icon icon-sm"><use href="#icon-cpu"></use></svg></span>
                 <h2 class="home-section-title" id="home-assistant-heading">Assistente Padrão</h2>
                 <button type="button" class="home-info-btn" aria-expanded="false" data-info-title="Como funciona o Assistente Padrão" data-info-body="Define qual modelo abre novas conversas e reinícios do sistema. Conversas já abertas continuam no modelo original para preservar o contexto e economizar cache." aria-label="Explicação sobre Assistente Padrão">i</button>
               </div>
               <span class="home-status-pill" id="hero-brain-status">Conectado</span>
             </div>
 
-            <div>
-              <div class="home-assistant-model" id="hero-brain-model">deepseek/deepseek-chat</div>
-              <div class="home-assistant-facts">
-                <span>Provedor: <strong id="hero-brain-provider">Nous Portal</strong></span>
-                <span class="home-pulse-sep">&bull;</span>
-                <span>Janela: <strong class="tabular" id="hero-brain-ctx">64.000 tokens</strong></span>
-                <span class="home-pulse-sep">&bull;</span>
-                <span>Cache: <strong class="tabular u-text-green" id="home-assistant-cache">--%</strong></span>
-                <span class="brain-badge badge-cloud is-hidden" id="hero-brain-badge">Cloud API</span>
+            <div class="home-assistant-model-row" id="home-assistant-model-row">
+              <div class="home-prov-mono" id="home-assistant-mono" aria-hidden="true">DS</div>
+              <div class="home-assistant-model-meta">
+                <div class="home-assistant-model" id="hero-brain-model">deepseek/deepseek-chat</div>
+                <div class="home-assistant-facts">
+                  <span>Provedor: <strong id="hero-brain-provider">Nous Portal</strong></span>
+                  <span class="home-pulse-sep">&bull;</span>
+                  <span>Janela: <strong class="tabular" id="hero-brain-ctx">64.000 tokens</strong></span>
+                  <span class="home-pulse-sep">&bull;</span>
+                  <span>Cache: <strong class="tabular u-text-green" id="home-assistant-cache">--%</strong></span>
+                  <span class="brain-badge badge-cloud is-hidden" id="hero-brain-badge">Cloud API</span>
+                </div>
               </div>
             </div>
 
             <div class="home-continuity-note">
-              Aplicado em <strong>novas sessões</strong>. Chats já abertos seguem com o modelo original para manter a continuidade.
+              <svg class="ui-icon icon-xs" aria-hidden="true"><use href="#icon-lock"></use></svg>
+              <span>Aplicado em <strong>novas sessões</strong>. Chats já abertos seguem com o modelo original para manter a continuidade.</span>
             </div>
 
             <div class="home-assistant-actions">
               <button type="button" class="home-cta-primary" id="btn-open-home-model-picker">Trocar modelo padrão</button>
+              <div class="home-fallbacks-wrap" id="home-assistant-fallbacks" title="Rotas alternativas conectadas"></div>
               <div class="home-assistant-adv-btns" data-advanced-only="true">
                 <span class="badge badge-champion" id="hero-snapshot-badge" title="Snapshot congelado da memória inicial"><svg class="ui-icon icon-xs" aria-hidden="true"><use href="#icon-lock"></use></svg> Snap</span>
                 <button type="button" class="home-ghost-btn" onclick="pinOrRefreshSnapshot(true)" title="Recarregar MEMORY.md e USER.md na próxima sessão">
@@ -162,8 +212,8 @@
           </section>
 
           <!-- BLOCO UNIFICADO: PULSO DO MOTOR -->
-          <section class="home-instrument-panel" id="home-instrument-panel" aria-label="Pulso do motor e economia">
-            <!-- 1. ECONOMIA REAL -->
+          <section class="home-instrument-panel home-rise" id="home-instrument-panel" aria-label="Pulso do motor e economia">
+            <!-- 1. ECONOMIA REAL + ANEL SVG -->
             <div class="home-instrument-row">
               <div class="home-instrument-head">
                 <div class="home-instrument-label">
@@ -173,20 +223,37 @@
                 </div>
                 <span class="home-section-sub tabular" id="home-finops-proj">Proj. --/mês</span>
               </div>
-              <div class="home-instrument-figure-wrap">
-                <span class="home-instrument-figure tabular u-text-green" id="pulse-finops-saved">$0.00</span>
-                <span class="home-instrument-unit">USD</span>
-              </div>
-              <div class="home-seg-bar" aria-hidden="true">
-                <div class="home-seg-fill-ok" id="home-finops-local-bar"></div>
-                <div class="home-seg-fill-cyan" id="home-finops-cloud-bar"></div>
-              </div>
-              <div class="home-instrument-meta">
-                <span id="pulse-cache-eff">Calculando cache e uso local...</span>
+              <div class="home-eco-grid">
+                <div>
+                  <div class="home-instrument-figure-wrap">
+                    <span class="home-instrument-figure tabular u-text-green" id="pulse-finops-saved">$0.00</span>
+                    <span class="home-instrument-unit">USD poupados</span>
+                  </div>
+                  <div class="home-instrument-meta">
+                    <span id="pulse-cache-eff">Calculando cache e uso local...</span>
+                  </div>
+                  <div class="home-seg-bar home-eco-flat" aria-hidden="true">
+                    <div class="home-seg-fill-ok" id="home-finops-local-bar"></div>
+                    <div class="home-seg-fill-cyan" id="home-finops-cloud-bar"></div>
+                  </div>
+                </div>
+                <div class="home-eco-ring" title="Percentual poupado no seu PC ou via prompt cache">
+                  <svg viewBox="0 0 80 80" aria-hidden="true">
+                    <defs>
+                      <linearGradient id="homeEcoRingGrad" x1="0" y1="0" x2="1" y2="1">
+                        <stop offset="0%" stop-color="#34D399"/>
+                        <stop offset="100%" stop-color="#22D3EE"/>
+                      </linearGradient>
+                    </defs>
+                    <circle class="home-eco-ring-track" cx="40" cy="40" r="33" fill="none" stroke-width="6"/>
+                    <circle class="home-eco-ring-val" id="home-eco-ring-val" cx="40" cy="40" r="33" fill="none" stroke-width="6" stroke-dasharray="207.3" stroke-dashoffset="207.3"/>
+                  </svg>
+                  <div class="home-eco-ring-lbl"><strong class="tabular" id="home-eco-ring-pct">--%</strong><span>local</span></div>
+                </div>
               </div>
             </div>
 
-            <!-- 2. SUA MEMÓRIA -->
+            <!-- 2. SUA MEMÓRIA + CONSTELAÇÃO REATIVA -->
             <div class="home-instrument-row">
               <div class="home-instrument-head">
                 <div class="home-instrument-label">
@@ -196,23 +263,28 @@
                 </div>
                 <span class="home-section-sub">Cofre local protegido</span>
               </div>
-              <div class="home-instrument-figure-wrap">
-                <span class="home-instrument-figure tabular u-text-cyan" id="pulse-entities-count">0</span>
-                <span class="home-instrument-unit">itens no cofre</span>
-              </div>
-              <div class="home-seg-bar" aria-hidden="true">
-                <div class="home-seg-fill-cyan" id="home-mem-facts-bar"></div>
-                <div class="home-seg-fill-indigo" id="home-mem-notes-bar"></div>
-                <div class="home-seg-fill-teal" id="home-mem-graph-bar"></div>
-              </div>
-              <div class="home-instrument-meta tabular">
-                <span id="home-mem-facts-lbl">-- fatos</span>
-                <span id="home-mem-notes-lbl">-- notas</span>
-                <span id="home-mem-graph-lbl">-- conexões</span>
+              <div class="home-mem-wrap">
+                <canvas class="home-mem-constel" id="home-mem-constellation" width="284" height="132" aria-hidden="true"></canvas>
+                <div>
+                  <div class="home-instrument-figure-wrap" id="home-mem-figure-wrap">
+                    <span class="home-instrument-figure tabular u-text-cyan" id="pulse-entities-count">0</span>
+                    <span class="home-instrument-unit">itens no cofre</span>
+                  </div>
+                  <div class="home-seg-bar home-mem-flat" aria-hidden="true">
+                    <div class="home-seg-fill-cyan" id="home-mem-facts-bar"></div>
+                    <div class="home-seg-fill-indigo" id="home-mem-notes-bar"></div>
+                    <div class="home-seg-fill-teal" id="home-mem-graph-bar"></div>
+                  </div>
+                  <div class="home-instrument-meta tabular">
+                    <span class="home-mem-leg"><i class="leg-cyan"></i><span id="home-mem-facts-lbl">-- fatos</span></span>
+                    <span class="home-mem-leg"><i class="leg-indigo"></i><span id="home-mem-notes-lbl">-- notas</span></span>
+                    <span class="home-mem-leg"><i class="leg-teal"></i><span id="home-mem-graph-lbl">-- conexões</span></span>
+                  </div>
+                </div>
               </div>
             </div>
 
-            <!-- 3. SEU COMPUTADOR -->
+            <!-- 3. SEU COMPUTADOR + TRAÇO TÉRMICO REAL -->
             <div class="home-instrument-row">
               <div class="home-instrument-head">
                 <div class="home-instrument-label">
@@ -222,11 +294,19 @@
                 </div>
                 <span class="home-section-sub tabular" id="home-hw-headroom">Folga --%</span>
               </div>
-              <div class="home-instrument-figure-wrap">
-                <span class="home-instrument-figure" id="pulse-hw-readiness">Estável</span>
-                <span class="home-instrument-unit tabular" id="home-hw-detail">--°C &bull; -- / -- GB</span>
+              <div class="home-pc-grid">
+                <div>
+                  <div class="home-instrument-figure-wrap">
+                    <span class="home-instrument-figure" id="pulse-hw-readiness">Estável</span>
+                  </div>
+                  <div class="home-instrument-unit tabular" id="home-hw-detail">--°C &bull; -- / -- GB</div>
+                </div>
+                <div class="home-trace-box">
+                  <span class="home-trace-tag" aria-hidden="true"><span class="home-hstat-ping"></span>ao vivo</span>
+                  <canvas id="home-thermal-trace" width="480" height="100" aria-hidden="true"></canvas>
+                </div>
               </div>
-              <div class="home-seg-bar" aria-hidden="true">
+              <div class="home-seg-bar home-pc-flat" aria-hidden="true">
                 <div class="home-seg-fill-cyan" id="home-hw-vram-bar"></div>
               </div>
               <div class="home-provider-chips" id="home-providers-chips">

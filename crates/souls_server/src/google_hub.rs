@@ -2317,7 +2317,7 @@ fn is_placeholder_slm_summary(summary: &str) -> bool {
         || lower.starts_with("{\"executive_summary\":\"string\"")
 }
 
-fn resolve_local_minions_model() -> Option<PathBuf> {
+pub(crate) fn resolve_local_minions_model() -> Option<PathBuf> {
     if let Ok(path) = std::env::var("SOULS_MINIONS_MODEL_PATH") {
         let trimmed = path.trim();
         if !trimmed.is_empty() {

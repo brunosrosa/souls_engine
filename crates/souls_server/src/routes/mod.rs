@@ -53,6 +53,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/v1/profiles/:id", axum::routing::delete(dashboard::delete_profile_handler))
         .route("/api/v1/system/checkpoint", post(dashboard::system_checkpoint_handler))
         .route("/api/v1/system/pulse", get(dashboard::system_pulse_handler))
+        .route("/api/v1/system/soul-voice", get(dashboard::soul_voice_handler))
         .route("/api/v1/system/storage/provision", post(dashboard::system_storage_provision_handler))
         .route("/api/v1/system/vault/validate", post(dashboard::system_vault_validate_handler))
         .route("/api/v1/llm-wiki/status", get(dashboard::llm_wiki_status_handler))

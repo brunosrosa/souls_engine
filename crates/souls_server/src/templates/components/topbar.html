@@ -18,7 +18,8 @@
         <kbd class="kbd-chip">Ctrl+K</kbd>
       </button>
 
-      <div class="ui-mode-segmented" role="group" aria-label="Modo de interface">
+      <div class="ui-mode-segmented" id="ui-mode-segmented" role="group" aria-label="Modo de interface">
+        <span class="ui-mode-slider" id="ui-mode-slider" aria-hidden="true"></span>
         <button type="button" class="ui-mode-btn is-active" id="btn-ui-mode-simple" data-ui-mode-target="simple" onclick="setSoulsUiMode('simple')" aria-pressed="true" title="Mostra as 5 áreas essenciais do dia a dia">Simples</button>
         <button type="button" class="ui-mode-btn" id="btn-ui-mode-advanced" data-ui-mode-target="advanced" onclick="setSoulsUiMode('advanced')" aria-pressed="false" title="Exibe também o Laboratório e controles técnicos avançados">Avançado</button>
       </div>

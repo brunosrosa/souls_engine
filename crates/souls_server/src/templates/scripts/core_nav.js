@@ -48,9 +48,35 @@
       return 'simple';
     }
 
+    function getSoulsMotionLevel() {
+      try {
+        const stored = localStorage.getItem('souls.motion_level');
+        if (stored === 'vivo' || stored === 'sobrio') return stored;
+      } catch (_) {}
+      return 'vivo';
+    }
+
+    function setSoulsMotionLevel(level) {
+      const resolved = level === 'sobrio' ? 'sobrio' : 'vivo';
+      try {
+        localStorage.setItem('souls.motion_level', resolved);
+      } catch (_) {}
+      document.documentElement.setAttribute('data-motion-level', resolved);
+      document.querySelectorAll('[data-motion-target]').forEach((btn) => {
+        const on = btn.getAttribute('data-motion-target') === resolved;
+        btn.classList.toggle('is-active', on);
+        btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+      });
+      try {
+        window.dispatchEvent(new CustomEvent('souls:motion-change', { detail: { level: resolved } }));
+      } catch (_) {}
+      return resolved;
+    }
+
     function syncUiModeControls(resolved) {
       const btnSimple = document.getElementById('btn-ui-mode-simple');
       const btnAdvanced = document.getElementById('btn-ui-mode-advanced');
+      const slider = document.getElementById('ui-mode-slider');
       if (btnSimple) {
         const active = resolved === 'simple';
         btnSimple.classList.toggle('is-active', active);
@@ -60,6 +86,11 @@
         const active = resolved === 'advanced';
         btnAdvanced.classList.toggle('is-active', active);
         btnAdvanced.setAttribute('aria-pressed', active ? 'true' : 'false');
+      }
+      const activeBtn = resolved === 'advanced' ? btnAdvanced : btnSimple;
+      if (slider && activeBtn && activeBtn.offsetWidth > 0) {
+        slider.style.width = activeBtn.offsetWidth + 'px';
+        slider.style.transform = `translateX(${activeBtn.offsetLeft - 2}px)`;
       }
     }
 
@@ -105,12 +136,20 @@
     }
 
     function setSoulsUiMode(mode) {
+      const prev = document.documentElement.getAttribute('data-ui-mode') || getSoulsUiMode();
       const resolved = mode === 'advanced' ? 'advanced' : 'simple';
       try {
         localStorage.setItem('souls.ui_mode', resolved);
       } catch (_) {}
       document.documentElement.setAttribute('data-ui-mode', resolved);
       syncUiModeControls(resolved);
+
+      const labGroup = document.getElementById('sidebar-lab-group');
+      if (labGroup && resolved === 'advanced' && prev !== 'advanced') {
+        labGroup.classList.remove('is-entering');
+        void labGroup.offsetWidth;
+        labGroup.classList.add('is-entering');
+      }
 
       const activeTab = getCurrentActiveTabId();
       if (resolved === 'simple') {
@@ -220,6 +259,7 @@
     }
 
     document.documentElement.setAttribute('data-ui-mode', getSoulsUiMode());
+    document.documentElement.setAttribute('data-motion-level', getSoulsMotionLevel());
     detectHermesEmbedContext();
 
     // NAVEGAÇÃO ENTRE ABAS (SIDEBAR ADAPTATIVA + SUBNAVS CONTEXTUAIS)
@@ -352,12 +392,40 @@
       }
     }
 
+    function initCardCursorSpotlight() {
+      let rafPending = false;
+      let lastTarget = null;
+      let lastX = 0;
+      let lastY = 0;
+      document.addEventListener('mousemove', (e) => {
+        if (document.documentElement.getAttribute('data-motion-level') === 'sobrio') return;
+        const card = e.target && e.target.closest ? e.target.closest('.card, .home-studio-card, .home-instrument-panel') : null;
+        if (!card) return;
+        lastTarget = card;
+        lastX = e.clientX;
+        lastY = e.clientY;
+        if (rafPending) return;
+        rafPending = true;
+        requestAnimationFrame(() => {
+          rafPending = false;
+          if (!lastTarget) return;
+          const r = lastTarget.getBoundingClientRect();
+          lastTarget.style.setProperty('--mx', (lastX - r.left) + 'px');
+          lastTarget.style.setProperty('--my', (lastY - r.top) + 'px');
+        });
+      }, { passive: true });
+    }
+
     function initNavigationShell() {
       syncUiModeControls(getSoulsUiMode());
+      setSoulsMotionLevel(getSoulsMotionLevel());
       initSoulsSidebar();
+      initCardCursorSpotlight();
       const activeId = getCurrentActiveTabId();
       updateTopbarBreadcrumb(activeId);
       updateContextualSubnavVisibility(activeId, getSoulsUiMode());
+      requestAnimationFrame(() => syncUiModeControls(getSoulsUiMode()));
+      window.addEventListener('resize', () => syncUiModeControls(getSoulsUiMode()), { passive: true });
 
       document.addEventListener('click', (e) => {
         const pop = document.getElementById('pc-health-popover');
@@ -428,6 +496,8 @@
 
     window.getSoulsUiMode = getSoulsUiMode;
     window.setSoulsUiMode = setSoulsUiMode;
+    window.getSoulsMotionLevel = getSoulsMotionLevel;
+    window.setSoulsMotionLevel = setSoulsMotionLevel;
     window.toggleSoulsSidebar = toggleSoulsSidebar;
     window.togglePcHealthPopover = togglePcHealthPopover;
     window.closePcHealthPopover = closePcHealthPopover;

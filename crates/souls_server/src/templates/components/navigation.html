@@ -40,42 +40,46 @@
         <span class="sidebar-item-label">Configurações</span>
       </button>
 
-      <div class="sidebar-group-label" data-advanced-only="true">Laboratório</div>
+      <div class="sidebar-lab-group" id="sidebar-lab-group" data-advanced-only="true">
+        <div class="sidebar-lab-inner">
+          <div class="sidebar-group-label" data-advanced-only="true">Laboratório</div>
 
-      <button type="button" class="sidebar-item nav-item item-rose" id="btn-tab-anthropophagy" data-tab="tab-anthropophagy" data-tip="Referências" data-advanced-only="true" onclick="switchTab('tab-anthropophagy')">
-        <svg class="ui-icon icon-md sidebar-item-icon" aria-hidden="true"><use href="#icon-scissors"></use></svg>
-        <span class="sidebar-item-label">Referências</span>
-        <span class="sidebar-badge" id="badge-anthropophagy-count">0</span>
-      </button>
+          <button type="button" class="sidebar-item nav-item item-rose lab-stagger-0" id="btn-tab-anthropophagy" data-tab="tab-anthropophagy" data-tip="Referências" data-advanced-only="true" onclick="switchTab('tab-anthropophagy')">
+            <svg class="ui-icon icon-md sidebar-item-icon" aria-hidden="true"><use href="#icon-scissors"></use></svg>
+            <span class="sidebar-item-label">Referências</span>
+            <span class="sidebar-badge" id="badge-anthropophagy-count">0</span>
+          </button>
 
-      <button type="button" class="sidebar-item nav-item item-violet" id="btn-tab-personas" data-tab="tab-personas" data-tip="Personalidades" data-advanced-only="true" onclick="switchTab('tab-personas')">
-        <svg class="ui-icon icon-md sidebar-item-icon" aria-hidden="true"><use href="#icon-masks"></use></svg>
-        <span class="sidebar-item-label">Personalidades</span>
-        <span class="sidebar-badge" id="badge-personas-count">--</span>
-      </button>
+          <button type="button" class="sidebar-item nav-item item-violet lab-stagger-1" id="btn-tab-personas" data-tab="tab-personas" data-tip="Personalidades" data-advanced-only="true" onclick="switchTab('tab-personas')">
+            <svg class="ui-icon icon-md sidebar-item-icon" aria-hidden="true"><use href="#icon-masks"></use></svg>
+            <span class="sidebar-item-label">Personalidades</span>
+            <span class="sidebar-badge" id="badge-personas-count">--</span>
+          </button>
 
-      <button type="button" class="sidebar-item nav-item item-amber" id="btn-tab-skills" data-tab="tab-skills" data-tip="Habilidades &amp; MCP" data-advanced-only="true" onclick="switchTab('tab-skills')">
-        <svg class="ui-icon icon-md sidebar-item-icon" aria-hidden="true"><use href="#icon-puzzle"></use></svg>
-        <span class="sidebar-item-label">Habilidades &amp; MCP</span>
-        <span class="sidebar-badge" id="badge-skills-count">--</span>
-      </button>
+          <button type="button" class="sidebar-item nav-item item-amber lab-stagger-2" id="btn-tab-skills" data-tab="tab-skills" data-tip="Habilidades &amp; MCP" data-advanced-only="true" onclick="switchTab('tab-skills')">
+            <svg class="ui-icon icon-md sidebar-item-icon" aria-hidden="true"><use href="#icon-puzzle"></use></svg>
+            <span class="sidebar-item-label">Habilidades &amp; MCP</span>
+            <span class="sidebar-badge" id="badge-skills-count">--</span>
+          </button>
 
-      <button type="button" class="sidebar-item nav-item item-sage" id="btn-tab-evolutive-harness" data-tab="tab-evolutive-harness" data-tip="Auto-Aprendizado" data-advanced-only="true" onclick="switchTab('tab-evolutive-harness')">
-        <svg class="ui-icon icon-md sidebar-item-icon" aria-hidden="true"><use href="#icon-dna"></use></svg>
-        <span class="sidebar-item-label">Auto-Aprendizado</span>
-      </button>
+          <button type="button" class="sidebar-item nav-item item-sage lab-stagger-3" id="btn-tab-evolutive-harness" data-tab="tab-evolutive-harness" data-tip="Auto-Aprendizado" data-advanced-only="true" onclick="switchTab('tab-evolutive-harness')">
+            <svg class="ui-icon icon-md sidebar-item-icon" aria-hidden="true"><use href="#icon-dna"></use></svg>
+            <span class="sidebar-item-label">Auto-Aprendizado</span>
+          </button>
 
-      <button type="button" class="sidebar-item nav-item item-cyan" id="btn-tab-subagents" data-tab="tab-subagents" data-tip="Subagentes" data-advanced-only="true" onclick="switchTab('tab-subagents')">
-        <svg class="ui-icon icon-md sidebar-item-icon" aria-hidden="true"><use href="#icon-bot"></use></svg>
-        <span class="sidebar-item-label">Subagentes</span>
-        <span class="sidebar-badge" id="badge-subagents-count">--</span>
-      </button>
+          <button type="button" class="sidebar-item nav-item item-cyan lab-stagger-4" id="btn-tab-subagents" data-tab="tab-subagents" data-tip="Subagentes" data-advanced-only="true" onclick="switchTab('tab-subagents')">
+            <svg class="ui-icon icon-md sidebar-item-icon" aria-hidden="true"><use href="#icon-bot"></use></svg>
+            <span class="sidebar-item-label">Subagentes</span>
+            <span class="sidebar-badge" id="badge-subagents-count">--</span>
+          </button>
 
-      <button type="button" class="sidebar-item nav-item item-pewter" id="btn-tab-connections" data-tab="tab-connections" data-tip="Conexões &amp; CLIs" data-advanced-only="true" onclick="switchTab('tab-connections')">
-        <svg class="ui-icon icon-md sidebar-item-icon" aria-hidden="true"><use href="#icon-plug"></use></svg>
-        <span class="sidebar-item-label">Conexões &amp; CLIs</span>
-        <span class="sidebar-badge" id="badge-clis-count">--</span>
-      </button>
+          <button type="button" class="sidebar-item nav-item item-pewter lab-stagger-5" id="btn-tab-connections" data-tab="tab-connections" data-tip="Conexões &amp; CLIs" data-advanced-only="true" onclick="switchTab('tab-connections')">
+            <svg class="ui-icon icon-md sidebar-item-icon" aria-hidden="true"><use href="#icon-plug"></use></svg>
+            <span class="sidebar-item-label">Conexões &amp; CLIs</span>
+            <span class="sidebar-badge" id="badge-clis-count">--</span>
+          </button>
+        </div>
+      </div>
     </nav>
 
     <div class="sidebar-footer">

@@ -533,7 +533,45 @@
     <div class="home-info-popover-body" id="shared-info-popover-body"></div>
   </div>
 
-  <!-- MODAL HOME: TROCAR ASSISTENTE PADRÃO -->
+  <!-- POPOVER IDENTIDADE & TOM DO SOUL -->
+  <div class="home-info-popover soul-identity-popover" id="soul-identity-popover" role="dialog" aria-modal="false" aria-labelledby="soul-identity-popover-title">
+    <div class="home-info-popover-title" id="soul-identity-popover-title">Como o Soul fala com você</div>
+    <div class="soul-pop-field">
+      <label class="soul-pop-lbl" for="soul-nick-input">Como prefere ser chamado?</label>
+      <div class="soul-pop-input-row">
+        <input type="text" id="soul-nick-input" class="setting-input u-w-full u-box-border" maxlength="24" placeholder="Seu nome ou apelido..." autocomplete="off">
+        <button type="button" class="home-ghost-btn" id="btn-soul-nick-clear" title="Voltar para leitura automática do perfil">Auto</button>
+      </div>
+    </div>
+    <div class="soul-pop-field">
+      <div class="soul-pop-lbl">Tom da voz</div>
+      <div class="soul-tone-pills" id="soul-tone-pills" role="group" aria-label="Tom da voz do Soul">
+        <button type="button" class="soul-tone-btn is-active" data-soul-tone="parceiro">Parceiro</button>
+        <button type="button" class="soul-tone-btn" data-soul-tone="direto">Direto</button>
+        <button type="button" class="soul-tone-btn" data-soul-tone="calmo">Calmo</button>
+      </div>
+    </div>
+    <div class="soul-pop-field">
+      <div class="soul-pop-row-between">
+        <div>
+          <div class="soul-pop-lbl">Animações e brilho</div>
+          <div class="home-section-sub">Modo Vivo ou Sóbrio</div>
+        </div>
+        <div class="soul-tone-pills" id="soul-motion-pills" role="group" aria-label="Intensidade visual">
+          <button type="button" class="soul-tone-btn is-active" data-motion-target="vivo">Vivo</button>
+          <button type="button" class="soul-tone-btn" data-motion-target="sobrio">Sóbrio</button>
+        </div>
+      </div>
+    </div>
+    <div class="soul-pop-foot">
+      <span class="home-section-sub" id="soul-pop-source-meta">Lido do perfil local</span>
+      <button type="button" class="home-ghost-btn" id="btn-soul-refresh-slm" title="Pedir 1 frase fresca ao modelo compacto no processador (sem usar placa de vídeo)">
+        <svg class="ui-icon icon-xs" aria-hidden="true"><use href="#icon-sparkles"></use></svg> Frase via CPU
+      </button>
+    </div>
+  </div>
+
+  <!-- MODAL HOME: TROCAR ASSISTENTE PADRÃO (FAVORITOS & RECENTES) -->
   <div class="modal-backdrop" id="home-model-picker-modal" role="dialog" aria-modal="true" aria-labelledby="home-model-picker-title">
     <div class="modal-dialog home-model-picker-dialog">
       <div class="modal-header">
@@ -544,9 +582,30 @@
         <button type="button" class="modal-close" id="btn-close-home-model-picker" aria-label="Fechar">&times;</button>
       </div>
       <div class="modal-body">
-        <input type="text" id="home-model-search" class="setting-input u-w-full u-box-border" placeholder="Filtrar por nome, provedor ou custo..." autocomplete="off">
+        <div class="home-model-picker-toolbar">
+          <div class="home-model-tabs" id="home-model-tabs" role="tablist" aria-label="Filtrar categoria de modelos">
+            <span class="home-model-tab-slider" id="home-model-tab-slider" aria-hidden="true"></span>
+            <button type="button" class="home-model-tab-btn is-active" role="tab" data-model-tab="all">Todos</button>
+            <button type="button" class="home-model-tab-btn" role="tab" data-model-tab="favorites">&#9733; Favoritos <span class="home-tab-mini-count tabular" id="home-fav-tab-count">0</span></button>
+            <button type="button" class="home-model-tab-btn" role="tab" data-model-tab="cloud">Nuvem</button>
+            <button type="button" class="home-model-tab-btn" role="tab" data-model-tab="local">Meu PC ($0)</button>
+          </div>
+          <input type="text" id="home-model-search" class="setting-input u-w-full u-box-border" placeholder="Filtrar por nome, provedor ou custo..." autocomplete="off">
+        </div>
+        <div class="home-model-recents-wrap is-hidden" id="home-model-recents-wrap">
+          <div class="home-model-group-lbl">Últimos escolhidos</div>
+          <div class="home-model-recents-row" id="home-model-recents-row"></div>
+        </div>
         <div class="home-model-picker-list" id="home-model-picker-list">
           <div class="home-section-sub">Carregando modelos disponíveis...</div>
+        </div>
+      </div>
+      <div class="modal-footer home-model-picker-foot">
+        <span class="home-section-sub">&#9733; Favoritos ficam sincronizados com a Arena em nuvem</span>
+        <div class="home-deck-shortcuts">
+          <span><kbd class="kbd-chip">&#8593;&#8595;</kbd> navegar</span>
+          <span><kbd class="kbd-chip">Enter</kbd> escolher</span>
+          <span><kbd class="kbd-chip">Esc</kbd> fechar</span>
         </div>
       </div>
     </div>
