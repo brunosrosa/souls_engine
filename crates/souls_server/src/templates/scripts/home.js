@@ -199,17 +199,28 @@
     window.loadHomeSoulVoice = loadHomeSoulVoice;
 
     function syncSoulIdentityControls() {
+      const nick = getStoredNickname();
       const nickInput = document.getElementById('soul-nick-input');
-      if (nickInput) nickInput.value = getStoredNickname();
+      if (nickInput && nickInput.value !== nick) nickInput.value = nick;
+      const cfgNickInput = document.getElementById('cfg-soul-nickname');
+      if (cfgNickInput && cfgNickInput.value !== nick) cfgNickInput.value = nick;
+
       const tone = getStoredVoiceTone();
       document.querySelectorAll('#soul-tone-pills [data-soul-tone]').forEach((btn) => {
         btn.classList.toggle('is-active', btn.getAttribute('data-soul-tone') === tone);
       });
+      document.querySelectorAll('#cfg-soul-tone [data-cfg-soul-tone]').forEach((btn) => {
+        btn.classList.toggle('is-active', btn.getAttribute('data-cfg-soul-tone') === tone);
+      });
+
       const motion = typeof window.getSoulsMotionLevel === 'function'
         ? window.getSoulsMotionLevel()
         : (document.documentElement.getAttribute('data-motion-level') || 'vivo');
       document.querySelectorAll('#soul-motion-pills [data-motion-target]').forEach((btn) => {
         btn.classList.toggle('is-active', btn.getAttribute('data-motion-target') === motion);
+      });
+      document.querySelectorAll('#cfg-soul-motion [data-cfg-motion-target]').forEach((btn) => {
+        btn.classList.toggle('is-active', btn.getAttribute('data-cfg-motion-target') === motion);
       });
     }
 
@@ -1283,6 +1294,59 @@
           syncSoulIdentityControls();
         });
       }
+
+      // Sincronia bidirecional com Settings > Assistente & Identidade
+      const cfgNickInput = document.getElementById('cfg-soul-nickname');
+      if (cfgNickInput) {
+        cfgNickInput.addEventListener('input', (e) => {
+          const val = String(e.target.value || '').trim().slice(0, 24);
+          try {
+            if (val) localStorage.setItem('souls.user_nickname', val);
+            else localStorage.removeItem('souls.user_nickname');
+          } catch (_) {}
+          syncSoulIdentityControls();
+          updateHomeClockAndGreeting();
+          loadHomeSoulVoice({ instant: true });
+        });
+      }
+
+      const cfgNickClearBtn = document.getElementById('btn-cfg-soul-nick-clear');
+      if (cfgNickClearBtn) {
+        cfgNickClearBtn.addEventListener('click', () => {
+          try { localStorage.removeItem('souls.user_nickname'); } catch (_) {}
+          syncSoulIdentityControls();
+          updateHomeClockAndGreeting();
+          loadHomeSoulVoice({ refresh: true });
+        });
+      }
+
+      const cfgTonePills = document.getElementById('cfg-soul-tone');
+      if (cfgTonePills) {
+        cfgTonePills.addEventListener('click', (e) => {
+          const btn = e.target.closest('[data-cfg-soul-tone]');
+          if (!btn) return;
+          const tone = btn.getAttribute('data-cfg-soul-tone');
+          try { localStorage.setItem('souls.voice_tone', tone); } catch (_) {}
+          syncSoulIdentityControls();
+          loadHomeSoulVoice({ refresh: true });
+        });
+      }
+
+      const cfgMotionPills = document.getElementById('cfg-soul-motion');
+      if (cfgMotionPills) {
+        cfgMotionPills.addEventListener('click', (e) => {
+          const btn = e.target.closest('[data-cfg-motion-target]');
+          if (!btn) return;
+          const level = btn.getAttribute('data-cfg-motion-target');
+          if (typeof window.setSoulsMotionLevel === 'function') {
+            window.setSoulsMotionLevel(level);
+          }
+          syncSoulIdentityControls();
+        });
+      }
+
+      window.addEventListener('souls:motion-change', syncSoulIdentityControls);
+      syncSoulIdentityControls();
 
       const slmBtn = document.getElementById('btn-soul-refresh-slm');
       if (slmBtn) {

@@ -1,10 +1,55 @@
           <div class="settings-subpane active" id="subtab-brain">
+        <!-- IDENTIDADE & MOVIMENTO DO SOUL (v0.9.8 MONOLITH NOIR VIVO) -->
+        <div class="card u-mb-5" id="settings-soul-identity-card">
+          <div class="card-header u-mb-3">
+            <div class="card-title">
+              <div class="card-icon icon-purple"><svg class="ui-icon icon-md" aria-hidden="true"><use href="#icon-sparkles"></use></svg></div>
+              <span class="card-title-inline">
+                Identidade &amp; Movimento do Soul
+                <button type="button" class="home-info-btn" aria-expanded="false" data-info-title="Personalidade &amp; Ritmo Visual" data-info-body="Escolha como o Soul deve chamar você, o tom das mensagens de boas-vindas e se prefere animações contínuas (Vivo) ou interface calma para foco profundo (Sóbrio). As alterações valem na hora.">i</button>
+              </span>
+            </div>
+            <span class="badge badge-value">Sincronizado em tempo real</span>
+          </div>
+          <p class="u-text-muted u-mb-4 u-s-8f64b5">
+            Personalize o apelido, o estilo da conversa na abertura e a intensidade de brilho e movimento da interface.
+          </p>
+          <div class="soul-settings-identity-grid">
+            <div class="soul-settings-field">
+              <label class="u-fw-600 u-text-main u-fs-xs" for="cfg-soul-nickname">Como devo te chamar?</label>
+              <div class="u-d-flex u-gap-2 u-items-center">
+                <input type="text" class="form-control" id="cfg-soul-nickname" maxlength="24" placeholder="Automático (perfil Hermes)" autocomplete="off">
+                <button type="button" class="btn btn-sm btn-outline u-shrink-0" id="btn-cfg-soul-nick-clear" title="Voltar ao nome detectado do perfil Hermes">Padrão</button>
+              </div>
+            </div>
+            <div class="soul-settings-field">
+              <span class="u-fw-600 u-text-main u-fs-xs">Tom da voz do Soul</span>
+              <div class="soul-pill-row" id="cfg-soul-tone" role="group" aria-label="Tom da voz do Soul">
+                <button type="button" class="soul-pill-btn" data-cfg-soul-tone="parceiro">Parceiro</button>
+                <button type="button" class="soul-pill-btn" data-cfg-soul-tone="direto">Direto</button>
+                <button type="button" class="soul-pill-btn" data-cfg-soul-tone="calmo">Calmo</button>
+              </div>
+            </div>
+            <div class="soul-settings-field">
+              <span class="u-fw-600 u-text-main u-fs-xs">Intensidade visual</span>
+              <div class="soul-pill-row" id="cfg-soul-motion" role="group" aria-label="Intensidade visual">
+                <button type="button" class="soul-pill-btn" data-cfg-motion-target="vivo">Vivo</button>
+                <button type="button" class="soul-pill-btn" data-cfg-motion-target="sobrio">Sóbrio (foco)</button>
+              </div>
+            </div>
+          </div>
+          <div class="soul-settings-card-note">
+            Salvo automaticamente neste navegador e sincronizado com o núcleo vivo da página Início.
+          </div>
+        </div>
+
         <div class="card u-mb-6">
           <div class="card-header">
             <div class="card-title">
               <div class="card-icon icon-cyan"><svg class="ui-icon icon-md" aria-hidden="true"><use href="#icon-target"></use></svg></div>
               <span class="card-title-inline">
-                Perfis Cognitivos &amp; Tríades da Cloud Arena
+                Assistente Padrão &amp; Perfis de Uso
+                <button type="button" class="home-info-btn" aria-expanded="false" data-info-title="Assistente Padrão &amp; Perfis" data-info-body="Defina qual modelo responde às suas conversas principais e o perfil recomendado da Cloud Arena para equilibrar velocidade, raciocínio e custo.">i</button>
                 <span class="info-icon">i
                   <span class="tooltip-box">
                     <strong>Arquitetura Aberta de Perfis Cognitivos</strong>

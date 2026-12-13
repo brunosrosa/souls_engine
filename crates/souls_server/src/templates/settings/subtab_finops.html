@@ -5,19 +5,20 @@
             <h2 class="u-fw-700 u-text-white u-d-flex u-items-start u-gap-10p u-m-0 u-s-66af16">
               <span class="u-d-inline-flex u-items-center u-justify-center u-shrink-0 u-text-amber u-s-5c13e9"><svg class="ui-icon icon-md" aria-hidden="true"><use href="#icon-zap"></use></svg></span>
               <span class="card-title-inline">
-                Aceleração Local &amp; Governança de Silício
+                Aceleração Local &amp; Proteção do Hardware
+                <button type="button" class="home-info-btn" aria-expanded="false" data-info-title="Aceleração Local &amp; Proteção Térmica" data-info-body="Equilibra automaticamente placa de vídeo e processador para rodar modelos locais a $0.00, evitando falta de memória de vídeo ou superaquecimento.">i</button>
                 <span class="info-icon">i
                   <span class="tooltip-box">
-                    <strong>FinOps de Silício &amp; Hardware Watchdog</strong>
-                    Orquestração bare-metal da dGPU física e CPU Host (AVX2). Garante que tarefas locais custem $0.00 com proteção contra sobrecarga de VRAM no WDDM e superaquecimento da placa.
-                    <div class="tooltip-impact"><svg class="ui-icon icon-xs" aria-hidden="true"><use href="#icon-alert-triangle"></use></svg> Prevenção de Spillover: ultrapassar o teto útil WDDM transfere alocações para PCIe, colapsando a velocidade de geração em tokens/s.</div>
-                    <div class="tooltip-def" id="finops-tooltip-hw-def">dGPU Dedicada (NVML Watchdog) | Host CPU AVX2 (0 MB VRAM)</div>
+                    <strong>Proteção do Hardware &amp; Custo $0</strong>
+                    Orquestração da placa de vídeo dedicada e CPU Host (AVX2). Garante que tarefas locais custem $0.00 com proteção contra sobrecarga de memória de vídeo e aquecimento excessivo.
+                    <div class="tooltip-impact"><svg class="ui-icon icon-xs" aria-hidden="true"><use href="#icon-alert-triangle"></use></svg> Prevenção de lentidão: ultrapassar o limite útil da placa força uso de memória compartilhada, reduzindo drasticamente a velocidade.</div>
+                    <div class="tooltip-def" id="finops-tooltip-hw-def">Placa Dedicada (Watchdog) | CPU Host AVX2 (0 MB vídeo)</div>
                   </span>
                 </span>
               </span>
             </h2>
             <p class="u-text-muted u-s-4eda0a">
-              Controle bare-metal de VRAM física, barreira termodinâmica NVML em tempo real, mitigação de WDDM e FinOps Zero-Cost ($0.00).
+              Controle automático de memória de vídeo, proteção térmica em tempo real e execução local sem custo por token ($0.00).
             </p>
           </div>
           <div class="card-header-actions">
