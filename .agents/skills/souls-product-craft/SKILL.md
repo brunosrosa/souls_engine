@@ -17,7 +17,7 @@ Não use para alterações puramente internas de banco de dados, kernel Win32 ou
 
 ## Constitutional & SSOT Anchors
 
-1. **`docs/product/DESIGN.md`** — Tokens normativos *Sovereign Warm Slate*, escala tipográfica, layout `44px + sidebar 212px/56px`, reserva `152px` do Hermes Desktop e regras anti-slop.
+1. **`docs/product/DESIGN.md`** — Tokens normativos *Monolith Noir Vivo*, escala tipográfica, layout `44px + sidebar 218px/56px`, reserva `152px` do Hermes Desktop e regras anti-slop.
 2. **`docs/product/V098_UX_SYMBIOTIC_STUDIO_AND_DESIGN_PLAYBOOK.md`** — Ordem estrita *Macro ➔ Modo Simples ➔ Auditoria 1x1*, uso de `.png` avulso fatiado por dobras e overlay `?studio=1`.
 3. **`AGENTS.md` (§9 e §10.3)** — Lei Zero Jargão, facilitadores 1-clique, XSS-free e acessibilidade de modais.
 
@@ -29,6 +29,13 @@ Não use para alterações puramente internas de banco de dados, kernel Win32 ou
 - Evite caixas aninhadas dentro de caixas e gráficos decorativos sem lastro real: prefira painéis de instrumentos unificados com divisores `1px solid` sutis (`rgba(255, 255, 255, 0.09)`) e barras proporcionais reais.
 - Inclua botões educativos **`(i)`** discretos e acessíveis nos indicadores e seções-chave do Modo Simples para explicar em português claro o propósito e a origem real de cada dado.
 - Respeite a neuro-inclusão (2e/TDAH): limite a densidade simultânea acima da dobra, evite badges piscando ou múltiplas cores competindo pela atenção e use `tabular-nums` em toda métrica.
+
+### 1B. Camadas Vivas & Tato do Produto ("Monolith Noir Vivo")
+- Aplique de forma consistente nas 23 superfícies as **9 Camadas (A–I)** e o padrão tátil de janelas descritos em `docs/product/DESIGN.md`:
+  - **Presença & Voz Pessoal (A–B):** halo respiratório no mascote + frase humana personalizada com o nome/apelido aprendido de `USER.md`/memória L3 (via SLM local CPU `0 MB VRAM` cacheada + *fallback* determinístico, jamais hardcoded no código).
+  - **Atmosfera, Spotlight & Barra Viva (C–E):** grade sutil mascarada, borda reativa ao cursor, feixe ciano no foco da barra de comandos e pill deslizante de modos.
+  - **Visualizações Lastreadas (F–I):** anel de economia real, constelação de memória com pulso ao salvar, traço térmico via SSE e contadores com *stagger* suave.
+  - **Janelas, Botões & Toasts:** *sheen* + `scale(0.975)` + morph `✓` em CTAs `#FAFAFA`, modais/paleta `Ctrl+K` com *spring zoom-rise* e teclado completo (`↑`/`↓`/`Enter`/`Esc`), popovers `(i)` ancorados, toasts com barra regressiva pausável no hover e modos `Vivo` / `Sóbrio` com respeito a `document.hidden` e `prefers-reduced-motion`.
 
 ### 2. Dupla Camada Cognitiva (Modo Simples vs. Modo Avançado)
 - **Modo Simples (padrão):** exibe as 5 áreas humanas (*Início*, *Minha Vida*, *Pesquisa*, *Meus Modelos*, *Configurações*) e apenas os controles essenciais dentro de cada tela.

@@ -253,6 +253,32 @@ A tipografia rejeita qualquer ornamentalidade ou serifa "cozy", priorizando niti
 - **Gavetas Técnicas (`<details class="lab-drawer">`):** métricas brutas ficam recolhidas ou abaixo do divisor de Modo Avançado.
 - **Modais Acessíveis (`AGENTS.md §10.3`):** `role="dialog"`, `aria-modal="true"`, fechamento via `Escape`, listeners delegados via `data-*` e sanitização com `escapeHtml()` / `safeHttpUrl()`.
 
+## Motion, Presence & Tactility ("Monolith Noir Vivo")
+
+Apreciação estética e presença viva oficial do Souls Engine (`v0.9.8+`) — mantendo intacta a neutralidade obsídian e o rigor factual:
+
+### As 9 Camadas Aprovadas (A–I)
+- **A — Presença do Soul:** base obsídian própria com halo ciano respiratório suave e órbita fina indicando motor ativo; reage sutilmente ao foco da barra de comandos (escutando) e à conclusão de ações (pulso ciano).
+- **B — Voz Pessoal do Soul:** frase curta, humana e contextual na abertura usando o **nome ou apelido aprendido** do usuário (lido exclusivamente de `USER.md`/memória L3 — nunca fixo no código) combinada a dados reais do momento, podendo ser refinada por SLM local compacto em CPU AVX2 (`0 MB VRAM`, cacheada por período/contexto com timeout curto) com *fallback* determinístico instantâneo.
+- **C — Spotlight no Cursor:** brilho ciano sutil acompanhando o ponteiro ao longo das bordas hairlines dos cards.
+- **D — Profundidade Atmosférica:** grade de pontos ultrafina mascarada com iluminação ambiente discreta no topo, sem poluição visual.
+- **E — Barra de Comandos Viva:** feixe ciano perimetral contínuo no foco (`@property --ang` / `conic-gradient`), indicador deslizante entre os modos (`Anotar`, `Pesquisar`, `Comandos`) e transição suave do ícone.
+- **F — Anel de Economia Real:** anel SVG animado até o percentual real executado localmente ou em cache.
+- **G — Constelação da Memória:** partículas em `<canvas>` na proporção real entre fatos, notas e conexões do cofre, emitindo pulso luminoso ao registrar novas memórias.
+- **H — Traço Térmico ao Vivo:** linha contínua dos últimos minutos alimentada pelo stream real SSE `/api/v1/telemetry/stream`.
+- **I — Entrada Coreografada:** escalonamento leve (*stagger*) na entrada dos blocos e contadores `tabular-nums` que rolam suavemente até o valor real.
+
+### Micro-Interações Globais de Botões, Janelas & Feedback (Padrão das 23 Superfícies)
+- **Botões Primários `#FAFAFA`:** *sheen* especular diagonal no hover, feedback tátil de pressão (`scale(0.975)`) e *morphing* de confirmação inline (`✓`) quando aplicável.
+- **Modais & Paleta `Ctrl+K`:** desfoque progressivo de fundo, entrada *spring zoom-rise* (`cubic-bezier(0.16, 1, 0.3, 1)`), borda superior especular ciano, *stagger* na lista, navegação completa por teclado (`↑`/`↓`/`Enter`/`Esc`) e destaque deslizante.
+- **Popovers `(i)` e Drawers Ancorados:** abertura ancorada com micro-escala, explicação humana clara e origem factual do dado.
+- **Toasts Vivos:** entrada deslizada com barra de progresso regressiva pausável quando o cursor repousa sobre o aviso.
+- **Chave `Simples ↔ Avançado`:** indicador deslizante suave e revelação escalonada da seção **Laboratório**.
+
+### Governança Neuro-Inclusiva (2e/TDAH)
+- **Dois níveis de intensidade:** **Vivo** (padrão) e **Sóbrio** (reduz brilho, halos e amplitude de movimento, preservando clareza).
+- **Respeito ao sistema & bateria:** suspensão automática de loops `requestAnimationFrame` quando `document.hidden` for verdadeiro e acatamento integral de `@media (prefers-reduced-motion: reduce)`.
+
 ## Do's and Don'ts
 
 - **Faça (Do):** use linguagem humana clara, números tabulares reais vindos do backend (zero gráficos ou curvas decorativas falsas) e preserve 100% da telemetria no Modo Avançado.
