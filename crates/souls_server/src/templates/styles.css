@@ -11396,3 +11396,45 @@
       color: var(--text-primary) !important;
       box-shadow: var(--specular-edge), inset 0 0 0 1px var(--border-strong) !important;
     }
+
+    /* === v0.9.8 WAVE 3: MINHA VIDA, APROVAÇÕES, MULTIMODAL, PESQUISA & CADERNOS === */
+    .card-hero.google-hub-hero,
+    .card-hero.inbox-hero,
+    .card-hero.multimodal-hub-hero,
+    .card-hero.notebook-hero {
+      background: linear-gradient(180deg, rgba(255, 255, 255, 0.022), transparent 55%), var(--bg-surface) !important;
+      border: 1px solid var(--border-subtle) !important;
+      border-radius: 16px !important;
+      box-shadow: var(--specular-edge), 0 16px 38px rgba(0, 0, 0, 0.44) !important;
+      padding: 18px 20px !important;
+    }
+    .gh-subpanel {
+      background: var(--bg-recessed) !important;
+      border: 1px solid var(--border-subtle) !important;
+      border-radius: 12px !important;
+    }
+    .nb-gallery-card {
+      background: var(--bg-recessed) !important;
+      border: 1px solid var(--border-subtle) !important;
+      border-radius: 12px !important;
+      transition: border-color 0.16s ease, background-color 0.16s ease;
+    }
+    .nb-gallery-card:hover {
+      border-color: var(--border-strong) !important;
+      background: rgba(255, 255, 255, 0.03) !important;
+    }
+    .nb-gallery-card.is-selected {
+      border-color: rgba(34, 211, 238, 0.45) !important;
+      background: var(--accent-subtle) !important;
+    }
+    .research-prompt-deck {
+      border-radius: 14px !important;
+    }
+    .research-deck-inner {
+      padding: 13px 15px 10px;
+    }
+    .research-deck-inner textarea.home-deck-input {
+      width: 100%;
+      line-height: 1.48;
+      min-height: 74px;
+    }

@@ -6,11 +6,12 @@
         <div class="u-d-flex u-justify-between u-items-start u-flex-wrap u-gap-4">
           <div>
             <h2 class="u-d-flex u-items-center u-gap-10p u-s-c4b339">
-              <svg class="ui-icon icon-md" aria-hidden="true"><use href="#icon-inbox"></use></svg>
-              <span>Central de Aprovações — Revisão Antes de Agir</span>
+              <svg class="ui-icon icon-md u-text-cyan" aria-hidden="true"><use href="#icon-inbox"></use></svg>
+              <span>Central de Aprovações</span>
+              <button type="button" class="home-info-btn" aria-expanded="false" data-info-title="Revisão antes de agir" data-info-body="Ações de leitura e rascunhos ocorrem normalmente, enquanto envios externos ou alterações definitivas param aqui com destaque exato do que vai mudar." aria-label="Explicação sobre Aprovações">i</button>
             </h2>
             <p class="u-m-0 u-text-muted u-s-43b9f4">
-              Ações seguras do dia a dia (como criar rascunhos ou adicionar tarefas) acontecem direto. Já ações externas ou irreversíveis — como enviar um e-mail, modificar um documento ou lidar com conteúdo externo — aparecem aqui mostrando exatamente o que vai mudar para você revisar e confirmar no controle deslizante.
+              Envios de e-mail, modificações em documentos e ações com conteúdo externo param aqui mostrando o que vai mudar para você revisar e aprovar com segurança.
             </p>
           </div>
           <div class="google-hub-hero-controls">
@@ -54,13 +55,13 @@
         <div class="gh-empty-state">Carregando ações aguardando aprovação...</div>
       </div>
 
-      <!-- GAVETA DE AUDITORIA REDACTED -->
+      <!-- GAVETA DE AUDITORIA SEGURA -->
       <details class="lab-drawer u-mb-4" id="drawer-inbox-audit" ontoggle="if (this.open) loadInboxAuditTrail()">
         <summary class="lab-drawer-header">
           <div class="lab-drawer-title">
             <svg class="ui-icon icon-sm lab-drawer-chevron" aria-hidden="true"><use href="#icon-chevron-right"></use></svg>
             <svg class="ui-icon icon-sm u-text-cyan" aria-hidden="true"><use href="#icon-shield"></use></svg>
-            <span>Trilha de Auditoria Segura (Redacted Audit Log)</span>
+            <span>Registro de Decisões &amp; Segurança</span>
           </div>
           <span class="lab-drawer-badge">GET /api/v1/inbox/audit</span>
         </summary>

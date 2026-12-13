@@ -6,11 +6,12 @@
         <div class="u-d-flex u-justify-between u-items-start u-flex-wrap u-gap-4">
           <div>
             <h2 class="u-d-flex u-items-center u-gap-10p u-s-c4b339">
-              <svg class="ui-icon icon-md" aria-hidden="true"><use href="#icon-book"></use></svg>
-              <span>Gemini Notebooks (NotebookLM)</span>
+              <svg class="ui-icon icon-md u-text-cyan" aria-hidden="true"><use href="#icon-book"></use></svg>
+              <span>Meus Cadernos (NotebookLM)</span>
+              <button type="button" class="home-info-btn" aria-expanded="false" data-info-title="Cadernos com fontes citadas" data-info-body="Consulte seus cadernos do NotebookLM, adicione documentos do Google Drive ou links da web e ouça resumos em áudio salvos localmente." aria-label="Explicação sobre Meus Cadernos">i</button>
             </h2>
             <p class="u-m-0 u-text-muted u-s-43b9f4">
-              Cadernos do NotebookLM com sincronização automática do Google Drive, perguntas com fontes citadas e player de áudio integrado.
+              Cadernos do NotebookLM com sincronização do Google Drive, perguntas com fontes citadas e player de áudio integrado.
             </p>
           </div>
           <div class="google-hub-hero-controls">
@@ -95,6 +96,7 @@
               </div>
             </div>
           </div>
+          <input type="text" id="nb-gallery-search" class="setting-input u-w-full u-mb-2" placeholder="Filtrar caderno por título..." oninput="if(typeof window.filterNotebooksGallery==='function') window.filterNotebooksGallery(this.value)" autocomplete="off" />
           <div class="nb-gallery-list" id="nb-gallery-list">
             <div class="gh-empty-state">Carregando cadernos NotebookLM...</div>
           </div>

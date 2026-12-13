@@ -1157,6 +1157,25 @@
   }
   window.loadNotebooksGallery = loadNotebooksGallery;
 
+  function filterNotebooksGallery(query) {
+    const q = String(query || '').trim().toLowerCase();
+    const cards = document.querySelectorAll('#nb-gallery-list .nb-gallery-card');
+    let visible = 0;
+    cards.forEach((card) => {
+      const title = (card.getAttribute('data-nb-title') || card.textContent || '').toLowerCase();
+      const show = !q || title.includes(q);
+      card.classList.toggle('is-hidden', !show);
+      if (show) visible++;
+    });
+    const countEl = document.getElementById('nb-gallery-count');
+    if (countEl && cards.length > 0) {
+      countEl.textContent = q
+        ? `${visible} de ${cards.length} caderno(s)`
+        : `${cards.length} caderno(s) encontrado(s)`;
+    }
+  }
+  window.filterNotebooksGallery = filterNotebooksGallery;
+
   async function selectNotebook(notebookId, titleHint) {
     state.selectedNotebookId = notebookId;
     const titleEl = document.getElementById('nb-selected-title');
