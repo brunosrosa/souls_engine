@@ -280,6 +280,15 @@
         if (typeof closeAnthroOverlays === 'function') closeAnthroOverlays();
         if (typeof disconnectAnthroSse === 'function') disconnectAnthroSse();
       }
+      if (tabId !== 'tab-research' && typeof disconnectResearchSse === 'function') {
+        disconnectResearchSse();
+      }
+      if (tabId !== 'tab-google-hub' && typeof disconnectGooglePulseSse === 'function') {
+        disconnectGooglePulseSse();
+      }
+      if (tabId !== 'tab-local' && typeof disconnectDownloadsSSE === 'function') {
+        disconnectDownloadsSSE();
+      }
 
       document.querySelectorAll('.tab-pane').forEach(el => el.classList.remove('active'));
       document.querySelectorAll('.tab-btn, .nav-item, .sidebar-item, .pillar-subnav-btn').forEach(el => el.classList.remove('active'));
@@ -373,6 +382,9 @@
         }
         if (typeof loadResearchDoctorReport === 'function') {
           loadResearchDoctorReport();
+        }
+        if (typeof initResearchSseStream === 'function') {
+          initResearchSseStream();
         }
       } else if (tabId === 'tab-anthropophagy') {
         if (typeof loadAnthropophagyTab === 'function') {

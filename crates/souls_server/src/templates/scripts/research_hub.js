@@ -684,10 +684,26 @@ async function saveDoctorKey(keyName, idx) {
   }
 }
 
-window.addEventListener('beforeunload', () => {
+let researchSseReconnectTimer = null;
+
+function disconnectResearchSse() {
+  if (researchSseReconnectTimer) {
+    clearTimeout(researchSseReconnectTimer);
+    researchSseReconnectTimer = null;
+  }
   if (researchSseSource) {
     try { researchSseSource.close(); } catch (_) {}
     researchSseSource = null;
+  }
+}
+
+window.addEventListener('beforeunload', disconnectResearchSse);
+
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) {
+    disconnectResearchSse();
+  } else if (document.getElementById('tab-research')?.classList.contains('active')) {
+    initResearchSseStream();
   }
 });
 
@@ -696,6 +712,9 @@ window.addEventListener('beforeunload', () => {
 // ============================================================================
 
 function initResearchSseStream() {
+  if (window.location.search.includes('no_sse') || document.hidden) return;
+  const tabEl = document.getElementById('tab-research');
+  if (!tabEl || !tabEl.classList.contains('active')) return;
   if (researchSseSource) return;
   try {
     researchSseSource = new EventSource('/api/v1/research/stream');
@@ -708,14 +727,18 @@ function initResearchSseStream() {
       }
     };
     researchSseSource.onerror = function () {
-      researchSseSource.close();
-      researchSseSource = null;
-      setTimeout(initResearchSseStream, 5000);
+      disconnectResearchSse();
+      if (!document.hidden && document.getElementById('tab-research')?.classList.contains('active')) {
+        researchSseReconnectTimer = setTimeout(initResearchSseStream, 5000);
+      }
     };
   } catch (err) {
     console.error('SSE connection error:', err);
   }
 }
+
+window.initResearchSseStream = initResearchSseStream;
+window.disconnectResearchSse = disconnectResearchSse;
 
 function handleResearchSseEvent(event) {
   // Recarrega missões quando houver mudança de estado ou progresso
@@ -732,9 +755,11 @@ function escapeHtml(str) {
     .replace(/'/g, '&#039;');
 }
 
-// Boot on DOM ready
+// Boot on DOM ready: só abre SSE se Research Hub estiver visível
 document.addEventListener('DOMContentLoaded', () => {
-  initResearchSseStream();
+  if (document.getElementById('tab-research')?.classList.contains('active')) {
+    initResearchSseStream();
+  }
 });
 
 // ============================================================================

@@ -2517,8 +2517,20 @@
   }
   window.onPulseBrowserNotifChange = onPulseBrowserNotifChange;
 
+  function disconnectGooglePulseSse() {
+    if (state.pulseEventSource) {
+      try { state.pulseEventSource.close(); } catch (_) {}
+      state.pulseEventSource = null;
+    }
+  }
+  window.disconnectGooglePulseSse = disconnectGooglePulseSse;
+
   function initGooglePulseEventStream() {
-    if (window.location.search.includes('no_sse') || typeof window.EventSource === 'undefined') {
+    if (window.location.search.includes('no_sse') || typeof window.EventSource === 'undefined' || document.hidden) {
+      return;
+    }
+    const tabEl = document.getElementById('tab-google-hub');
+    if (!tabEl || !tabEl.classList.contains('active')) {
       return;
     }
     if (state.pulseEventSource && state.pulseEventSource.readyState !== 2) {
@@ -2546,10 +2558,12 @@
   }
   window.initGooglePulseEventStream = initGooglePulseEventStream;
 
-  window.addEventListener('beforeunload', () => {
-    if (state.pulseEventSource) {
-      try { state.pulseEventSource.close(); } catch (_) {}
-      state.pulseEventSource = null;
+  window.addEventListener('beforeunload', disconnectGooglePulseSse);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      disconnectGooglePulseSse();
+    } else if (document.getElementById('tab-google-hub')?.classList.contains('active')) {
+      initGooglePulseEventStream();
     }
   });
 

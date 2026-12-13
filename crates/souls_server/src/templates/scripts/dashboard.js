@@ -1877,6 +1877,10 @@
       const panelHub = document.getElementById('panel-local-hub');
       const panelFallback = document.getElementById('panel-local-fallback');
 
+      if (subtab !== 'hub') {
+        disconnectDownloadsSSE();
+      }
+
       if (subtab === 'installed') {
         if (panelInstalled) panelInstalled.style.display = 'block';
         if (panelCloud) panelCloud.style.display = 'none';
@@ -4202,7 +4206,20 @@
       }
     }
 
+    function disconnectDownloadsSSE() {
+      if (downloadEventSource) {
+        try { downloadEventSource.close(); } catch (_) {}
+        downloadEventSource = null;
+      }
+      const sseStatus = document.getElementById('download-sse-status');
+      if (sseStatus) sseStatus.innerHTML = '<span class="u-text-muted">○ Pausado</span>';
+    }
+    window.disconnectDownloadsSSE = disconnectDownloadsSSE;
+
     function connectDownloadsSSE() {
+      if (window.location.search.includes('no_sse') || document.hidden) {
+        return;
+      }
       if (downloadEventSource && downloadEventSource.readyState !== EventSource.CLOSED) {
         return;
       }
@@ -10377,37 +10394,72 @@ interval_minutes = ${getNum('cfg-obsidian-interval-min', 30)}
     });
 
     let telemetryEventSource = null;
+    let telemetryChannel = null;
+    if (typeof window.BroadcastChannel !== 'undefined') {
+      try {
+        telemetryChannel = new BroadcastChannel('souls_telemetry_v1');
+        telemetryChannel.onmessage = (evt) => {
+          if (evt && evt.data && document.hidden) {
+            try { updateDashboardMetrics(evt.data); } catch (_) {}
+          }
+        };
+      } catch (_) {}
+    }
 
-    window.addEventListener('beforeunload', () => {
-      if (downloadEventSource) {
-        try { downloadEventSource.close(); } catch (_) {}
-        downloadEventSource = null;
-      }
+    function disconnectTelemetrySSE() {
       if (telemetryEventSource) {
         try { telemetryEventSource.close(); } catch (_) {}
         telemetryEventSource = null;
       }
+    }
+
+    function connectTelemetrySSE() {
+      if (!window.EventSource || window.location.search.includes('no_sse') || document.hidden) {
+        return;
+      }
+      if (telemetryEventSource && telemetryEventSource.readyState !== EventSource.CLOSED) {
+        return;
+      }
+      try {
+        telemetryEventSource = new EventSource('/api/v1/telemetry/stream');
+        telemetryEventSource.onmessage = (e) => {
+          try {
+            const data = JSON.parse(e.data);
+            updateDashboardMetrics(data);
+            if (telemetryChannel) {
+              try { telemetryChannel.postMessage(data); } catch (_) {}
+            }
+          } catch (err) {}
+        };
+      } catch (err) {}
+    }
+
+    window.addEventListener('beforeunload', () => {
+      disconnectDownloadsSSE();
+      disconnectTelemetrySSE();
+      if (telemetryChannel) {
+        try { telemetryChannel.close(); } catch (_) {}
+        telemetryChannel = null;
+      }
     });
 
-    // SSE Telemetria em tempo real
-      if (window.EventSource && !window.location.search.includes('no_sse')) {
-        try {
-          telemetryEventSource = new EventSource('/api/v1/telemetry/stream');
-          telemetryEventSource.onmessage = (e) => {
-            try {
-              const data = JSON.parse(e.data);
-              updateDashboardMetrics(data);
-            } catch(err) {}
-          };
-        } catch(err) {}
-      }
+    // SSE Telemetria em tempo real apenas quando aba estiver visível
+    connectTelemetrySSE();
 
       if (!window.location.search.includes('no_sse')) {
         const telemetryPollMs = telemetryEventSource ? 30000 : 10000;
-        setInterval(() => fetchTelemetry(), telemetryPollMs);
-        setInterval(() => fetchSubAgentSessions(), 15000);
+        setInterval(() => { if (!document.hidden) fetchTelemetry(); }, telemetryPollMs);
+        setInterval(() => { if (!document.hidden) fetchSubAgentSessions(); }, 15000);
         document.addEventListener('visibilitychange', () => {
-          if (!document.hidden) {
+          if (document.hidden) {
+            disconnectTelemetrySSE();
+            disconnectDownloadsSSE();
+          } else {
+            connectTelemetrySSE();
+            if (document.getElementById('tab-local')?.classList.contains('active')
+              && typeof currentLocalSubtab !== 'undefined' && currentLocalSubtab === 'hub') {
+              connectDownloadsSSE();
+            }
             fetchTelemetry(true);
             fetchSubAgentSessions(true);
           }
