@@ -1,0 +1,93 @@
+# Matriz de Auditoria UX & Produto — Milestone v0.9.8 ("Monolith Noir Vivo")
+
+> **Estado:** Consolidado após rollout em produção (`crates/souls_server`) e verificação em daemon vivo (`127.0.0.1:9123` / `localhost:9123`).
+> **Commits da entrega de código (`main`):**
+> - `3c53c3e` — `feat(v0.9.8): port Monolith Noir Vivo foundation, Soul Voice API, and favorites/recents model picker`
+> - `4fe4220` — `feat(v0.9.8): audit Cloud Arena FinOps math, Fold-1 density, and synced favorites/recents`
+> - `150a0de` — `feat(v0.9.8): redesign Minha Vida, Aprovações, Pesquisa and Cadernos in Monolith Noir Vivo`
+> - `948474d` — `feat(v0.9.8): harmonize Settings, Connections and Advanced Lab surfaces to Monolith Noir Vivo`
+> - `ed078df` — `fix(v0.9.8): paginate Cloud Arena table, guard disconnected Google tasks 401, and polish Settings identity pills`
+> - `29b255a` — `fix(v0.9.8): enforce tab-scoped and visibility-aware SSE lifecycle to prevent HTTP/1.1 pool exhaustion`
+
+---
+
+## 1. Resumo da Verificação Executada
+
+- **Suíte Rust & Linter (`crates/souls_server`):**
+  - `cargo test -p souls_server -- --test-threads=1` -> **137 passed, 0 failed, 0 ignored** (inclui `test_monthly_projection_avoids_sparse_7d_underestimation_and_aligns_tokens`, `test_monthly_projection_uses_7d_run_rate_when_week_has_active_sessions`, `test_extract_hermes_user_display_name_and_line_sanitization`, `test_soul_voice_handler_returns_clean_payload`, gates de integridade HTML/CSS e XSS).
+  - `cargo clippy -p souls_server --all-targets -- -D warnings` -> **0 warnings**.
+  - `node --check` validado nos scripts editados (`core_nav.js`, `dashboard.js`, `telemetry.js`, `home.js`, `google_hub.js`, `research_hub.js`) + checagem de finais de linha `LF` sem BOM.
+- **Binário Release & Daemon Vivo:**
+  - `cargo build --release -p souls_server --bin souls_server` (`target\x86_64-pc-windows-msvc\release\souls_server.exe`, `173.074.432` bytes), implantado em `%LOCALAPPDATA%\SoulsEngine\souls_server.exe` e `souls_engine.exe`.
+  - Endpoints verificados ao vivo:
+    - `GET /health`: `status = "healthy"`, `gpu_temp_c` dinâmica via NVML, `vram_usable_mb = 5294` (`6144 - 850` WDDM).
+    - `GET /api/v1/system/soul-voice`: `status = "success"`, saudação pessoal derivada passivamente de `USER.md`, 3 linhas determinísticas por tom (`parceiro`, `direto`, `calmo`) + suporte opcional a SLM em CPU AVX2 (`0 MB VRAM`, `-ngl 0`).
+    - `GET /api/v1/cloud/finops`: `periods.projection_basis = "last_30d"`, `projected_monthly_run_rate_usd = 53.942692813600004`, evitando subestimação por semana esparsa (`run_rate_7d_usd = 5.099` com apenas 1 sessão em 7d) e alinhando estimativas mensais de tokens à mesma base.
+    - `GET /api/v1/cloud/champions`: retornando campeões válidos por perfil (`executive`, `coding`, etc.) sem `NaN`/`Infinity`.
+- **Verificação no Navegador Real (`1440×900`, subagente `browser`):**
+  - Na passagem final em `http://localhost:9123/` (alternado de `http://127.0.0.1:9123/` devido a abas legadas pré-existentes no perfil compartilhado ocupando o pool de `127.0.0.1`, motivando inclusive o fix `29b255a` de ciclo de vida SSE por aba/visibilidade):
+    - **Erros de console JS:** `0`
+    - **Exceções `pageerror`:** `0`
+    - **Respostas HTTP `>= 400`:** `0` (eliminado o `401` em `/api/v1/google/tasks` quando desconectado)
+  - **Observação honesta de escopo:**
+    - As 7 vistas principais do fluxo diário e chaveamento Simples/Avançado possuem evidência visual direta via screenshot em `1440×900` (`v098_live_01_inicio.png` a `v098_live_07_modo_avancado.png`).
+    - Fluxo conectado autenticado do Google Workspace/OAuth (com conta real logada) e calibrações pesadas de longo curso (`A4`/`A8`) permanecem fora da execução automatizada desta auditoria e são registrados como pendentes de validação interativa pelo operador.
+    - Nota de detalhe observada no Model Picker (`v098_live_02`): quando o modelo ativo (`tencent/hy4`) não consta nos primeiros 40 itens retornados por `/api/v1/cloud/models?limit=40`, o grupo fixado `Padrão atual` não aparece no modal até ampliação da consulta do picker; fica registrado como melhoria menor de seguimento.
+
+---
+
+## 2. Legenda das 4 Dimensões Auditadas
+
+1. **D1 — Verdade Matemática & Backend:** Consistência de cálculos, projeções, preços, scores, guardas contra `401`/null e persistência em estado real.
+2. **D2 — Clareza Humana & Zero Jargão:** Títulos, subtítulos e CTAs em PT-BR claro no Modo Simples; detalhes de engenharia encapsulados em popovers `(i)` (`home-info-btn`) ou `<details class="lab-drawer">`.
+3. **D3 — Craft Visual ("Monolith Noir Vivo" + Hermes-Native):** Superfície obsidiana OKLCH, hairlines especulares, botões `#FAFAFA`, responsividade Dobra 1 (`1440×900`), Modo `Vivo` / `Sóbrio` (2e/TDAH), e área segura embarcada.
+4. **D4 — Verificação no Daemon Vivo:** Checagem real em binário compilado (`http://127.0.0.1:9123` / `http://localhost:9123`), cobertura de testes/HTTP e/ou captura visual em navegador.
+
+---
+
+## 3. Matriz das 14 Abas Principais
+
+| # | Aba (`DOM ID`) | Modo | D1 — Verdade & Backend | D2 — Clareza & Zero Jargão | D3 — Craft Visual | D4 — Daemon Vivo (Observado) |
+|---|---|---|---|---|---|---|
+| 1 | **Início** (`#tab-overview`) | Simples | `soul-voice` API + `system/pulse` + `SSE` térmico real (`_soulsTempHistory`) + envio real de notas/tarefas + favoritos/recentes sincronizados | Saudação pessoal, Command Deck direto, popovers `(i)` limpos, zero jargão no Modo Simples | Hero vivo (Soul Core), Eco Ring SVG, Constellation Canvas, Model Picker modal c/ busca/abas/teclado | **Screenshot `01` & `02`** + `0` erros console/HTTP; `★` sincronizou com Cloud Arena (`0 -> 1 -> 0`) |
+| 2 | **Minha Vida** (`#tab-google-hub`) | Simples | Guarda em `loadGoogleTasks()` impede `401` quando desconectado; SSE `/api/v1/google/events/stream` fechado ao sair da aba | Linguagem humana orientando conexão em 1 clique; `(i)` explicativo no cabeçalho | Hero compacto, barra de 4 sub-vistas alinhada, estado desconectado claro sem alarme falso | **Screenshot `03`** + `0` erros HTTP `401` (`briefing`, `accounts`, `pulse`, `events/stream` = `200`); **pendente:** fluxo com conta OAuth real logada |
+| 3 | **Central de Aprovações** (`#tab-agent-inbox`) | Simples (subnav/badge) | Contagem `#pill-agent-inbox` e listagem de aprovações pendentes reais (`google_hub.inbox.list`) | Redação humana orientada à revisão antes do envio (`Equilibrado`), zero termos de protocolo na superfície | Badge discreto na sidebar inferior, cards contrastados em Monolith Noir | Verificada transição por clique em `#pill-agent-inbox` (`Pendentes: 0`) sem erros |
+| 4 | **Voz & Visão** (`#tab-multimodal`) | Simples (subnav) | Endpoints de áudio/visão preservados; zero exibição de valores fixos falsos | Removido jargão técnico (`0 MB de vídeo` humanizado) e adicionado `(i)` explicativo | Hero `.card-hero.multimodal-hub-hero` harmonizado em OKLCH e tokens compartilhados | Coberta por `test_v093_multimodal_vision_audio_and_hermes_voice_customs` e integridade de templates; **pendente:** captura visual dedicada |
+| 5 | **Pesquisa Profunda** (`#tab-research`) | Simples | `/api/v1/research/stream` aberto somente quando `#tab-research` está ativa e fechado ao sair ou ocultar aba | Removido termo `STORM` do Modo Simples; `.research-prompt-deck` com exemplos rápidos e estimativa clara de custo | Card `.research-prompt-deck` integrado ao padrão Monolith Noir + estimativa destacada | **Screenshot `04`** + `0` erros console/HTTP; **pendente:** execução de missão completa ao vivo |
+| 6 | **Meus Cadernos** (`#tab-gemini-notebooks`) | Simples (subnav Pesquisa) | Integração MCP NotebookLM preservada | Busca instantânea `#nb-gallery-search` (`filterNotebooksGallery`), título humano + popover `(i)` | Cards `.nb-gallery-card` em gradiente Monolith Noir com hairline especular | Coberta por validação JS (`node --check google_hub.js`) e `cargo test`; **pendente:** screenshot com cadernos sincronizados |
+| 7 | **Meus Modelos** (`#tab-local`) | Simples | `compute_monthly_projection_summary()` usa `projection_basis = "last_30d"` (`$53.94/mês`); `Prontos` e `★ Favoritos` sincronizados com `souls.cloud_favorites`; paginação 40 + `"Mostrar mais 60"` elimina travamento do renderer; `disconnectDownloadsSSE()` libera HTTP/1.1 | Subtítulos humanos, badge `"Gratuitos ($0)"`, `(i)` de FinOps, remoção de menção fixa a GPU específica no painel Hub | Dobra 1 compacta (`cloud-fold1-banner`, `cloud-finops-compact`, Pódio + tabela visíveis), estrelas `★` alinhadas | **Screenshot `05`** (`40` linhas iniciais de `312`, `"Mostrar mais 60"`, `Favoritos (1)` sincronizado, `$53.94 / mês` verificado via HTTP e DOM); **pendente:** calibração pesada `A4`/`A8` |
+| 8 | **Configurações** (`#tab-settings`) | Simples (4) / Avançado (9) | Persistência real de `souls_config.toml` + sincronia em tempo real (`localStorage` + `souls:motion-change`) entre Home e Settings | Badge `Preferências`, descrições humanas para as 4 sub-abas simples, `(i)` único alinhado | Sidebar obsidiana, pílulas `.soul-tone-pills`/`.soul-tone-btn` estilizadas, inputs OKLCH | **Screenshot `06`** confirmando 4 sub-abas no Modo Simples e 9 no Modo Avançado |
+| 9 | **Referências** (`#tab-anthropophagy`) | Avançado (Lab) | SSE `/api/v1/anthropophagy/stream` desconectado ao sair; pipeline e licenças intactos | Cabeçalho claro com botão `(i)` explicando absorção de repositórios + aprovação explícita | `.anthro-subnav` e cards alinhados ao Monolith Noir Vivo | Coberta por `test_v095_alfandega_*` e integridade UI; visível no menu Lab (`Screenshot 07`) |
+| 10 | **Personalidades** (`#tab-personas`) | Avançado (Lab) | Preserva soberania de `SOUL.md` / `USER.md` e templates públicos genéricos | KPI `Seus Assistentes` com `(i)` explicativo | `.skills-kpi-card` e `.personas-cards-grid .card` harmonizados em OKLCH | Coberta por `personas_hub::tests::*`; visível no menu Lab (`Screenshot 07`) |
+| 11 | **Habilidades & MCP** (`#tab-skills`) | Avançado (Lab) | Catálogo local, Marketplace e Switchboard preservados sem alteração de contrato | KPI `Minhas Habilidades` com `(i)` explicativo em PT-BR claro | `.skills-kpi-card` em Monolith Noir com ícones em squircle | Coberta por `skills_hub::tests::*`; visível no menu Lab (`Screenshot 07`) |
+| 12 | **Auto-Aprendizado** (`#tab-evolutive-harness`) | Avançado (Lab) | Catnap, Cordis, Tombstones e pinagem SHA-256 intactos | Cabeçalho humanizado com `(i)` explicando recuperação de memórias substituídas e regras protegidas | Hero `.card-hero.multimodal-hub-hero` e grid `mm-grid-2` harmonizados | Coberta por `test_v094_evolutive_harness_*`; visível no menu Lab (`Screenshot 07`) |
+| 13 | **Subagentes** (`#tab-subagents`) | Avançado (Lab) | Sessões Pareto, handoffs e matriz de roteamento preservados | Cabeçalho com `(i)` explicando despacho em segundo plano sem poluir o chat principal | Hero e stat-boxes alinhados ao sistema Monolith Noir | Coberta por `test_subagent_lifecycle_*`; visível no menu Lab (`Screenshot 07`) |
+| 14 | **Conexões & CLIs** (`#tab-connections`) | Avançado (Lab) / CTA Google | Ordem canônica (`#clis-grid` -> `#google-gv2-section` -> `#providers-grid`) e validação OAuth2 preservadas | Cabeçalho humanizado com `(i)` sobre chaves criptografadas e onboarding 1-clique | `.conn-step-card` e heróis alinhados em OKLCH | Coberta por `test_v092_google_accounts_*` e `test_milestone_v092_*`; visível no menu Lab (`Screenshot 07`) |
+
+---
+
+## 4. Matriz das 9 Sub-Abas de Configurações
+
+| # | Sub-Aba (`DOM ID`) | Modo | D1 — Verdade & Backend | D2 — Clareza & Zero Jargão | D3 — Craft Visual | D4 — Verificação |
+|---|---|---|---|---|---|---|
+| 15 | **Assistente & Identidade** (`#subtab-brain`) | Simples | Card `#settings-soul-identity-card` sincroniza `#cfg-soul-nickname`, `#cfg-soul-tone` e `#cfg-soul-motion` em tempo real com o popover do Início | Rótulo da sidebar humanizado (`Assistente & Identidade`); removidos `delegate_task`, `Best Value ROI` e `(i)` duplicado | Pílulas `.soul-tone-pills`/`.soul-tone-btn` estilizadas e `.card-title-inline` alinhado | **Screenshot `06`** confirmado em `1440×900` |
+| 16 | **Roteador Inteligente** (`#subtab-router`) | Avançado | Parâmetros ParetoBandit e priors persistidos em TOML | Marcada com `data-advanced-only="true"`, isolada do Modo Simples | Herda `.form-control`, `.form-select` e `.card` Monolith Noir | Visível ao alternar para Avançado (`Step G`); `cargo test` verde |
+| 17 | **Raciocínio & Modo Socrático** (`#subtab-reasoning`) | Avançado | Thinking budget e limiares de entropia mantidos | Isolada com `data-advanced-only="true"` no Modo Avançado | Inputs/selects harmonizados em OKLCH | Visível ao alternar para Avançado (`Step G`); `cargo test` verde |
+| 18 | **Memória de Longo Prazo** (`#subtab-memory`) | Simples | Contadores reais (`#metric-memory-*`, `#metric-ladybug-*`) intactos | Título humanizado (`Memória de Longo Prazo & Conexões`), subtítulo claro + `(i)` explicativo | Cards KPI e controles em superfície Monolith Noir | Verificada em templates + `cargo test` (preservando texto exato de contrato no Início) |
+| 19 | **Cofre de Conhecimentos** (`#subtab-obsidian`) | Simples | Configs `raw/` -> `wiki/` e privacidade preservadas | Título humanizado (`Cofre de Notas & Wiki Pessoal (Obsidian)`) + `(i)`; `"Somente leitura protegida"` | Cards clicáveis e inputs harmonizados | Coberta por `llm_wiki_bridge::tests::*` e `cargo test` |
+| 20 | **Aceleração Local** (`#subtab-finops`) | Simples | Teto WDDM derivado de `/health.hardware` e métricas térmicas NVML intactas | Título humanizado (`Aceleração Local & Proteção do Hardware`), sem jargões técnicos na dobra visível + `(i)` | Tiles e sliders em Monolith Noir | Coberta por `test_finops_limits_cache_returns_consistent_snapshot` |
+| 21 | **Segurança & Espaço de Trabalho** (`#subtab-sandbox`) | Avançado | Confinamento léxico e guardrails de sandbox intactos | Isolada com `data-advanced-only="true"` no Modo Avançado | Inputs e cards harmonizados via tokens globais | Visível ao alternar para Avançado (`Step G`); testes de contenção verdes |
+| 22 | **Ferramentas & Permissões MCP** (`#subtab-tools`) | Avançado | Governança MCP (desabilitação persistida e schemas) intacta | Isolada com `data-advanced-only="true"` no Modo Avançado | Controles `.form-control`/`.card` em Monolith Noir | Coberta por `test_t11_mcp_governance_disables_tool_and_persists` |
+| 23 | **Configuração Avançada (TOML)** (`#subtab-raw`) | Avançado | Leitura/escrita validada de `souls_config.toml` | Isolada com `data-advanced-only="true"` no Modo Avançado | Editor com `.form-control` e fundo obsidiano escuro | Visível ao alternar para Avançado (`Step G`); `cargo test` verde |
+
+---
+
+## 5. Artefatos Visuais Standalone Capturados (1440×900)
+
+1. `v098_live_01_inicio.png` — Início (Modo Simples), Hero com Soul Voice, Command Deck Vivo, Seu Dia e telemetria real (Eco Ring / Constellation / Thermal Trace).
+2. `v098_live_02_model_picker_favs.png` — Modal Escolher Assistente Padrão com aba `★ Favoritos 1`, estrela ativa e scrollbar escura.
+3. `v098_live_03_minha_vida_aprovacoes.png` — Minha Vida com conta Google desconectada limpa e zero erros `401`.
+4. `v098_live_04_pesquisa.png` — Pesquisa Profunda com `.research-prompt-deck` e estimativa de custo.
+5. `v098_live_05_cloud_arena_fold1.png` — Cloud Arena Dobra 1 com FinOps corrigido (`$53.94 / mês`, base 30d), filtro `Favoritos (1)` sincronizado e tabela paginada em 40 linhas.
+6. `v098_live_06_configuracoes.png` — Configurações (Modo Simples: 4 sub-abas), badge `Preferências`, card `Identidade & Movimento do Soul` com pílulas estilizadas e único `(i)` alinhado.
+7. `v098_live_07_modo_avancado.png` — Modo Avançado com grupo `Laboratório` expandido na sidebar e subnav contextual no Início.
