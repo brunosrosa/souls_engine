@@ -58,7 +58,12 @@ Antes de publicar qualquer título, subtítulo, tooltip ou estado vazio no Modo 
 - Links externos devem passar por `safeHttpUrl()`.
 - Eventos devem usar `data-*` com listeners delegados (nunca `onclick="fn('${var}')"`).
 - Modais devem declarar `role="dialog" aria-modal="true"` e fechar com `Escape`.
-- O overlay de desenvolvimento (`?studio=1` / `/dev/studio.js`) deve permanecer estritamente isolado e retornar `404` fora de desenvolvimento.
+- O overlay de desenvolvimento (`?studio=1` / `/dev/studio.js`) deve permanecer estritamente isolado e retornar `404` fora de desenvolvimento, abrindo por padrão em modo `Navegar` (`Alt+Clique` para pinar sem sequestrar cliques normais).
+
+### 4.1 Regras de Acabamento Simbiótico (Capturadas na Auditoria v0.9.8)
+- **Empilhamento em 2 Linhas (Zero `" • "` quebrando):** em boxes de estatística e subtítulos curtos, empilhar linha principal + linha secundária em vez de juntar duas métricas com `•` ou `/`.
+- **Respiro Numérico e Estado Vivo:** aplicar `gap` explícito entre número e rótulo; dar destaque cromático + pulso discreto em badges quando `count > 0` (`.has-pending`); reservar `3px` de folga vertical em containers com `hover: translateY(-1px)` para evitar corte da borda superior.
+- **Popovers `(i)` Úteis & Verdade Financeira:** todo `(i)` deve responder *o que é*, *para que serve* e *como age no dia a dia*; distinguir estimativa local heurística de gasto real de API.
 
 ### 5. Ciclo de Auditoria em 4 Dimensões (`docs/product/UX_AUDIT_MATRIX.md`)
 Nenhuma tela pode ser marcada como concluída sem passar pelas 4 dimensões:

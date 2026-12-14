@@ -273,7 +273,14 @@ Apreciação estética e presença viva oficial do Souls Engine (`v0.9.8+`) — 
 - **Modais & Paleta `Ctrl+K`:** desfoque progressivo de fundo, entrada *spring zoom-rise* (`cubic-bezier(0.16, 1, 0.3, 1)`), borda superior especular ciano, *stagger* na lista, navegação completa por teclado (`↑`/`↓`/`Enter`/`Esc`) e destaque deslizante.
 - **Popovers `(i)` e Drawers Ancorados:** abertura ancorada com micro-escala, explicação humana clara e origem factual do dado.
 - **Toasts Vivos:** entrada deslizada com barra de progresso regressiva pausável quando o cursor repousa sobre o aviso.
-- **Chave `Simples ↔ Avançado`:** indicador deslizante suave e revelação escalonada da seção **Laboratório**.
+- **Chave `Simples ↔ Avançado`:** botão único animado com alternância cromática semântica (ciano **Essencial** ↔ roxo/índigo **Avançado**) e revelação escalonada da seção **Laboratório**.
+
+### Leis de Polimento Capturadas com o Arquiteto (`v0.9.8` — Feedback Simbiótico)
+- **Empilhamento Harmônico em 2 Linhas (Zero `" • "` em Caixas Estreitas):** nunca concatenar duas métricas ou qualificadores com `•` ou `/` quando houver risco de quebra feia; usar linha principal (`.stat-stack-main`) + linha secundária empilhada (`.stat-stack-sub`).
+- **Respiro Número + Rótulo:** sempre manter espaçamento explícito (`gap >= 5px`) entre contagem numérica e palavra (ex.: `0` + `pendências`), nunca texto colado.
+- **Badges & Controles Vivos:** contadores `> 0` (ex.: aprovações pendentes) recebem destaque cromático + pulso discreto (`.has-pending`); grupos de filtros/segmentos usam cor semântica ativa e transição tátil; containers com `translateY(-1px)` no hover reservam padding vertical para não cortar a borda superior.
+- **Transparência Financeira & Copys Humanos:** distinguir sempre estimativa local heurística do faturamento real auditado da API (`hermes_finops`), explicando métricas como `E³` diretamente nos popovers `(i)` (*o que é*, *para que serve*, *como usar*).
+- **Estúdio Simbiótico (`?studio=1`) Não-Destrutivo:** abrir por padrão em modo `Navegar` (`Alt+Clique` fixa pino a qualquer momento sem bloquear cliques normais de abas e botões).
 
 ### Governança Neuro-Inclusiva (2e/TDAH)
 - **Dois níveis de intensidade:** **Vivo** (padrão) e **Sóbrio** (reduz brilho, halos e amplitude de movimento, preservando clareza).
