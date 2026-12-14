@@ -586,14 +586,15 @@
           <div class="home-model-tabs" id="home-model-tabs" role="tablist" aria-label="Filtrar categoria de modelos">
             <span class="home-model-tab-slider" id="home-model-tab-slider" aria-hidden="true"></span>
             <button type="button" class="home-model-tab-btn is-active" role="tab" data-model-tab="all">Todos</button>
+            <button type="button" class="home-model-tab-btn" role="tab" data-model-tab="deals">&#128293; Ofertas <span class="home-tab-mini-count tabular" id="home-deals-tab-count">0</span></button>
             <button type="button" class="home-model-tab-btn" role="tab" data-model-tab="favorites">&#9733; Favoritos <span class="home-tab-mini-count tabular" id="home-fav-tab-count">0</span></button>
             <button type="button" class="home-model-tab-btn" role="tab" data-model-tab="cloud">Nuvem</button>
             <button type="button" class="home-model-tab-btn" role="tab" data-model-tab="local">Meu PC ($0)</button>
           </div>
-          <input type="text" id="home-model-search" class="setting-input u-w-full u-box-border" placeholder="Filtrar por nome, provedor ou custo..." autocomplete="off">
+          <input type="text" id="home-model-search" class="setting-input u-w-full u-box-border" placeholder="Buscar qualquer modelo por nome, lab (ex.: hy4, claude, qwen)..." autocomplete="off">
         </div>
         <div class="home-model-recents-wrap is-hidden" id="home-model-recents-wrap">
-          <div class="home-model-group-lbl">Últimos escolhidos</div>
+          <div class="home-model-group-lbl">Mais usados recentemente</div>
           <div class="home-model-recents-row" id="home-model-recents-row"></div>
         </div>
         <div class="home-model-picker-list" id="home-model-picker-list">

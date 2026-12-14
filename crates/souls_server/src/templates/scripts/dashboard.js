@@ -5588,9 +5588,95 @@
         bg = 'rgba(20, 184, 166, 0.18)';
         color = '#2dd4bf';
         border = 'rgba(20, 184, 166, 0.45)';
+      } else if (d.includes('tencent') || c.startsWith('tencent/') || c.includes('hy4') || c.includes('hunyuan')) {
+        brand = 'TENCENT';
+        bg = 'rgba(14, 165, 233, 0.18)';
+        color = '#38bdf8';
+        border = 'rgba(14, 165, 233, 0.45)';
+      } else if (d.includes('upstage') || c.startsWith('upstage/') || c.includes('solar')) {
+        brand = 'UPSTAGE';
+        bg = 'rgba(139, 92, 246, 0.18)';
+        color = '#a78bfa';
+        border = 'rgba(139, 92, 246, 0.45)';
+      } else if (d.includes('meituan') || c.startsWith('meituan/') || c.includes('longcat')) {
+        brand = 'MEITUAN';
+        bg = 'rgba(234, 179, 8, 0.18)';
+        color = '#facc15';
+        border = 'rgba(234, 179, 8, 0.45)';
+      } else if (d.includes('z-ai') || d.includes('zhipu') || c.startsWith('z-ai/') || c.includes('glm-')) {
+        brand = 'Z.AI';
+        bg = 'rgba(99, 102, 241, 0.18)';
+        color = '#818cf8';
+        border = 'rgba(99, 102, 241, 0.45)';
+      } else if (d.includes('minimax') || c.startsWith('minimax/')) {
+        brand = 'MINIMAX';
+        bg = 'rgba(236, 72, 153, 0.18)';
+        color = '#f472b6';
+        border = 'rgba(236, 72, 153, 0.45)';
+      } else if (d.includes('xiaomi') || c.startsWith('xiaomi/') || c.includes('mimo')) {
+        brand = 'XIAOMI';
+        bg = 'rgba(249, 115, 22, 0.18)';
+        color = '#fb923c';
+        border = 'rgba(249, 115, 22, 0.45)';
+      } else if (d.includes('nvidia') || c.startsWith('nvidia/') || c.includes('nemotron')) {
+        brand = 'NVIDIA';
+        bg = 'rgba(132, 204, 22, 0.18)';
+        color = '#a3e635';
+        border = 'rgba(132, 204, 22, 0.45)';
+      } else if (d.includes('bytedance') || c.startsWith('bytedance') || c.includes('seed-') || c.includes('doubao')) {
+        brand = 'BYTEDANCE';
+        bg = 'rgba(56, 189, 248, 0.18)';
+        color = '#7dd3fc';
+        border = 'rgba(56, 189, 248, 0.45)';
+      } else if (d.includes('amazon') || c.startsWith('amazon/') || c.includes('nova-')) {
+        brand = 'AMAZON';
+        bg = 'rgba(245, 158, 11, 0.18)';
+        color = '#fbbf24';
+        border = 'rgba(245, 158, 11, 0.45)';
+      } else if (d.includes('perplexity') || c.startsWith('perplexity/') || c.includes('sonar')) {
+        brand = 'PERPLEXITY';
+        bg = 'rgba(45, 212, 191, 0.18)';
+        color = '#5eead4';
+        border = 'rgba(45, 212, 191, 0.45)';
+      } else if (d.includes('stepfun') || c.startsWith('stepfun/')) {
+        brand = 'STEPFUN';
+        bg = 'rgba(192, 132, 252, 0.18)';
+        color = '#d8b4fe';
+        border = 'rgba(192, 132, 252, 0.45)';
+      } else if (d.includes('nous') || c.startsWith('nousresearch/')) {
+        brand = 'NOUS';
+        bg = 'rgba(34, 211, 238, 0.18)';
+        color = '#22d3ee';
+        border = 'rgba(34, 211, 238, 0.45)';
+      } else if (d.includes('allenai') || c.startsWith('allenai/') || c.includes('olmo')) {
+        brand = 'ALLENAI';
+        bg = 'rgba(244, 63, 94, 0.16)';
+        color = '#fda4af';
+        border = 'rgba(244, 63, 94, 0.40)';
+      } else if (d.includes('ibm') || c.startsWith('ibm-granite/')) {
+        brand = 'IBM';
+        bg = 'rgba(59, 130, 246, 0.16)';
+        color = '#93c5fd';
+        border = 'rgba(59, 130, 246, 0.40)';
+      } else if (d.includes('ai21') || c.startsWith('ai21/')) {
+        brand = 'AI21';
+        bg = 'rgba(217, 70, 239, 0.16)';
+        color = '#e879f9';
+        border = 'rgba(217, 70, 239, 0.40)';
+      } else if (d.includes('arcee') || c.startsWith('arcee-ai/')) {
+        brand = 'ARCEE';
+        bg = 'rgba(16, 185, 129, 0.16)';
+        color = '#6ee7b7';
+        border = 'rgba(16, 185, 129, 0.40)';
       } else {
         const slashIdx = c.indexOf('/');
         brand = (dev || (slashIdx !== -1 ? c.substring(0, slashIdx) : 'CLOUD')).toUpperCase();
+        let hash = 0;
+        for (let i = 0; i < brand.length; i++) hash = (hash * 31 + brand.charCodeAt(i)) >>> 0;
+        const hue = (hash * 47) % 360;
+        bg = `hsla(${hue}, 68%, 48%, 0.18)`;
+        color = `hsl(${hue}, 82%, 74%)`;
+        border = `hsla(${hue}, 68%, 54%, 0.42)`;
       }
 
       return `<span class="model-brand-pill u-fw-700 u-mono u-s-809218" style="background: ${bg}; color: ${color}; border: 1px solid ${border};">${brand}</span>`;
@@ -6035,6 +6121,9 @@
 
     function modelMatchesProviderFilter(m, provFilter) {
       if (!provFilter || provFilter === 'all') return true;
+      if (provFilter === 'deals') return Boolean(m.is_deal && Number(m.discount_pct || 0) >= 5);
+      if (provFilter === 'zdr') return Boolean(m.zdr_available);
+      if (provFilter === 'open_weight') return Boolean(m.is_open_weight);
       if (provFilter === 'favorites') return getCloudFavoritesSet().has(m.canonical_id);
       if (provFilter === 'ready') {
         const authed = getAuthedCloudGatewaySet();
@@ -6061,12 +6150,15 @@
         if (!btn) return;
         const iconCls = btnId === 'btn-cloud-prov-free' || btnId === 'btn-cloud-prov-ready'
           ? 'icon-xs u-text-emerald'
-          : (btnId === 'btn-cloud-prov-favorites' ? 'icon-xs u-text-amber' : 'icon-xs');
+          : ((btnId === 'btn-cloud-prov-favorites' || btnId === 'btn-cloud-prov-deals') ? 'icon-xs u-text-amber' : (btnId === 'btn-cloud-prov-zdr' ? 'icon-xs u-text-cyan' : 'icon-xs'));
         btn.innerHTML = `${uiIcon(iconName, iconCls)} ${label} <span class="u-mono u-text-muted">(${count})</span>`;
       };
       setCount('btn-cloud-prov-nous', 'brain', 'Nous Portal', list.filter(m => modelMatchesProviderFilter(m, 'nous')).length);
+      setCount('btn-cloud-prov-deals', 'zap', 'Ofertas', list.filter(m => modelMatchesProviderFilter(m, 'deals')).length);
       setCount('btn-cloud-prov-ready', 'check-circle', 'Prontos', list.filter(m => modelMatchesProviderFilter(m, 'ready')).length);
       setCount('btn-cloud-prov-favorites', 'star', 'Favoritos', list.filter(m => modelMatchesProviderFilter(m, 'favorites')).length);
+      setCount('btn-cloud-prov-zdr', 'shield', 'Sem Retenção (ZDR)', list.filter(m => modelMatchesProviderFilter(m, 'zdr')).length);
+      setCount('btn-cloud-prov-open_weight', 'code', 'Pesos Abertos', list.filter(m => modelMatchesProviderFilter(m, 'open_weight')).length);
       setCount('btn-cloud-prov-openrouter', 'git-branch', 'OpenRouter', list.filter(m => modelMatchesProviderFilter(m, 'openrouter')).length);
       setCount('btn-cloud-prov-free', 'sparkles', 'Gratuitos ($0)', list.filter(m => modelMatchesProviderFilter(m, 'free')).length);
       setCount('btn-cloud-prov-all', 'globe', 'Todos', list.length);
@@ -6368,6 +6460,14 @@
         const isActive = eff.isActive;
 
         const isFav = getCloudFavoritesSet().has(cid);
+        const dealBadge = (m.is_deal && Number(m.discount_pct || 0) >= 5)
+          ? `<span class="deal-discount-badge">-${Math.round(Number(m.discount_pct))}%</span>`
+          : '';
+        const origBlended = Number(m.nous_original_blended || 0);
+        const origHint = (m.is_deal && origBlended > 0)
+          ? `<span class="deal-orig-price">$${origBlended < 0.01 ? origBlended.toFixed(4) : origBlended.toFixed(2)}</span> `
+          : '';
+        const zdrBadge = m.zdr_available ? '<span class="cap-tag cap-zdr" title="Zero Data Retention">ZDR</span>' : '';
 
         return `
           <div class="cloud-champion-card ${c.roleType} ${isActive ? 'active-hermes-card' : ''}">
@@ -6375,6 +6475,7 @@
               <div class="champion-card-top">
                 <span class="champion-badge ${c.roleType}">${uiIcon(c.badgeIcon, 'icon-xs')} ${c.badgeText}</span>
                 <div class="u-d-flex u-items-center u-gap-6p">
+                  ${dealBadge}
                   <button type="button" class="cloud-fav-btn ${isFav ? 'is-fav' : ''}" onclick="toggleCloudFavorite('${escapeJsSingleQuote(cid)}', event)" title="${isFav ? 'Remover dos favoritos' : 'Salvar nos favoritos'}" aria-pressed="${isFav ? 'true' : 'false'}">${isFav ? '★' : '☆'}</button>
                   ${isActive ? '<span class="badge badge-active-hermes">' + uiIcon('check-circle', 'icon-xs') + ' Ativo no Hermes</span>' : ''}
                   <span class="champion-role-tag">${c.roleSubtitle}</span>
@@ -6385,6 +6486,7 @@
                 <div class="champion-model-brand-row">
                   ${getDevBrandBadge(m.developer, cid)}
                   <span class="champion-provider-pill">${escapeHtml(provClean)}</span>
+                  ${zdrBadge}
                 </div>
                 <div class="champion-model-name" title="${escapeHtml(cid)}">${escapeHtml(friendlyName)}</div>
                 <div class="champion-model-id-row">
@@ -6406,8 +6508,8 @@
                 </div>
                 <div class="champion-metric-box">
                   <div class="metric-label">Tarifa Blended</div>
-                  <div class="metric-value">$${costStr} <span class="metric-sub">/1M</span></div>
-                  <div class="metric-hint">${costHint}</div>
+                  <div class="metric-value">${origHint}$${costStr} <span class="metric-sub">/1M</span></div>
+                  <div class="metric-hint">${m.is_deal ? `Oferta ativa (${dealBadge})` : costHint}</div>
                 </div>
                 <div class="champion-metric-box">
                   <div class="metric-label">Custo-Benefício (ROI)</div>
@@ -6517,9 +6619,16 @@
 
       const countEl = document.getElementById('cloud-ranked-count');
       if (countEl) {
-        const provLabel = currentCloudProviderFilter === 'all'
-          ? 'Mercado Global'
-          : (currentCloudProviderFilter === 'free' ? 'Gratuitos ($0)' : humanizeProviderName(currentCloudProviderFilter));
+        const provLabelMap = {
+          all: 'Mercado Global',
+          deals: 'Em Oferta',
+          zdr: 'Sem Retenção (ZDR)',
+          open_weight: 'Pesos Abertos',
+          favorites: 'Favoritos',
+          ready: 'Prontos no Hermes',
+          free: 'Gratuitos ($0)'
+        };
+        const provLabel = provLabelMap[currentCloudProviderFilter] || humanizeProviderName(currentCloudProviderFilter);
         const totalCount = (cachedCloudRankedModels || []).length;
         countEl.innerText = `Exibindo ${list.length} de ${totalCount} modelos homologados (${provLabel})`;
       }
@@ -6589,7 +6698,12 @@
           const star = isCheaper ? '<span class="badge-cheaper" title="Menor tarifa entre gateways">*</span>' : '';
           return `<span class="u-fw-700 u-nowrap ${cls}" title="${titlePrefix}: ${s} / 1M blended">${s}</span>${star}`;
         };
-        const nousCostStr = formatCost(nousVal, eff.isFree, bothValid && nousVal < orVal, 'u-s-59b283', 'Nous Portal');
+        const baseNousStr = formatCost(nousVal, eff.isFree, bothValid && nousVal < orVal, 'u-s-59b283', 'Nous Portal');
+        const nousOrigNum = Number(m.nous_original_blended || 0);
+        const dealSuffix = (m.is_deal && Number(m.discount_pct || 0) >= 5 && !eff.isFree)
+          ? `<div class="u-d-flex u-items-center u-justify-end u-gap-1 u-mt-1">${nousOrigNum > 0 ? `<span class="deal-orig-price">$${nousOrigNum < 0.01 ? nousOrigNum.toFixed(4) : nousOrigNum.toFixed(2)}</span>` : ''}<span class="deal-discount-badge">-${Math.round(Number(m.discount_pct))}%</span></div>`
+          : '';
+        const nousCostStr = `<div class="u-d-flex u-flex-col u-items-end">${baseNousStr}${dealSuffix}</div>`;
         const orCostStr = formatCost(orVal, eff.isFree, bothValid && orVal < nousVal, 'u-s-dd4993', 'OpenRouter');
 
         let provBadges = [];
@@ -6604,6 +6718,9 @@
 
         let capTags = [];
         const cidLower = (m.canonical_id || '').toLowerCase();
+        if (m.is_deal && Number(m.discount_pct || 0) >= 5) capTags.push(`<span class="deal-discount-badge">-${Math.round(Number(m.discount_pct))}%</span>`);
+        if (m.zdr_available) capTags.push('<span class="cap-tag cap-zdr" title="Zero Data Retention">ZDR</span>');
+        if (m.is_open_weight) capTags.push('<span class="cap-tag cap-openweight" title="Modelo Open-Weight">Aberto</span>');
         if (eff.isFree) capTags.push('<span class="badge-free-tier">Grátis (:free)</span>');
         if (m.is_multimodal) capTags.push('<span class="cap-tag cap-vision">' + uiIcon('eye', 'icon-xs') + ' Visão</span>');
         if (m.supports_caching) capTags.push('<span class="cap-tag cap-caching">' + uiIcon('zap', 'icon-xs') + ' Cache</span>');
@@ -8993,7 +9110,14 @@ interval_minutes = ${getNum('cfg-obsidian-interval-min', 30)}
 
       const subEl = document.getElementById('finops-period-subtitle');
       if (subEl && pData.label) {
-        subEl.innerText = `Métricas reais extraídas do SQLite • ${pData.label}`;
+        const mainEl = subEl.querySelector('.stat-stack-main');
+        const subLineEl = subEl.querySelector('.stat-stack-sub');
+        if (mainEl && subLineEl) {
+          mainEl.innerText = 'Estimativa local no SQLite';
+          subLineEl.innerText = pData.label;
+        } else {
+          subEl.innerText = `Estimativa local no SQLite — ${pData.label}`;
+        }
       }
 
       const tEl = document.getElementById('tokens-today');
@@ -9019,7 +9143,7 @@ interval_minutes = ${getNum('cfg-obsidian-interval-min', 30)}
         const cPct = Math.max(0, 100 - lPct);
         const lText = document.getElementById('local-share-text');
         const lBar = document.getElementById('local-share-bar');
-        if (lText) lText.innerText = `${lPct}% Local (Silício $0) / ${cPct}% Cloud`;
+        if (lText) lText.innerText = `${lPct}% Local ($0) / ${cPct}% Nuvem`;
         if (lBar) lBar.style.width = `${lPct}%`;
       }
 

@@ -130,26 +130,35 @@
         if (p.evolution_breakdown) {
           const b = p.evolution_breakdown;
           const factsCount = Number(b.memories_stable || 0) + Number(b.memories_evolving || 0);
-          const notesCount = Number(b.obsidian_raw || 0) + Number(b.obsidian_wiki || 0);
+          const wikiCount = Number(b.obsidian_wiki || 0);
+          const rawCount = Number(b.obsidian_raw || 0);
           const graphCount = Number(b.ladybug_nodes || 0);
-          const memTotal = Math.max(1, factsCount + notesCount + graphCount);
+          const memTotal = Math.max(1, factsCount + wikiCount + rawCount + graphCount);
 
           const fBar = document.getElementById('home-mem-facts-bar');
           const nBar = document.getElementById('home-mem-notes-bar');
           const gBar = document.getElementById('home-mem-graph-bar');
+          const rBar = document.getElementById('home-mem-raw-bar');
           if (fBar) fBar.style.width = `${Math.round((factsCount / memTotal) * 100)}%`;
-          if (nBar) nBar.style.width = `${Math.round((notesCount / memTotal) * 100)}%`;
+          if (nBar) nBar.style.width = `${Math.round((wikiCount / memTotal) * 100)}%`;
           if (gBar) gBar.style.width = `${Math.max(4, Math.round((graphCount / memTotal) * 100))}%`;
+          if (rBar) rBar.style.width = rawCount > 0 ? `${Math.max(3, Math.round((rawCount / memTotal) * 100))}%` : '0%';
 
           const fLbl = document.getElementById('home-mem-facts-lbl');
           const nLbl = document.getElementById('home-mem-notes-lbl');
           const gLbl = document.getElementById('home-mem-graph-lbl');
+          const rLeg = document.getElementById('home-mem-raw-leg');
+          const rLbl = document.getElementById('home-mem-raw-lbl');
           if (fLbl) fLbl.textContent = `${factsCount} fatos`;
-          if (nLbl) nLbl.textContent = `${notesCount} notas`;
+          if (nLbl) nLbl.textContent = `${wikiCount} notas`;
           if (gLbl) gLbl.textContent = `${graphCount} conexões`;
+          if (rLeg && rLbl) {
+            rLeg.classList.toggle('is-hidden', rawCount <= 0);
+            rLbl.textContent = `${rawCount} brutas`;
+          }
 
           if (typeof window.updateHomeConstellationData === 'function') {
-            window.updateHomeConstellationData({ factsCount, notesCount, graphCount });
+            window.updateHomeConstellationData({ factsCount, notesCount: wikiCount, graphCount, rawCount });
           }
         }
 
@@ -512,17 +521,25 @@
         }
       }
 
-      // Hipocampo L3 & Armazenamento ReFS
+      // Hipocampo L3 & Armazenamento ReFS (Empilhado em 2 linhas, sem quebra com bullet)
       if (data.memory_l3) {
         const m3 = data.memory_l3;
-        const partEl = document.getElementById('l3-partitions-stat');
-        if (partEl) partEl.innerText = `${m3.stable_count || 0} STABLE / ${m3.evolving_count || 0} EVOLV`;
+        const setStackedVal = (containerId, mainText, subText) => {
+          const el = document.getElementById(containerId);
+          if (!el) return;
+          const mainEl = el.querySelector('.stat-stack-main');
+          const subEl = el.querySelector('.stat-stack-sub');
+          if (mainEl && subEl) {
+            mainEl.innerText = mainText;
+            subEl.innerText = subText;
+          } else {
+            el.innerText = `${mainText} / ${subText}`;
+          }
+        };
 
-        const lbEl = document.getElementById('ladybug-nodes');
-        if (lbEl) lbEl.innerText = `${m3.ladybug_nodes || 0} nós • ${m3.ladybug_edges || 0} arestas`;
-
-        const obsEl = document.getElementById('obsidian-vault-stat');
-        if (obsEl) obsEl.innerText = `${m3.obsidian_raw_count || 0} raw • ${m3.obsidian_wiki_count || 0} wiki`;
+        setStackedVal('l3-partitions-stat', `${m3.stable_count || 0} estáveis`, `${m3.evolving_count || 0} em evolução`);
+        setStackedVal('ladybug-nodes', `${m3.ladybug_nodes || 0} nós`, `${m3.ladybug_edges || 0} conexões`);
+        setStackedVal('obsidian-vault-stat', `${m3.obsidian_wiki_count || 0} wiki`, `${m3.obsidian_raw_count || 0} brutas (raw/)`);
 
         const sizeBadge = document.getElementById('sqlite-vault-size-badge');
         if (sizeBadge && m3.sqlite_size_mb !== undefined) {
@@ -578,6 +595,21 @@
         if (taskEl && act.last_task) {
           taskEl.innerText = act.last_task;
           taskEl.title = act.last_task;
+        }
+        const taskAtEl = document.getElementById('act-last-task-at');
+        if (taskAtEl) {
+          let relText = '';
+          if (act.last_task_at) {
+            const parsedTs = Date.parse(act.last_task_at);
+            if (Number.isFinite(parsedTs)) {
+              const diffMin = Math.max(0, Math.round((Date.now() - parsedTs) / 60000));
+              if (diffMin < 2) relText = '• agora';
+              else if (diffMin < 60) relText = `• há ${diffMin} min`;
+              else if (diffMin < 1440) relText = `• há ${Math.round(diffMin / 60)}h`;
+              else relText = `• há ${Math.round(diffMin / 1440)}d`;
+            }
+          }
+          taskAtEl.innerText = relText;
         }
         const modEl = document.getElementById('act-last-model');
         if (modEl && act.last_model) modEl.innerText = act.last_model;

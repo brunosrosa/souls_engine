@@ -74,25 +74,26 @@
     }
 
     function syncUiModeControls(resolved) {
-      const btnSimple = document.getElementById('btn-ui-mode-simple');
-      const btnAdvanced = document.getElementById('btn-ui-mode-advanced');
-      const slider = document.getElementById('ui-mode-slider');
-      if (btnSimple) {
-        const active = resolved === 'simple';
-        btnSimple.classList.toggle('is-active', active);
-        btnSimple.setAttribute('aria-pressed', active ? 'true' : 'false');
+      const toggleBtn = document.getElementById('btn-ui-mode-toggle');
+      const lbl = document.getElementById('ui-mode-toggle-label');
+      const iconUse = document.getElementById('ui-mode-toggle-icon-use');
+      const isAdv = resolved === 'advanced';
+      if (toggleBtn) {
+        toggleBtn.classList.toggle('is-advanced', isAdv);
+        toggleBtn.setAttribute('aria-pressed', isAdv ? 'true' : 'false');
+        toggleBtn.title = isAdv
+          ? 'Modo Avançado ativo (Laboratório liberado) — clique para voltar ao modo Essencial'
+          : 'Modo Essencial ativo — clique para revelar Laboratório e controles avançados';
       }
-      if (btnAdvanced) {
-        const active = resolved === 'advanced';
-        btnAdvanced.classList.toggle('is-active', active);
-        btnAdvanced.setAttribute('aria-pressed', active ? 'true' : 'false');
-      }
-      const activeBtn = resolved === 'advanced' ? btnAdvanced : btnSimple;
-      if (slider && activeBtn && activeBtn.offsetWidth > 0) {
-        slider.style.width = activeBtn.offsetWidth + 'px';
-        slider.style.transform = `translateX(${activeBtn.offsetLeft - 2}px)`;
-      }
+      if (lbl) lbl.textContent = isAdv ? 'Avançado' : 'Essencial';
+      if (iconUse) iconUse.setAttribute('href', isAdv ? '#icon-cpu' : '#icon-sparkles');
     }
+
+    function toggleSoulsUiMode() {
+      const next = getSoulsUiMode() === 'advanced' ? 'simple' : 'advanced';
+      return setSoulsUiMode(next);
+    }
+    window.toggleSoulsUiMode = toggleSoulsUiMode;
 
     function updateContextualSubnavVisibility(tabId, uiMode) {
       const resolvedTab = tabId || getCurrentActiveTabId();

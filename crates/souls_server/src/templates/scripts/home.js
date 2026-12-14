@@ -7,6 +7,23 @@
     let homeModelPickerCatalog = { cloud: [], local: [], authedSlugs: new Set() };
     let homeModelActiveTab = 'all';
     let homeModelKbdIdx = 0;
+    let homeCmdMatches = [];
+    let homeCmdAcIdx = 0;
+
+    const HOME_QUICK_COMMANDS = [
+      { cmd: 'trocar modelo', hint: 'Escolher assistente padrão, favoritos e ofertas', run: () => openHomeModelPickerModal() },
+      { cmd: 'ver ofertas na nuvem', hint: 'Filtrar modelos com desconto ativo (ex.: -80%)', run: () => { if (typeof switchTab === 'function') switchTab('tab-local'); if (typeof switchLocalSubtab === 'function') switchLocalSubtab('cloud'); if (typeof setCloudProviderFilter === 'function') setTimeout(() => setCloudProviderFilter('deals'), 80); } },
+      { cmd: 'abrir cloud arena', hint: 'Comparar preços, benchmarks e projeção mensal', run: () => { if (typeof switchTab === 'function') switchTab('tab-local'); if (typeof switchLocalSubtab === 'function') switchLocalSubtab('cloud'); } },
+      { cmd: 'modelos sem retenção zdr', hint: 'Filtrar rotas Zero Data Retention na nuvem', run: () => { if (typeof switchTab === 'function') switchTab('tab-local'); if (typeof switchLocalSubtab === 'function') switchLocalSubtab('cloud'); if (typeof setCloudProviderFilter === 'function') setTimeout(() => setCloudProviderFilter('zdr'), 80); } },
+      { cmd: 'sincronizar tarifas', hint: 'Atualizar catálogo, ofertas e benchmarks agora', run: () => { if (typeof switchTab === 'function') switchTab('tab-local'); if (typeof switchLocalSubtab === 'function') switchLocalSubtab('cloud'); if (typeof syncCloudArena === 'function') syncCloudArena(); } },
+      { cmd: 'nova pesquisa', hint: 'Abrir Pesquisa Profunda com plano editável', run: () => { if (typeof switchTab === 'function') switchTab('tab-research'); } },
+      { cmd: 'abrir minha vida', hint: 'Agenda, e-mails, tarefas e resumo diário Google', run: () => { if (typeof switchTab === 'function') switchTab('tab-google-hub'); } },
+      { cmd: 'ver aprovações', hint: 'Revisar ações pendentes antes do envio', run: () => { if (typeof switchTab === 'function') switchTab('tab-agent-inbox'); } },
+      { cmd: 'abrir configurações', hint: 'Personalizar voz, perfil padrão e hardware', run: () => { if (typeof switchTab === 'function') switchTab('tab-settings'); } },
+      { cmd: 'alternar modo avançado', hint: 'Revelar ou ocultar o grupo Laboratório', run: () => { if (typeof toggleSoulsUiMode === 'function') toggleSoulsUiMode(); } },
+      { cmd: 'abrir conexões', hint: 'Conectar Conta Google e chaves de IA', run: () => { if (typeof switchTab === 'function') switchTab('tab-connections'); } },
+      { cmd: 'saúde do pc', hint: 'Ver temperatura, memória livre e tarefas em espera', run: () => { if (typeof togglePcHealthPopover === 'function') togglePcHealthPopover(); } }
+    ];
 
     let homeVoiceLines = [];
     let homeVoiceIdx = 0;
@@ -14,7 +31,7 @@
     let homeVoiceTypeTimer = null;
 
     const HOME_CONSTEL_PTS = [];
-    let homeConstelCounts = { facts: 0, notes: 0, graph: 0 };
+    let homeConstelCounts = { facts: 0, notes: 0, graph: 0, raw: 0 };
     let homeConstelRafStarted = false;
     window._soulsTempHistory = window._soulsTempHistory || [];
 
@@ -277,17 +294,71 @@
       }
     }
 
+    function updateHomeCommandAutocomplete() {
+      const input = document.getElementById('home-quick-input');
+      const ghost = document.getElementById('home-quick-ghost');
+      const box = document.getElementById('home-cmd-autocomplete');
+      if (!input || !box) return;
+
+      if (homeQuickMode !== 'cmd') {
+        homeCmdMatches = [];
+        box.classList.add('is-hidden');
+        box.innerHTML = '';
+        if (ghost) {
+          ghost.textContent = '';
+          ghost.classList.add('is-hidden');
+        }
+        return;
+      }
+
+      const raw = input.value || '';
+      const q = raw.trim().toLowerCase();
+      homeCmdMatches = q
+        ? HOME_QUICK_COMMANDS.filter((c) => c.cmd.includes(q) || c.hint.toLowerCase().includes(q))
+        : HOME_QUICK_COMMANDS.slice(0, 6);
+
+      if (homeCmdAcIdx >= homeCmdMatches.length) homeCmdAcIdx = 0;
+
+      if (ghost) {
+        const prefixMatch = q
+          ? homeCmdMatches.find((c) => c.cmd.startsWith(q) && c.cmd.length > q.length)
+          : null;
+        if (prefixMatch && raw === raw.trimStart()) {
+          ghost.textContent = raw + prefixMatch.cmd.slice(q.length);
+          ghost.classList.remove('is-hidden');
+        } else {
+          ghost.textContent = '';
+          ghost.classList.add('is-hidden');
+        }
+      }
+
+      const focused = document.activeElement === input;
+      if ((!focused && !q) || homeCmdMatches.length === 0) {
+        box.classList.add('is-hidden');
+        box.innerHTML = '';
+        return;
+      }
+
+      box.innerHTML = homeCmdMatches.slice(0, 6).map((c, idx) => `
+        <button type="button" class="home-cmd-ac-item ${idx === homeCmdAcIdx ? 'is-active' : ''}" role="option" data-cmd-ac-idx="${idx}">
+          <span class="home-cmd-ac-name">${escHome(c.cmd)}</span>
+          <span class="home-cmd-ac-hint">${escHome(c.hint)}</span>
+        </button>
+      `).join('') + '<div class="home-cmd-ac-foot"><span><kbd class="kbd-chip">Tab</kbd> completar</span><span><kbd class="kbd-chip">Enter</kbd> executar</span></div>';
+      box.classList.remove('is-hidden');
+    }
+
     function setHomeQuickMode(nextMode) {
       homeQuickMode = ['note', 'research', 'cmd'].includes(nextMode) ? nextMode : 'note';
       const placeholders = {
         note: 'Anote uma ideia ou tarefa...',
         research: 'O que você quer pesquisar hoje?',
-        cmd: 'Buscar ação ou aba (Ctrl+K)...'
+        cmd: 'Digite um comando (ex.: ver ofertas, trocar modelo)...'
       };
       const labels = {
         note: 'Salvar nota',
         research: 'Iniciar pesquisa',
-        cmd: 'Abrir comandos'
+        cmd: 'Executar'
       };
       const icons = {
         note: '#icon-edit',
@@ -314,6 +385,7 @@
           glyph.classList.remove('is-swapping');
         }, 120);
       }
+      updateHomeCommandAutocomplete();
     }
 
     function spawnHomeMemoryStar() {
@@ -400,6 +472,15 @@
       const text = input.value.trim();
 
       if (homeQuickMode === 'cmd') {
+        const q = text.toLowerCase();
+        const picked = homeCmdMatches[homeCmdAcIdx]
+          || HOME_QUICK_COMMANDS.find((c) => c.cmd === q || c.cmd.startsWith(q));
+        if (picked && text) {
+          input.value = '';
+          updateHomeCommandAutocomplete();
+          picked.run();
+          return;
+        }
         if (typeof window.openCommandPalette === 'function') {
           window.openCommandPalette();
           const palInput = document.getElementById('cmd-palette-input');
@@ -617,6 +698,8 @@
 
       const heroCountEl = document.getElementById('home-hero-approvals-num');
       if (heroCountEl) heroCountEl.textContent = String(count);
+      const heroPill = document.getElementById('home-greeting-inbox-pill');
+      if (heroPill) heroPill.classList.toggle('has-pending', count > 0);
 
       const banner = document.getElementById('home-inline-approval');
       if (count <= 0) {
@@ -764,18 +847,40 @@
       const wrap = document.getElementById('home-model-recents-wrap');
       const row = document.getElementById('home-model-recents-row');
       if (!wrap || !row) return;
-      const recents = getRecentModelsList();
-      if (recents.length === 0) {
+
+      const combined = [];
+      const seen = new Set();
+      const topFinops = (window.cachedHermesFinops && Array.isArray(window.cachedHermesFinops.by_model))
+        ? [...window.cachedHermesFinops.by_model].sort((a, b) => Number(b.calls || 0) - Number(a.calls || 0)).slice(0, 3)
+        : [];
+      topFinops.forEach((m) => {
+        const id = String(m.model_id || '').trim();
+        if (!id || seen.has(id)) return;
+        seen.add(id);
+        combined.push({ id, provider: m.billing_provider || 'nous', calls: Number(m.calls || 0) });
+      });
+
+      getRecentModelsList().forEach((item) => {
+        if (!item || !item.id || seen.has(item.id)) return;
+        seen.add(item.id);
+        combined.push({ id: item.id, provider: item.provider || 'nous', calls: 0 });
+      });
+
+      const top3 = combined.slice(0, 3);
+      if (top3.length === 0) {
         wrap.classList.add('is-hidden');
         row.innerHTML = '';
         return;
       }
       wrap.classList.remove('is-hidden');
-      row.innerHTML = recents.map((item) => `
-        <button type="button" class="home-recent-model-chip" data-pick-home-model="${escHome(item.id)}" data-pick-home-provider="${escHome(item.provider || 'nous')}" title="Selecionar modelo recente">
-          <span>&#128338; ${escHome(item.id)}</span>
-        </button>
-      `).join('');
+      row.innerHTML = top3.map((item) => {
+        const countTag = item.calls > 0 ? ` <em class="u-text-muted">(${item.calls}×)</em>` : '';
+        return `
+          <button type="button" class="home-recent-model-chip" data-pick-home-model="${escHome(item.id)}" data-pick-home-provider="${escHome(item.provider || 'nous')}" title="Selecionar modelo em 1 clique">
+            <span>&#128338; ${escHome(item.id)}${countTag}</span>
+          </button>
+        `;
+      }).join('');
     }
 
     function renderHomeModelPickerList(filterQuery = '') {
@@ -795,21 +900,37 @@
         const cid = m.canonical_id || '';
         const gws = Array.isArray(m.available_gateways) ? m.available_gateways : [m.provider || 'nous'];
         const preferredProv = gws.find((g) => authed.has(String(g).toLowerCase())) || m.provider || 'nous';
-        const cost = m.is_free ? 'Gratuito' : (Number.isFinite(Number(m.blended_cost)) ? `$${Number(m.blended_cost).toFixed(2)}/1M` : '--');
+        const blendedNum = Number(m.blended_cost);
+        const cost = m.is_free ? 'Gratuito' : (Number.isFinite(blendedNum) ? `$${blendedNum < 0.01 ? blendedNum.toFixed(4) : blendedNum.toFixed(2)}/1M` : '--');
+        const origNum = Number(m.nous_original_blended);
+        const origCost = (m.is_deal && Number.isFinite(origNum) && origNum > 0)
+          ? `$${origNum < 0.01 ? origNum.toFixed(4) : origNum.toFixed(2)}`
+          : null;
+        const discountPct = Number(m.discount_pct || 0);
+        const isDeal = Boolean(m.is_deal && discountPct >= 5);
         return {
           id: cid,
+          displayName: m.display_name || cid,
           kind: 'cloud',
           provider: preferredProv,
           providerLabel: preferredProv,
-          tag: favorites.has(cid) ? 'Favorito' : (m.pareto_tag || 'Recomendado'),
+          tag: favorites.has(cid) ? 'Favorito' : (isDeal ? `Oferta -${Math.round(discountPct)}%` : (m.pareto_tag || 'Recomendado')),
           cost,
+          origCost,
+          discountPct,
+          isDeal,
+          isZdr: Boolean(m.zdr_available),
+          isOpenWeight: Boolean(m.is_open_weight),
           isLocal: false,
           isCur: cid === currentModel,
           isFav: favorites.has(cid),
-          searchable: `${cid} ${m.display_name || ''} ${m.provider || ''} ${preferredProv}`.toLowerCase(),
-          matchesAuthed: authed.size === 0 || favorites.has(cid) || gws.some((g) => authed.has(String(g).toLowerCase())) || cid === currentModel
+          searchable: `${cid} ${m.display_name || ''} ${m.developer || ''} ${m.provider || ''} ${preferredProv} ${isDeal ? 'oferta desconto deal' : ''} ${m.zdr_available ? 'zdr privacidade' : ''} ${m.is_open_weight ? 'aberto open-weight' : ''}`.toLowerCase(),
+          matchesAuthed: authed.size === 0 || favorites.has(cid) || isDeal || gws.some((g) => authed.has(String(g).toLowerCase())) || cid === currentModel
         };
       }).filter((m) => m.matchesAuthed);
+
+      const dealsCountEl = document.getElementById('home-deals-tab-count');
+      if (dealsCountEl) dealsCountEl.textContent = String(cloudItems.filter((m) => m.isDeal).length);
 
       const localItems = (homeModelPickerCatalog.local || []).map((m) => {
         const id = m.name || m.model || '';
@@ -817,11 +938,17 @@
         const sz = m.size_mb ? `${(Number(m.size_mb) / 1024).toFixed(1)} GB` : '';
         return {
           id,
+          displayName: id,
           kind: 'local',
           provider: 'custom',
           providerLabel: `${hw}${sz ? ' · ' + sz : ''}`,
           tag: 'No seu PC',
           cost: '$0 local',
+          origCost: null,
+          discountPct: 0,
+          isDeal: false,
+          isZdr: true,
+          isOpenWeight: true,
           isLocal: true,
           isCur: id === currentModel,
           isFav: favorites.has(id),
@@ -830,25 +957,51 @@
       });
 
       const allCombined = [...cloudItems, ...localItems];
+      if (currentModel && !allCombined.some((m) => m.isCur)) {
+        allCombined.unshift({
+          id: currentModel,
+          displayName: currentModel,
+          kind: 'cloud',
+          provider: String(window.currentHermesMasterProvider || 'nous'),
+          providerLabel: String(window.currentHermesMasterProvider || 'nous'),
+          tag: 'Padrão atual',
+          cost: 'Ativo',
+          origCost: null,
+          discountPct: 0,
+          isDeal: false,
+          isZdr: false,
+          isOpenWeight: false,
+          isLocal: false,
+          isCur: true,
+          isFav: favorites.has(currentModel),
+          searchable: currentModel.toLowerCase()
+        });
+      }
+
       const byTab = allCombined.filter((m) => {
         if (homeModelActiveTab === 'favorites') return m.isFav;
+        if (homeModelActiveTab === 'deals') return m.isDeal;
         if (homeModelActiveTab === 'cloud') return m.kind === 'cloud';
         if (homeModelActiveTab === 'local') return m.kind === 'local';
         return true;
       }).filter((m) => !q || m.searchable.includes(q));
 
-      // Pin active model at top, then favorites, then rest
+      // Pin active model at top, then favorites, then deals
       byTab.sort((a, b) => {
         if (a.isCur !== b.isCur) return a.isCur ? -1 : 1;
         if (a.isFav !== b.isFav) return a.isFav ? -1 : 1;
+        if (a.isDeal !== b.isDeal) return a.isDeal ? -1 : 1;
+        if (a.isDeal && b.isDeal) return b.discountPct - a.discountPct;
         return 0;
       });
 
-      const sliced = byTab.slice(0, 28);
+      const sliced = byTab.slice(0, 36);
       if (sliced.length === 0) {
         const msg = homeModelActiveTab === 'favorites'
           ? 'Você ainda não favoritou nenhum modelo — clique na estrela ★ ao lado de qualquer modelo.'
-          : 'Nenhum modelo encontrado para esse filtro.';
+          : (homeModelActiveTab === 'deals'
+            ? 'Nenhuma oferta promocional detectada na última sincronização. Clique em Sincronizar Tarifas na Cloud Arena.'
+            : 'Nenhum modelo encontrado para esse filtro.');
         listEl.innerHTML = `<div class="home-section-sub">${msg}</div>`;
         homeModelKbdIdx = 0;
         return;
@@ -856,7 +1009,12 @@
 
       if (homeModelKbdIdx >= sliced.length) homeModelKbdIdx = 0;
 
-      const renderRow = (m, idx) => `
+      const renderRow = (m, idx) => {
+        const dealHtml = m.isDeal
+          ? `<span class="deal-discount-badge">-${Math.round(m.discountPct)}%</span>${m.origCost ? `<span class="deal-orig-price">${escHome(m.origCost)}</span>` : ''}`
+          : '';
+        const zdrHtml = (m.isZdr && !m.isLocal) ? '<span class="cap-tag cap-zdr" title="Zero Data Retention">ZDR</span>' : '';
+        return `
         <div class="home-model-opt-row ${m.isCur ? 'is-selected' : ''} ${idx === homeModelKbdIdx ? 'is-kbd-focus' : ''}" data-model-row-idx="${idx}">
           <button type="button" class="home-model-fav-btn ${m.isFav ? 'is-fav' : ''}" data-toggle-fav-model="${escHome(m.id)}" aria-label="${m.isFav ? 'Remover dos favoritos' : 'Salvar nos favoritos'}" aria-pressed="${m.isFav ? 'true' : 'false'}" title="${m.isFav ? 'Remover favorito' : 'Favoritar modelo'}">${m.isFav ? '★' : '☆'}</button>
           <button type="button" class="home-model-opt-main" data-pick-home-model="${escHome(m.id)}" data-pick-home-provider="${escHome(m.provider)}">
@@ -865,12 +1023,14 @@
               <div class="home-model-opt-sub">${escHome(m.providerLabel)} &bull; ${escHome(m.tag)}</div>
             </div>
             <div class="home-model-opt-right">
+              ${dealHtml}${zdrHtml}
               <span class="home-model-opt-badge ${m.isCur ? 'is-cur' : (m.isLocal ? 'is-local' : '')}">${m.isCur ? 'Padrão atual' : escHome(m.tag)}</span>
               <span class="home-model-opt-cost ${m.isLocal ? 'u-text-green' : ''}">${escHome(m.cost)}</span>
             </div>
           </button>
         </div>
       `;
+      };
 
       let html = '';
       if (homeModelActiveTab === 'all') {
@@ -922,7 +1082,7 @@
 
       try {
         const [cloudRes, localRes] = await Promise.allSettled([
-          fetch('/api/v1/cloud/models?limit=40'),
+          fetch('/api/v1/cloud/models?limit=500'),
           fetch('/api/v1/models/local')
         ]);
 
@@ -1006,12 +1166,14 @@
       const facts = Math.max(0, homeConstelCounts.facts || 0);
       const notes = Math.max(0, homeConstelCounts.notes || 0);
       const graph = Math.max(0, homeConstelCounts.graph || 0);
-      const total = Math.max(1, facts + notes + graph);
+      const raw = Math.max(0, homeConstelCounts.raw || 0);
+      const total = Math.max(1, facts + notes + graph + raw);
 
       const groups = [
         [facts, '#22D3EE'],
         [notes, '#818CF8'],
-        [graph, '#2DD4BF']
+        [graph, '#2DD4BF'],
+        [raw, '#F59E0B']
       ];
       groups.forEach(([count, col]) => {
         const k = count > 0 ? Math.max(2, Math.round(42 * count / total)) : 0;
@@ -1084,15 +1246,17 @@
       requestAnimationFrame(drawHomeConstellationFrame);
     }
 
-    function updateHomeConstellationData({ factsCount, notesCount, graphCount }) {
+    function updateHomeConstellationData({ factsCount, notesCount, graphCount, rawCount }) {
       const nextFacts = Number(factsCount || 0);
       const nextNotes = Number(notesCount || 0);
       const nextGraph = Number(graphCount || 0);
+      const nextRaw = Number(rawCount || 0);
       const changed = HOME_CONSTEL_PTS.length === 0
         || nextFacts !== homeConstelCounts.facts
         || nextNotes !== homeConstelCounts.notes
-        || nextGraph !== homeConstelCounts.graph;
-      homeConstelCounts = { facts: nextFacts, notes: nextNotes, graph: nextGraph };
+        || nextGraph !== homeConstelCounts.graph
+        || nextRaw !== homeConstelCounts.raw;
+      homeConstelCounts = { facts: nextFacts, notes: nextNotes, graph: nextGraph, raw: nextRaw };
       if (changed) rebuildConstellationPoints();
       if (!homeConstelRafStarted) {
         homeConstelRafStarted = true;
@@ -1192,16 +1356,69 @@
       if (quickInput) {
         quickInput.addEventListener('focus', () => {
           if (soulCore) soulCore.classList.add('is-listening');
+          updateHomeCommandAutocomplete();
         });
         quickInput.addEventListener('blur', () => {
           if (soulCore) soulCore.classList.remove('is-listening');
+          setTimeout(() => {
+            const box = document.getElementById('home-cmd-autocomplete');
+            if (box && document.activeElement !== quickInput && !box.contains(document.activeElement)) {
+              box.classList.add('is-hidden');
+            }
+          }, 140);
+        });
+        quickInput.addEventListener('input', () => {
+          homeCmdAcIdx = 0;
+          updateHomeCommandAutocomplete();
         });
         quickInput.addEventListener('keydown', (e) => {
+          if (homeQuickMode === 'cmd' && !e.shiftKey && e.key === 'Tab') {
+            if (homeCmdMatches.length > 0) {
+              e.preventDefault();
+              const pick = homeCmdMatches[homeCmdAcIdx] || homeCmdMatches[0];
+              if (pick && quickInput.value.trim().toLowerCase() !== pick.cmd) {
+                quickInput.value = pick.cmd;
+                updateHomeCommandAutocomplete();
+                return;
+              }
+            }
+          }
+          if (homeQuickMode === 'cmd' && homeCmdMatches.length > 0) {
+            if (e.key === 'ArrowDown') {
+              e.preventDefault();
+              homeCmdAcIdx = (homeCmdAcIdx + 1) % Math.min(6, homeCmdMatches.length);
+              updateHomeCommandAutocomplete();
+              return;
+            }
+            if (e.key === 'ArrowUp') {
+              e.preventDefault();
+              const maxLen = Math.min(6, homeCmdMatches.length);
+              homeCmdAcIdx = (homeCmdAcIdx - 1 + maxLen) % maxLen;
+              updateHomeCommandAutocomplete();
+              return;
+            }
+          }
           if (e.key === 'Tab') {
             e.preventDefault();
             const order = ['note', 'research', 'cmd'];
             const idx = order.indexOf(homeQuickMode);
             setHomeQuickMode(order[(idx + 1) % order.length]);
+          }
+        });
+      }
+
+      const acBox = document.getElementById('home-cmd-autocomplete');
+      if (acBox) {
+        acBox.addEventListener('mousedown', (e) => {
+          const item = e.target.closest('[data-cmd-ac-idx]');
+          if (!item) return;
+          e.preventDefault();
+          const idx = Number(item.getAttribute('data-cmd-ac-idx'));
+          const chosen = homeCmdMatches[idx];
+          if (chosen) {
+            if (quickInput) quickInput.value = '';
+            acBox.classList.add('is-hidden');
+            chosen.run();
           }
         });
       }

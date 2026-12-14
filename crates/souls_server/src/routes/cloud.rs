@@ -132,6 +132,9 @@ pub async fn cloud_ranked_models_handler(
             cm.supports_tools,
             cm.supports_structured_outputs,
             cm.supports_caching,
+            cm.is_open_weight,
+            cm.is_moderated,
+            cm.zdr_available,
             de.composite_score as score,
             de.task_blended_cost,
             de.roi_index,
@@ -154,6 +157,9 @@ pub async fn cloud_ranked_models_handler(
             (SELECT prompt_price_per_m FROM pricing_telemetry_snapshots pts WHERE pts.canonical_id = de.canonical_id AND pts.source = 'nous_portal' ORDER BY pts.recorded_at DESC, pts.id DESC LIMIT 1) as nous_prompt_price,
             (SELECT completion_price_per_m FROM pricing_telemetry_snapshots pts WHERE pts.canonical_id = de.canonical_id AND pts.source = 'nous_portal' ORDER BY pts.recorded_at DESC, pts.id DESC LIMIT 1) as nous_completion_price,
             (SELECT cache_read_price_per_m FROM pricing_telemetry_snapshots pts WHERE pts.canonical_id = de.canonical_id AND pts.source = 'nous_portal' ORDER BY pts.recorded_at DESC, pts.id DESC LIMIT 1) as nous_cache_price,
+            (SELECT original_prompt_price_per_m FROM pricing_telemetry_snapshots pts WHERE pts.canonical_id = de.canonical_id AND pts.source = 'nous_portal' ORDER BY pts.recorded_at DESC, pts.id DESC LIMIT 1) as nous_original_prompt_price,
+            (SELECT original_completion_price_per_m FROM pricing_telemetry_snapshots pts WHERE pts.canonical_id = de.canonical_id AND pts.source = 'nous_portal' ORDER BY pts.recorded_at DESC, pts.id DESC LIMIT 1) as nous_original_completion_price,
+            (SELECT discount_pct FROM pricing_telemetry_snapshots pts WHERE pts.canonical_id = de.canonical_id AND pts.source = 'nous_portal' ORDER BY pts.recorded_at DESC, pts.id DESC LIMIT 1) as nous_discount_pct,
             (SELECT prompt_price_per_m FROM pricing_telemetry_snapshots pts WHERE pts.canonical_id = de.canonical_id AND pts.source = 'openrouter_market' ORDER BY pts.recorded_at DESC, pts.id DESC LIMIT 1) as or_prompt_price,
             (SELECT completion_price_per_m FROM pricing_telemetry_snapshots pts WHERE pts.canonical_id = de.canonical_id AND pts.source = 'openrouter_market' ORDER BY pts.recorded_at DESC, pts.id DESC LIMIT 1) as or_completion_price,
             (SELECT cache_read_price_per_m FROM pricing_telemetry_snapshots pts WHERE pts.canonical_id = de.canonical_id AND pts.source = 'openrouter_market' ORDER BY pts.recorded_at DESC, pts.id DESC LIMIT 1) as or_cache_price,
@@ -248,11 +254,17 @@ pub async fn cloud_ranked_models_handler(
         let supports_tools: i64 = r.try_get("supports_tools").unwrap_or(0);
         let supports_structured_outputs: i64 = r.try_get("supports_structured_outputs").unwrap_or(0);
         let supports_caching: i64 = r.try_get("supports_caching").unwrap_or(0);
+        let is_open_weight: i64 = r.try_get("is_open_weight").unwrap_or(0);
+        let is_moderated: i64 = r.try_get("is_moderated").unwrap_or(0);
+        let zdr_available: i64 = r.try_get("zdr_available").unwrap_or(0);
         let has_nous: i64 = r.try_get("has_nous").unwrap_or(0);
         let has_openrouter: i64 = r.try_get("has_openrouter").unwrap_or(0);
         let nous_prompt_price: Option<f64> = r.try_get("nous_prompt_price").ok();
         let nous_completion_price: Option<f64> = r.try_get("nous_completion_price").ok();
         let nous_cache_price: Option<f64> = r.try_get("nous_cache_price").ok();
+        let nous_original_prompt_price: Option<f64> = r.try_get("nous_original_prompt_price").ok();
+        let nous_original_completion_price: Option<f64> = r.try_get("nous_original_completion_price").ok();
+        let nous_discount_pct: Option<f64> = r.try_get("nous_discount_pct").ok();
         let or_prompt_price: Option<f64> = r.try_get("or_prompt_price").ok();
         let or_completion_price: Option<f64> = r.try_get("or_completion_price").ok();
         let or_cache_price: Option<f64> = r.try_get("or_cache_price").ok();
@@ -299,6 +311,21 @@ pub async fn cloud_ranked_models_handler(
             }
         };
         let nous_blended = compute_blended(nous_prompt_price, nous_completion_price, nous_cache_price, 0.20);
+        let nous_original_blended = compute_blended(
+            nous_original_prompt_price,
+            nous_original_completion_price,
+            nous_original_prompt_price.map(|p| p * 0.20),
+            0.20,
+        );
+        let discount_pct = nous_discount_pct
+            .filter(|d| d.is_finite() && *d >= 1.0)
+            .or_else(|| match (nous_original_blended, nous_blended) {
+                (Some(orig), Some(cur)) if orig > 0.0 && cur < orig * 0.99 => {
+                    Some((((orig - cur) / orig) * 100.0 * 10.0).round() / 10.0)
+                }
+                _ => None,
+            });
+        let is_deal = discount_pct.unwrap_or(0.0) >= 5.0;
         let or_blended = compute_blended(or_prompt_price, or_completion_price, or_cache_price, 0.25);
         let effective_blended = if is_free_id {
             0.0
@@ -346,7 +373,15 @@ pub async fn cloud_ranked_models_handler(
             "supports_tools": supports_tools > 0,
             "supports_structured_outputs": supports_structured_outputs > 0,
             "supports_caching": supports_caching > 0,
+            "is_open_weight": is_open_weight > 0,
+            "is_moderated": is_moderated > 0,
+            "zdr_available": zdr_available > 0,
             "is_free": is_free,
+            "is_deal": is_deal,
+            "discount_pct": discount_pct,
+            "nous_original_prompt_price": nous_original_prompt_price,
+            "nous_original_completion_price": nous_original_completion_price,
+            "nous_original_blended": nous_original_blended,
             "composite_score": score_safe,
             "blended_cost": cost_safe,
             "roi_index": roi_index_safe,

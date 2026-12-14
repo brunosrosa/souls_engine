@@ -88,8 +88,13 @@
     const pill = document.getElementById('pill-agent-inbox');
 
     if (topEl) topEl.textContent = String(count);
-    if (navBadge) navBadge.textContent = String(count);
+    if (navBadge) {
+      navBadge.textContent = String(count);
+      navBadge.classList.toggle('has-pending', count > 0);
+    }
     if (heroCount) heroCount.textContent = String(count);
+    const heroPill = document.getElementById('home-greeting-inbox-pill');
+    if (heroPill) heroPill.classList.toggle('has-pending', count > 0);
     if (pill) pill.classList.toggle('has-pending', count > 0);
   }
 

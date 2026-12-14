@@ -61,7 +61,7 @@
   const state = {
     isOpen: false,
     minimized: false,
-    tool: 'pin', // 'pin' | 'move' | 'edit'
+    tool: 'navigate', // 'navigate' | 'pin' | 'move' | 'edit'
     pins: [],
     pinSeq: 1,
     reorders: [],
@@ -339,9 +339,10 @@
         </div>
         <div class="souls-studio-body">
           <div class="souls-studio-tools">
-            <button type="button" class="souls-studio-btn is-active" data-studio-tool="pin">Pino (Alt+Clique)</button>
-            <button type="button" class="souls-studio-btn" data-studio-tool="move">Mover Blocos</button>
-            <button type="button" class="souls-studio-btn" data-studio-tool="edit">Editar Texto</button>
+            <button type="button" class="souls-studio-btn is-active" data-studio-tool="navigate">Navegar</button>
+            <button type="button" class="souls-studio-btn" data-studio-tool="pin">Pino direto</button>
+            <button type="button" class="souls-studio-btn" data-studio-tool="move">Mover</button>
+            <button type="button" class="souls-studio-btn" data-studio-tool="edit">Editar</button>
           </div>
           <div class="souls-studio-hint" id="souls-studio-hint"></div>
           <div class="souls-studio-list" id="souls-studio-pin-list"></div>
@@ -469,8 +470,10 @@
 
     const hintEl = document.getElementById('souls-studio-hint');
     if (hintEl) {
-      if (state.tool === 'pin') {
-        hintEl.textContent = 'Clique no ponto exato para fixar um pino numerado. Arraste qualquer pino para ajustar a posição ou clique nele para editar.';
+      if (state.tool === 'navigate') {
+        hintEl.textContent = 'Cliques normais funcionam livremente (abas, botões, modais). Segure Alt+Clique em qualquer elemento para fixar um pino.';
+      } else if (state.tool === 'pin') {
+        hintEl.textContent = 'Clique no ponto exato para fixar um pino numerado. Arraste qualquer pino para ajustar ou clique nele para editar.';
       } else if (state.tool === 'move') {
         hintEl.textContent = 'Clique em um card ou bloco para subir (↑), descer (↓) ou arrastar para outra posição.';
       } else {

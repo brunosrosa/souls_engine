@@ -39,7 +39,7 @@
           </button>
           <button type="button" class="home-hstat" id="home-greeting-inbox-pill" onclick="switchTab('tab-agent-inbox')" title="Abrir Central de Aprovações">
             <span class="home-pulse-sep is-hidden" id="home-greeting-inbox-sep"></span>
-            <span><strong class="tabular" id="home-hero-approvals-num">0</strong> pendências</span>
+            <span class="home-hstat-approval-wrap"><strong class="tabular home-hstat-num" id="home-hero-approvals-num">0</strong><span class="home-hstat-lbl">pendências</span></span>
           </button>
         </div>
       </header>
@@ -53,9 +53,13 @@
               <div class="home-deck-glyph" id="home-deck-glyph" aria-hidden="true">
                 <svg class="ui-icon icon-sm"><use id="home-deck-glyph-use" href="#icon-edit"></use></svg>
               </div>
-              <input type="text" class="home-deck-input" id="home-quick-input" placeholder="Anote uma ideia ou tarefa..." autocomplete="off">
+              <div class="home-deck-input-wrap">
+                <input type="text" class="home-deck-input" id="home-quick-input" placeholder="Anote uma ideia ou tarefa..." autocomplete="off">
+                <span class="home-deck-ghost is-hidden" id="home-quick-ghost" aria-hidden="true"></span>
+              </div>
               <button type="submit" class="home-cta-primary" id="home-quick-submit">Salvar nota</button>
             </div>
+            <div class="home-cmd-autocomplete is-hidden" id="home-cmd-autocomplete" role="listbox" aria-label="Sugestões de comandos"></div>
             <div class="home-deck-footer">
               <div class="home-deck-modes" id="home-deck-modes" role="group" aria-label="Modo de ação rápida">
                 <span class="home-deck-mode-slider" id="home-deck-mode-slider" aria-hidden="true"></span>
@@ -77,7 +81,7 @@
               <div class="home-section-head-left">
                 <span class="home-ico-tile" aria-hidden="true"><svg class="ui-icon icon-sm"><use href="#icon-calendar"></use></svg></span>
                 <h2 class="home-section-title" id="home-day-heading">Seu Dia</h2>
-                <button type="button" class="home-info-btn" aria-expanded="false" data-info-title="O que aparece em Seu Dia" data-info-body="Reúne seus compromissos de hoje, tarefas pendentes e ações preparadas pelo assistente aguardando seu aval — nada é enviado sem você aprovar." aria-label="Explicação sobre Seu Dia">i</button>
+                <button type="button" class="home-info-btn" aria-expanded="false" data-info-title="O que aparece em Seu Dia" data-info-body="Reúne sua agenda de hoje, tarefas pendentes e pesquisas em andamento. Se o assistente preparar algum envio externo, ele aparece aqui para você aprovar ou recusar em 1 clique." aria-label="Explicação sobre Seu Dia">i</button>
               </div>
               <button type="button" class="home-ghost-btn" onclick="switchTab('tab-google-hub')">Abrir Minha Vida &rarr;</button>
             </div>
@@ -171,7 +175,7 @@
               <div class="home-section-head-left">
                 <span class="home-ico-tile" aria-hidden="true"><svg class="ui-icon icon-sm"><use href="#icon-cpu"></use></svg></span>
                 <h2 class="home-section-title" id="home-assistant-heading">Assistente Padrão</h2>
-                <button type="button" class="home-info-btn" aria-expanded="false" data-info-title="Como funciona o Assistente Padrão" data-info-body="Define qual modelo abre novas conversas e reinícios do sistema. Conversas já abertas continuam no modelo original para preservar o contexto e economizar cache." aria-label="Explicação sobre Assistente Padrão">i</button>
+                <button type="button" class="home-info-btn" aria-expanded="false" data-info-title="O que é o Assistente Padrão?" data-info-body="É o modelo de IA usado quando você inicia uma conversa nova no Hermes. Conversas já abertas mantêm o modelo original para não perder o contexto nem desperdiçar prompt cache. Clique em Trocar para explorar ofertas em desconto ou modelos locais de $0." aria-label="Explicação sobre Assistente Padrão">i</button>
               </div>
               <span class="home-status-pill" id="hero-brain-status">Conectado</span>
             </div>
@@ -219,7 +223,7 @@
                 <div class="home-instrument-label">
                   <svg class="ui-icon icon-xs u-text-green" aria-hidden="true"><use href="#icon-dollar"></use></svg>
                   <span>Economia Real</span>
-                  <button type="button" class="home-info-btn" aria-expanded="false" data-info-title="De onde vem essa economia?" data-info-body="Soma o custo evitado ao executar tarefas de apoio no seu computador (sem API paga) com o reaproveitamento de prompt cache nas chamadas em nuvem." aria-label="Explicação sobre Economia Real">i</button>
+                  <button type="button" class="home-info-btn" aria-expanded="false" data-info-title="De onde vêm estes números?" data-info-body="O valor principal estima o custo evitado ao rodar tarefas no seu PC e manter memória compactada localmente. Já a projeção mensal ao lado vem dos gastos reais auditados das suas sessões de API." aria-label="Explicação sobre Economia Real">i</button>
                 </div>
                 <span class="home-section-sub tabular" id="home-finops-proj">Proj. --/mês</span>
               </div>
@@ -259,7 +263,7 @@
                 <div class="home-instrument-label">
                   <svg class="ui-icon icon-xs u-text-cyan" aria-hidden="true"><use href="#icon-database"></use></svg>
                   <span>Sua Memória</span>
-                  <button type="button" class="home-info-btn" aria-expanded="false" data-info-title="O que fica no seu cofre?" data-info-body="Reúne preferências e fatos estáveis, notas do seu cofre Obsidian e conexões no grafo local. Tudo permanece gravado apenas no seu PC." aria-label="Explicação sobre Sua Memória">i</button>
+                  <button type="button" class="home-info-btn" aria-expanded="false" data-info-title="Como sua memória é organizada?" data-info-body="Cada ponto brilhante na constelação representa memórias reais guardadas no seu PC: ciano para fatos estáveis, índigo para notas organizadas, verde-água para conexões entre ideias e âmbar para notas brutas aguardando curadoria." aria-label="Explicação sobre Sua Memória">i</button>
                 </div>
                 <span class="home-section-sub">Cofre local protegido</span>
               </div>
@@ -274,11 +278,13 @@
                     <div class="home-seg-fill-cyan" id="home-mem-facts-bar"></div>
                     <div class="home-seg-fill-indigo" id="home-mem-notes-bar"></div>
                     <div class="home-seg-fill-teal" id="home-mem-graph-bar"></div>
+                    <div class="home-seg-fill-amber" id="home-mem-raw-bar"></div>
                   </div>
-                  <div class="home-instrument-meta tabular">
+                  <div class="home-instrument-meta tabular home-mem-legend-grid">
                     <span class="home-mem-leg"><i class="leg-cyan"></i><span id="home-mem-facts-lbl">-- fatos</span></span>
                     <span class="home-mem-leg"><i class="leg-indigo"></i><span id="home-mem-notes-lbl">-- notas</span></span>
                     <span class="home-mem-leg"><i class="leg-teal"></i><span id="home-mem-graph-lbl">-- conexões</span></span>
+                    <span class="home-mem-leg is-hidden" id="home-mem-raw-leg"><i class="leg-amber"></i><span id="home-mem-raw-lbl">0 brutas</span></span>
                   </div>
                 </div>
               </div>
@@ -381,8 +387,14 @@
             <div class="card-title">
               <div class="card-icon icon-green"><svg class="ui-icon icon-md" aria-hidden="true"><use href="#icon-dollar"></use></svg></div>
               <div>
-                <div>FinOps &amp; Eficiência de Silício (E³)</div>
-                <div class="card-subtitle" id="finops-period-subtitle">Métricas reais extraídas do SQLite &bull; Últimos 30 Dias (Mensal)</div>
+                <div class="u-d-flex u-items-center u-gap-6p">
+                  <span>Economia Local &amp; Eficiência (E³)</span>
+                  <button type="button" class="home-info-btn" aria-expanded="false" data-info-title="Estimativa Local vs. Gasto Real" data-info-body="Calcula a economia estimada de tokens ao rodar ensaios locais e manter diários confinados no banco SQLite em vez de enviar tudo à nuvem. Para ver os valores reais faturados em dólar pelas suas APIs, abra Meus Modelos -> Cloud Arena." aria-label="Explicação sobre Economia Local">i</button>
+                </div>
+                <div class="card-subtitle stat-stack-subtitle" id="finops-period-subtitle">
+                  <span class="stat-stack-main">Estimativa local no SQLite</span>
+                  <span class="stat-stack-sub">Últimos 30 Dias (Mensal)</span>
+                </div>
               </div>
             </div>
             <div class="u-d-flex u-items-center u-gap-2 u-flex-wrap">
@@ -404,16 +416,19 @@
               <div class="stat-lbl" id="usd-period-lbl">Economia USD</div>
               <div class="stat-num u-text-green" id="usd-saved">$--</div>
             </div>
-            <div class="stat-box" title="Média empírica de eficiência E³ dos modelos homologados no Heuristic Vault">
-              <div class="stat-lbl">E³ Score Médio</div>
+            <div class="stat-box" title="Média empírica de eficiência E³ dos modelos locais testados no seu computador">
+              <div class="stat-lbl u-d-inline-flex u-items-center u-justify-center u-gap-1">
+                <span>E³ Score Médio</span>
+                <button type="button" class="home-info-btn" aria-expanded="false" data-info-title="O que é o E³ Score Médio?" data-info-body="Mede o equilíbrio de desempenho dos modelos de IA locais testados neste computador: combina velocidade de resposta (tokens/s) com uso eficiente de memória de vídeo. Quanto maior, mais ágil e econômico é o conjunto local." aria-label="Explicação sobre E3 Score">i</button>
+              </div>
               <div class="stat-num u-text-cyan" id="e3-score">--</div>
             </div>
           </div>
 
           <div class="metric-gauge-group">
             <div class="gauge-label">
-              <span>Execuções no Silício Local vs. Nuvem</span>
-              <strong id="local-share-text">--% Local (Silício $0)</strong>
+              <span>Execuções em Modelos Locais vs. Nuvem</span>
+              <strong id="local-share-text">--% Local ($0)</strong>
             </div>
             <div class="gauge-bar-bg">
               <div class="gauge-bar-fill u-s-94eeef u-w-85p" id="local-share-bar"></div>
@@ -438,24 +453,36 @@
               <div class="card-icon icon-purple"><svg class="ui-icon icon-md" aria-hidden="true"><use href="#icon-brain"></use></svg></div>
               <div>
                 <div>Memória de Longo Prazo & Cofre Pessoal</div>
-                <div class="card-subtitle">Hipocampo L3 &bull; Ponte Bidirecional Hermes &bull; STRICT WAL</div>
+                <div class="card-subtitle stat-stack-subtitle">
+                  <span class="stat-stack-main">Memória L3 integrada ao Hermes</span>
+                  <span class="stat-stack-sub">Armazenamento local protegido</span>
+                </div>
               </div>
             </div>
             <span class="badge badge-champion" id="sqlite-vault-size-badge" title="Tamanho físico real dos bancos SQLite gravados no diretório de dados ativo"><svg class="ui-icon icon-xs" aria-hidden="true"><use href="#icon-database"></use></svg> Cofre WAL &bull; -- MB</span>
           </div>
 
           <div class="stat-row u-mb-3 u-s-c31228">
-            <div class="stat-box" title="Memórias Epistêmicas Imutáveis (STABLE) vs Aprendizados Dinâmicos (EVOLVING)">
-              <div class="stat-lbl">Partições L3</div>
-              <div class="stat-num u-text-cyan u-s-e1fb4b" id="l3-partitions-stat">-- STABLE / -- EVOLV</div>
+            <div class="stat-box" title="Memórias Epistêmicas Imutáveis (Estáveis) vs Aprendizados Dinâmicos (Em evolução)">
+              <div class="stat-lbl">Memórias L3</div>
+              <div class="stat-num u-text-cyan u-s-e1fb4b stat-stack-box" id="l3-partitions-stat">
+                <span class="stat-stack-main">-- estáveis</span>
+                <span class="stat-stack-sub">-- em evolução</span>
+              </div>
             </div>
-            <div class="stat-box" title="Grafo Causal Ontológico LadybugDB em RAM + SQLite">
-              <div class="stat-lbl">Grafo LadybugDB</div>
-              <div class="stat-num u-s-e1fb4b" id="ladybug-nodes">-- nós &bull; -- arestas</div>
+            <div class="stat-box" title="Grafo de relações entre projetos, pessoas e decisões em RAM + SQLite">
+              <div class="stat-lbl">Grafo de Conexões</div>
+              <div class="stat-num u-s-e1fb4b stat-stack-box" id="ladybug-nodes">
+                <span class="stat-stack-main">-- nós</span>
+                <span class="stat-stack-sub">-- conexões</span>
+              </div>
             </div>
-            <div class="stat-box" title="Notas brutas imutáveis (raw/) e páginas destiladas (wiki/) no Cofre Obsidian">
+            <div class="stat-box" title="Páginas organizadas (wiki/) e fontes brutas ainda não curadas (raw/) no Cofre Obsidian">
               <div class="stat-lbl">Cofre Obsidian</div>
-              <div class="stat-num u-s-e1fb4b" id="obsidian-vault-stat">-- raw &bull; -- wiki</div>
+              <div class="stat-num u-s-e1fb4b stat-stack-box" id="obsidian-vault-stat">
+                <span class="stat-stack-main">-- wiki</span>
+                <span class="stat-stack-sub">-- brutas</span>
+              </div>
             </div>
           </div>
 
@@ -494,11 +521,14 @@
 
           <div class="u-text-muted u-s-a2b44b">
             <div class="u-d-flex u-justify-between u-gap-10p u-s-0993c7">
-              <span>Última Tarefa / Prova Registrada:</span>
+              <span class="u-d-inline-flex u-items-center u-gap-1">
+                <span>Última Tarefa Executada:</span>
+                <span class="u-fs-xs u-text-muted" id="act-last-task-at"></span>
+              </span>
               <strong class="mono u-text-cyan u-text-right u-overflow-hidden u-nowrap u-s-5a408e" id="act-last-task">Carregando...</strong>
             </div>
             <div class="u-d-flex u-justify-between u-gap-10p u-s-0993c7">
-              <span>Último Modelo no Silício:</span>
+              <span>Último Modelo Local Testado:</span>
               <strong class="mono u-text-white u-text-right" id="act-last-model">Carregando...</strong>
             </div>
             <div class="u-d-flex u-justify-between u-s-0993c7">
@@ -522,12 +552,23 @@
               <div class="card-title">
                 Referências &amp; Antropofagia Digital
               </div>
-              <p class="u-text-muted u-mt-1 u-mb-0">
-                Fila de repositórios avaliados com firewall de licenças e triagem humana assistida:
-                <strong class="u-text-white" id="cockpit-anthro-total">0</strong> no catálogo &bull;
-                <strong class="u-text-amber" id="cockpit-anthro-pending">0</strong> aguardando sua decisão &bull;
-                <strong class="u-text-green" id="cockpit-anthro-approved">0</strong> aprovado(s).
+              <p class="u-text-muted u-mt-1 u-mb-2">
+                Fila de repositórios avaliados com checagem de licenças e triagem humana assistida.
               </p>
+              <div class="anthro-cockpit-stats">
+                <div class="anthro-cockpit-stat">
+                  <strong class="u-text-white tabular" id="cockpit-anthro-total">0</strong>
+                  <span>no catálogo</span>
+                </div>
+                <div class="anthro-cockpit-stat">
+                  <strong class="u-text-amber tabular" id="cockpit-anthro-pending">0</strong>
+                  <span>aguardando decisão</span>
+                </div>
+                <div class="anthro-cockpit-stat">
+                  <strong class="u-text-green tabular" id="cockpit-anthro-approved">0</strong>
+                  <span>aprovados</span>
+                </div>
+              </div>
             </div>
           </div>
           <div class="card-header-actions">

@@ -567,7 +567,7 @@ async fn compute_telemetry_slow_payload(state: &AppState, vault_path: &str) -> V
         .unwrap_or(0);
 
     let latest_subagent_row = sqlx::query(
-        "SELECT agent_id, task_description, assigned_tier, status
+        "SELECT agent_id, task_description, assigned_tier, status, created_at
          FROM sub_agent_sessions
          ORDER BY CASE WHEN status = 'COMPLETED' THEN 0 WHEN status = 'RUNNING' THEN 1 ELSE 2 END,
                   created_at DESC
@@ -827,10 +827,11 @@ async fn compute_telemetry_slow_payload(state: &AppState, vault_path: &str) -> V
         );
     }
 
-    let (last_task, last_model) = if let Some(row) = latest_subagent_row {
+    let (last_task, last_model, last_task_at) = if let Some(row) = latest_subagent_row {
         let task: String = row.get("task_description");
         let agent_id: String = row.get("agent_id");
         let tier: String = row.get("assigned_tier");
+        let created_at: Option<String> = row.try_get("created_at").ok();
         (
             format!("{} ({})", task, agent_id),
             format!(
@@ -841,6 +842,7 @@ async fn compute_telemetry_slow_payload(state: &AppState, vault_path: &str) -> V
                     .unwrap_or_else(|| "qwen3-5-4b-agentic-coder".to_string()),
                 tier
             ),
+            created_at,
         )
     } else {
         (
@@ -852,6 +854,7 @@ async fn compute_telemetry_slow_payload(state: &AppState, vault_path: &str) -> V
                 .latest_model
                 .clone()
                 .unwrap_or_else(|| "qwen3-5-4b-agentic-coder".to_string()),
+            None,
         )
     };
 
@@ -905,6 +908,7 @@ async fn compute_telemetry_slow_payload(state: &AppState, vault_path: &str) -> V
         },
         "agentic_activity": {
             "last_task": last_task,
+            "last_task_at": last_task_at,
             "last_model": last_model,
             "avg_tps": if vault_summary.avg_tps > 0.0 { vault_summary.avg_tps } else { 46.6 },
             "latest_tps": vault_summary.latest_tps.unwrap_or(46.6),
