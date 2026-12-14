@@ -587,6 +587,7 @@
             <span class="home-model-tab-slider" id="home-model-tab-slider" aria-hidden="true"></span>
             <button type="button" class="home-model-tab-btn is-active" role="tab" data-model-tab="all">Todos</button>
             <button type="button" class="home-model-tab-btn" role="tab" data-model-tab="deals">&#128293; Ofertas <span class="home-tab-mini-count tabular" id="home-deals-tab-count">0</span></button>
+            <button type="button" class="home-model-tab-btn" role="tab" data-model-tab="free">&#127873; Gratuitos <span class="home-tab-mini-count tabular" id="home-free-tab-count">0</span></button>
             <button type="button" class="home-model-tab-btn" role="tab" data-model-tab="favorites">&#9733; Favoritos <span class="home-tab-mini-count tabular" id="home-fav-tab-count">0</span></button>
             <button type="button" class="home-model-tab-btn" role="tab" data-model-tab="cloud">Nuvem</button>
             <button type="button" class="home-model-tab-btn" role="tab" data-model-tab="local">Meu PC ($0)</button>
@@ -607,6 +608,31 @@
           <span><kbd class="kbd-chip">&#8593;&#8595;</kbd> navegar</span>
           <span><kbd class="kbd-chip">Enter</kbd> escolher</span>
           <span><kbd class="kbd-chip">Esc</kbd> fechar</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL CLOUD ARENA: RAIO-X DO SCORE & TRANSPARÊNCIA -->
+  <div class="modal-backdrop" id="cloud-score-xray-modal" role="dialog" aria-modal="true" aria-labelledby="cloud-score-xray-title">
+    <div class="modal-dialog cloud-xray-dialog">
+      <div class="modal-header">
+        <div>
+          <div class="modal-title" id="cloud-score-xray-title">Raio-X do Score</div>
+          <div class="home-section-sub" id="cloud-score-xray-subtitle">Composição do score, preços reais e política de privacidade</div>
+        </div>
+        <button type="button" class="modal-close" id="btn-close-cloud-score-xray" aria-label="Fechar">&times;</button>
+      </div>
+      <div class="modal-body" id="cloud-score-xray-body">
+        <div class="home-section-sub">Carregando detalhes do modelo...</div>
+      </div>
+      <div class="modal-footer cloud-xray-foot">
+        <span class="home-section-sub">Valores auditados direto do catálogo ativo (benchmarks nulos aparecem como Não publicado).</span>
+        <div class="u-d-flex u-gap-2">
+          <button type="button" class="btn" id="btn-xray-cancel">Fechar</button>
+          <button type="button" class="btn btn-cyan" id="btn-xray-apply-model">
+            <svg class="ui-icon icon-sm" aria-hidden="true"><use href="#icon-zap"></use></svg> Usar este modelo
+          </button>
         </div>
       </div>
     </div>

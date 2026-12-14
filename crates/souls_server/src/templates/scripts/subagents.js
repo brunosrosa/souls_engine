@@ -208,7 +208,7 @@
         cachedSubagentSessions = data.subagents || data.sessions || [];
         const statArtifacts = document.getElementById('stat-subagent-prefix-cache');
         if (statArtifacts && data.diaries_count !== undefined) {
-          statArtifacts.textContent = `${data.diaries_count} Diários • ${data.handoffs_count || 0} Handoffs`;
+          statArtifacts.innerHTML = `<span class="kpi-sub-line">${Number(data.diaries_count || 0)} Diários</span><span class="kpi-sub-line">${Number(data.handoffs_count || 0)} Handoffs</span>`;
         }
         renderSubAgentSessions(cachedSubagentSessions);
       } catch (err) {

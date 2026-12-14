@@ -11,7 +11,8 @@
     let homeCmdAcIdx = 0;
 
     const HOME_QUICK_COMMANDS = [
-      { cmd: 'trocar modelo', hint: 'Escolher assistente padrão, favoritos e ofertas', run: () => openHomeModelPickerModal() },
+      { cmd: 'trocar modelo', hint: 'Escolher assistente padrão, favoritos e ofertas', run: () => openHomeModelPickerModal('all') },
+      { cmd: 'ver modelos gratuitos', hint: 'Listar modelos em nuvem $0 ordenados por qualidade', run: () => openHomeModelPickerModal('free') },
       { cmd: 'ver ofertas na nuvem', hint: 'Filtrar modelos com desconto ativo (ex.: -80%)', run: () => { if (typeof switchTab === 'function') switchTab('tab-local'); if (typeof switchLocalSubtab === 'function') switchLocalSubtab('cloud'); if (typeof setCloudProviderFilter === 'function') setTimeout(() => setCloudProviderFilter('deals'), 80); } },
       { cmd: 'abrir cloud arena', hint: 'Comparar preços, benchmarks e projeção mensal', run: () => { if (typeof switchTab === 'function') switchTab('tab-local'); if (typeof switchLocalSubtab === 'function') switchLocalSubtab('cloud'); } },
       { cmd: 'modelos sem retenção zdr', hint: 'Filtrar rotas Zero Data Retention na nuvem', run: () => { if (typeof switchTab === 'function') switchTab('tab-local'); if (typeof switchLocalSubtab === 'function') switchLocalSubtab('cloud'); if (typeof setCloudProviderFilter === 'function') setTimeout(() => setCloudProviderFilter('zdr'), 80); } },
@@ -898,10 +899,17 @@
       const authed = homeModelPickerCatalog.authedSlugs;
       const cloudItems = (homeModelPickerCatalog.cloud || []).map((m) => {
         const cid = m.canonical_id || '';
+        const cidLower = cid.toLowerCase();
         const gws = Array.isArray(m.available_gateways) ? m.available_gateways : [m.provider || 'nous'];
         const preferredProv = gws.find((g) => authed.has(String(g).toLowerCase())) || m.provider || 'nous';
+        const isFree = Boolean(
+          m.is_free || cidLower.endsWith(':free') || m.nous_blended === 0 || m.or_blended === 0 || m.blended_cost === 0
+        );
+        const compositeScore = Number(m.composite_score || 0);
         const blendedNum = Number(m.blended_cost);
-        const cost = m.is_free ? 'Gratuito' : (Number.isFinite(blendedNum) ? `$${blendedNum < 0.01 ? blendedNum.toFixed(4) : blendedNum.toFixed(2)}/1M` : '--');
+        const cost = isFree
+          ? 'Gratuito ($0)'
+          : (Number.isFinite(blendedNum) ? `$${blendedNum < 0.01 ? blendedNum.toFixed(4) : blendedNum.toFixed(2)}/1M` : '--');
         const origNum = Number(m.nous_original_blended);
         const origCost = (m.is_deal && Number.isFinite(origNum) && origNum > 0)
           ? `$${origNum < 0.01 ? origNum.toFixed(4) : origNum.toFixed(2)}`
@@ -914,23 +922,29 @@
           kind: 'cloud',
           provider: preferredProv,
           providerLabel: preferredProv,
-          tag: favorites.has(cid) ? 'Favorito' : (isDeal ? `Oferta -${Math.round(discountPct)}%` : (m.pareto_tag || 'Recomendado')),
+          tag: favorites.has(cid)
+            ? 'Favorito'
+            : (isDeal ? `Oferta -${Math.round(discountPct)}%` : (isFree ? 'Gratuito' : (m.pareto_tag || 'Recomendado'))),
           cost,
           origCost,
           discountPct,
+          compositeScore,
           isDeal,
+          isFree,
           isZdr: Boolean(m.zdr_available),
           isOpenWeight: Boolean(m.is_open_weight),
           isLocal: false,
           isCur: cid === currentModel,
           isFav: favorites.has(cid),
-          searchable: `${cid} ${m.display_name || ''} ${m.developer || ''} ${m.provider || ''} ${preferredProv} ${isDeal ? 'oferta desconto deal' : ''} ${m.zdr_available ? 'zdr privacidade' : ''} ${m.is_open_weight ? 'aberto open-weight' : ''}`.toLowerCase(),
-          matchesAuthed: authed.size === 0 || favorites.has(cid) || isDeal || gws.some((g) => authed.has(String(g).toLowerCase())) || cid === currentModel
+          searchable: `${cid} ${m.display_name || ''} ${m.developer || ''} ${m.provider || ''} ${preferredProv} ${isDeal ? 'oferta desconto deal' : ''} ${isFree ? 'gratuito free $0' : ''} ${m.zdr_available ? 'zdr privacidade' : ''} ${m.is_open_weight ? 'aberto open-weight' : ''}`.toLowerCase(),
+          matchesAuthed: authed.size === 0 || favorites.has(cid) || isDeal || isFree || gws.some((g) => authed.has(String(g).toLowerCase())) || cid === currentModel
         };
       }).filter((m) => m.matchesAuthed);
 
       const dealsCountEl = document.getElementById('home-deals-tab-count');
       if (dealsCountEl) dealsCountEl.textContent = String(cloudItems.filter((m) => m.isDeal).length);
+      const freeCountEl = document.getElementById('home-free-tab-count');
+      if (freeCountEl) freeCountEl.textContent = String(cloudItems.filter((m) => m.isFree).length);
 
       const localItems = (homeModelPickerCatalog.local || []).map((m) => {
         const id = m.name || m.model || '';
@@ -946,7 +960,9 @@
           cost: '$0 local',
           origCost: null,
           discountPct: 0,
+          compositeScore: 0,
           isDeal: false,
+          isFree: true,
           isZdr: true,
           isOpenWeight: true,
           isLocal: true,
@@ -968,7 +984,9 @@
           cost: 'Ativo',
           origCost: null,
           discountPct: 0,
+          compositeScore: 0,
           isDeal: false,
+          isFree: false,
           isZdr: false,
           isOpenWeight: false,
           isLocal: false,
@@ -981,15 +999,20 @@
       const byTab = allCombined.filter((m) => {
         if (homeModelActiveTab === 'favorites') return m.isFav;
         if (homeModelActiveTab === 'deals') return m.isDeal;
+        if (homeModelActiveTab === 'free') return m.kind === 'cloud' && m.isFree;
         if (homeModelActiveTab === 'cloud') return m.kind === 'cloud';
         if (homeModelActiveTab === 'local') return m.kind === 'local';
         return true;
       }).filter((m) => !q || m.searchable.includes(q));
 
-      // Pin active model at top, then favorites, then deals
+      // Pin active model at top, then favorites; on Free tab sort by quality score; otherwise prioritize deals
       byTab.sort((a, b) => {
         if (a.isCur !== b.isCur) return a.isCur ? -1 : 1;
         if (a.isFav !== b.isFav) return a.isFav ? -1 : 1;
+        if (homeModelActiveTab === 'free') {
+          if (b.compositeScore !== a.compositeScore) return b.compositeScore - a.compositeScore;
+          return (a.id || '').localeCompare(b.id || '');
+        }
         if (a.isDeal !== b.isDeal) return a.isDeal ? -1 : 1;
         if (a.isDeal && b.isDeal) return b.discountPct - a.discountPct;
         return 0;
@@ -1001,7 +1024,9 @@
           ? 'Você ainda não favoritou nenhum modelo — clique na estrela ★ ao lado de qualquer modelo.'
           : (homeModelActiveTab === 'deals'
             ? 'Nenhuma oferta promocional detectada na última sincronização. Clique em Sincronizar Tarifas na Cloud Arena.'
-            : 'Nenhum modelo encontrado para esse filtro.');
+            : (homeModelActiveTab === 'free'
+              ? 'Nenhum modelo gratuito ($0) encontrado no catálogo atual. Sincronize tarifas na Cloud Arena.'
+              : 'Nenhum modelo encontrado para esse filtro.'));
         listEl.innerHTML = `<div class="home-section-sub">${msg}</div>`;
         homeModelKbdIdx = 0;
         return;
@@ -1014,6 +1039,7 @@
           ? `<span class="deal-discount-badge">-${Math.round(m.discountPct)}%</span>${m.origCost ? `<span class="deal-orig-price">${escHome(m.origCost)}</span>` : ''}`
           : '';
         const zdrHtml = (m.isZdr && !m.isLocal) ? '<span class="cap-tag cap-zdr" title="Zero Data Retention">ZDR</span>' : '';
+        const badgeCls = m.isCur ? 'is-cur' : ((m.isLocal || m.isFree) ? 'is-local' : '');
         return `
         <div class="home-model-opt-row ${m.isCur ? 'is-selected' : ''} ${idx === homeModelKbdIdx ? 'is-kbd-focus' : ''}" data-model-row-idx="${idx}">
           <button type="button" class="home-model-fav-btn ${m.isFav ? 'is-fav' : ''}" data-toggle-fav-model="${escHome(m.id)}" aria-label="${m.isFav ? 'Remover dos favoritos' : 'Salvar nos favoritos'}" aria-pressed="${m.isFav ? 'true' : 'false'}" title="${m.isFav ? 'Remover favorito' : 'Favoritar modelo'}">${m.isFav ? '★' : '☆'}</button>
@@ -1024,8 +1050,8 @@
             </div>
             <div class="home-model-opt-right">
               ${dealHtml}${zdrHtml}
-              <span class="home-model-opt-badge ${m.isCur ? 'is-cur' : (m.isLocal ? 'is-local' : '')}">${m.isCur ? 'Padrão atual' : escHome(m.tag)}</span>
-              <span class="home-model-opt-cost ${m.isLocal ? 'u-text-green' : ''}">${escHome(m.cost)}</span>
+              <span class="home-model-opt-badge ${badgeCls}">${m.isCur ? 'Padrão atual' : escHome(m.tag)}</span>
+              <span class="home-model-opt-cost ${(m.isLocal || m.isFree) ? 'u-text-green' : ''}">${escHome(m.cost)}</span>
             </div>
           </button>
         </div>
@@ -1057,16 +1083,73 @@
       listEl.innerHTML = html;
     }
 
-    async function openHomeModelPickerModal() {
+    function renderHomeDealsAndFreeStripFromModels(models) {
+      const strip = document.getElementById('home-deals-free-strip');
+      const dealsBtn = document.getElementById('btn-home-open-deals');
+      const freeBtn = document.getElementById('btn-home-open-free');
+      const dealsLbl = document.getElementById('home-live-deals-label');
+      const freeLbl = document.getElementById('home-live-free-label');
+      if (!strip || !Array.isArray(models)) return;
+
+      let dealsCount = 0;
+      let maxDiscount = 0;
+      let freeCount = 0;
+      models.forEach((m) => {
+        const cidLower = String(m.canonical_id || '').toLowerCase();
+        const disc = Number(m.discount_pct || 0);
+        if (m.is_deal && disc >= 5) {
+          dealsCount++;
+          if (disc > maxDiscount) maxDiscount = Math.round(disc);
+        }
+        if (m.is_free || cidLower.endsWith(':free') || m.nous_blended === 0 || m.or_blended === 0 || m.blended_cost === 0) {
+          freeCount++;
+        }
+      });
+
+      if (dealsBtn && dealsLbl) {
+        dealsBtn.classList.toggle('is-hidden', dealsCount === 0);
+        dealsLbl.textContent = maxDiscount > 0
+          ? `${dealsCount} oferta${dealsCount === 1 ? '' : 's'} · até -${maxDiscount}%`
+          : `${dealsCount} oferta${dealsCount === 1 ? '' : 's'}`;
+      }
+      if (freeBtn && freeLbl) {
+        freeBtn.classList.toggle('is-hidden', freeCount === 0);
+        freeLbl.textContent = `${freeCount} gratuito${freeCount === 1 ? '' : 's'} ($0)`;
+      }
+      strip.classList.toggle('is-hidden', dealsCount === 0 && freeCount === 0);
+    }
+
+    async function hydrateHomeDealsAndFreeStrip(preloadedModels = null) {
+      if (Array.isArray(preloadedModels) && preloadedModels.length > 0) {
+        renderHomeDealsAndFreeStripFromModels(preloadedModels);
+        return;
+      }
+      if (Array.isArray(window.cachedCloudRankedModels) && window.cachedCloudRankedModels.length > 0) {
+        renderHomeDealsAndFreeStripFromModels(window.cachedCloudRankedModels);
+        return;
+      }
+      try {
+        const res = await fetch('/api/v1/cloud/models?limit=500');
+        if (!res.ok) return;
+        const data = await res.json();
+        const list = Array.isArray(data.models) ? data.models : [];
+        if (list.length > 0) renderHomeDealsAndFreeStripFromModels(list);
+      } catch (_) {}
+    }
+    window.hydrateHomeDealsAndFreeStrip = hydrateHomeDealsAndFreeStrip;
+
+    async function openHomeModelPickerModal(initialTab = 'all') {
       const modal = document.getElementById('home-model-picker-modal');
       const listEl = document.getElementById('home-model-picker-list');
       const searchEl = document.getElementById('home-model-search');
       if (!modal || !listEl) return;
 
-      homeModelActiveTab = 'all';
+      const allowedTabs = ['all', 'deals', 'free', 'favorites', 'cloud', 'local'];
+      const targetTab = (typeof initialTab === 'string' && allowedTabs.includes(initialTab)) ? initialTab : 'all';
+      homeModelActiveTab = targetTab;
       homeModelKbdIdx = 0;
       document.querySelectorAll('#home-model-tabs [data-model-tab]').forEach((b) => {
-        b.classList.toggle('is-active', b.getAttribute('data-model-tab') === 'all');
+        b.classList.toggle('is-active', b.getAttribute('data-model-tab') === targetTab);
       });
 
       modal.classList.add('active');
@@ -1108,6 +1191,7 @@
         });
 
         homeModelPickerCatalog = { cloud: cloudModels, local: localModels, authedSlugs };
+        hydrateHomeDealsAndFreeStrip(cloudModels);
         renderHomeModelPickerList('');
       } catch (err) {
         listEl.innerHTML = `<div class="home-section-sub">Erro ao carregar catálogo: ${escHome(err.message)}</div>`;
@@ -1590,7 +1674,13 @@
       }
 
       const openPickerBtn = document.getElementById('btn-open-home-model-picker');
-      if (openPickerBtn) openPickerBtn.addEventListener('click', openHomeModelPickerModal);
+      if (openPickerBtn) openPickerBtn.addEventListener('click', () => openHomeModelPickerModal('all'));
+
+      const homeDealsChip = document.getElementById('btn-home-open-deals');
+      if (homeDealsChip) homeDealsChip.addEventListener('click', () => openHomeModelPickerModal('deals'));
+
+      const homeFreeChip = document.getElementById('btn-home-open-free');
+      if (homeFreeChip) homeFreeChip.addEventListener('click', () => openHomeModelPickerModal('free'));
 
       const closePickerBtn = document.getElementById('btn-close-home-model-picker');
       if (closePickerBtn) closePickerBtn.addEventListener('click', closeHomeModelPickerModal);
@@ -1744,6 +1834,7 @@
       setInterval(updateHomeClockAndGreeting, 30000);
       loadHomeDailySurface();
       loadHomeSoulVoice({ instant: false });
+      hydrateHomeDealsAndFreeStrip();
     }
 
     if (document.readyState === 'loading') {

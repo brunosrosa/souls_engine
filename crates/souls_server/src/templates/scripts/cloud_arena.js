@@ -379,7 +379,10 @@
       const basisLabel = p.projection_basis === 'last_7d_run_rate' ? 'Ritmo 7d' : 'Base 30d real';
       setTxt('hfin-alltime-spend', `${basisLabel} • Acumulado: ${fmtUsd(all.spend_usd)}`);
       setTxt('hfin-cache-saved', fmtUsd(all.cache_saved_usd));
-      setTxt('hfin-cache-hit', `${Number(all.cache_hit_pct || 0).toFixed(1)}% cache hit • ${formatContextTokens(all.zero_cost_tokens || 0)} tokens $0`);
+      const cacheHitEl = document.getElementById('hfin-cache-hit');
+      if (cacheHitEl) {
+        cacheHitEl.innerHTML = `<span class="kpi-sub-line">${Number(all.cache_hit_pct || 0).toFixed(1)}% cache hit</span><span class="kpi-sub-line">${escapeHtml(formatContextTokens(all.zero_cost_tokens || 0))} tokens $0</span>`;
+      }
 
       const gwBox = document.getElementById('hfin-by-gateway');
       if (gwBox) {
@@ -497,9 +500,29 @@
       renderCloudRankedTable();
     }
 
+    let activeCloudPolicyFilters = new Set();
+
+    window.toggleCloudPolicyFilter = function(policyKey) {
+      const key = String(policyKey || '').toLowerCase();
+      if (!key) return;
+      if (activeCloudPolicyFilters.has(key)) activeCloudPolicyFilters.delete(key);
+      else activeCloudPolicyFilters.add(key);
+
+      const btn = document.getElementById(`btn-cloud-policy-${key}`);
+      if (btn) {
+        const active = activeCloudPolicyFilters.has(key);
+        btn.classList.toggle('active', active);
+        btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+      }
+      cloudTableVisibleLimit = 40;
+      renderCloudTable();
+      renderCloudRankedTable();
+    };
+
     function resetCloudFilters() {
       currentCloudProviderFilter = 'nous';
       currentCloudModalityFilter = 'all';
+      activeCloudPolicyFilters.clear();
       selectedManufacturers.clear();
       cloudSearchQuery = '';
       cloudTableVisibleLimit = 40;
@@ -508,6 +531,10 @@
       document.querySelectorAll('#cloud-provider-filter-pills .filter-provider-btn').forEach(btn => btn.classList.remove('active'));
       const nousBtn = document.getElementById('btn-cloud-prov-nous');
       if (nousBtn) nousBtn.classList.add('active');
+      document.querySelectorAll('#cloud-policy-filter-pills .filter-provider-btn').forEach(btn => {
+        btn.classList.remove('active');
+        btn.setAttribute('aria-pressed', 'false');
+      });
       document.querySelectorAll('#cloud-modality-filter-pills .filter-provider-btn').forEach(btn => btn.classList.remove('active'));
       const modalAll = document.getElementById('btn-cloud-modal-all');
       if (modalAll) modalAll.classList.add('active');
@@ -939,8 +966,8 @@
         label: 'Score Geral',
         width: '105px',
         sortKey: 'score',
-        title: 'Score Multiobjetivo Geral Ponderado (0 a 100) para o perfil cognitivo selecionado.',
-        renderCell: (m, idx, isActive, h) => `<td class="td-col-score mono text-center u-text-cyan u-nowrap u-s-5fc6fa">${h.effScore.toFixed(1)}</td>`
+        title: 'Score Multiobjetivo Geral Ponderado (0 a 100) para o perfil cognitivo selecionado. Clique para abrir o Raio-X.',
+        renderCell: (m, idx, isActive, h) => `<td class="td-col-score mono text-center u-nowrap u-s-5fc6fa"><button type="button" class="cloud-score-xray-btn" data-score-xray-id="${escapeHtml(m.canonical_id)}" title="Clique para ver o Raio-X do Score, benchmarks, preços e privacidade">${h.effScore.toFixed(1)}<span class="cloud-score-xray-ico" aria-hidden="true">i</span></button></td>`
       },
       roi: {
         plainName: 'ROI Index',
@@ -1546,6 +1573,16 @@
       // 1. Filtrar por Gateway
       list = list.filter(m => modelMatchesProviderFilter(m, currentCloudProviderFilter));
 
+      // 1b. Filtrar por Políticas combináveis (ZDR, Pesos Abertos, Sem Moderação)
+      if (activeCloudPolicyFilters && activeCloudPolicyFilters.size > 0) {
+        list = list.filter(m => {
+          if (activeCloudPolicyFilters.has('zdr') && !m.zdr_available) return false;
+          if (activeCloudPolicyFilters.has('open_weight') && !m.is_open_weight) return false;
+          if (activeCloudPolicyFilters.has('unmoderated') && m.is_moderated !== false) return false;
+          return true;
+        });
+      }
+
       // 2. Filtrar por Modalidade Expandida
       if (currentCloudModalityFilter && currentCloudModalityFilter !== 'all') {
         list = list.filter(m => {
@@ -1617,6 +1654,10 @@
         }
         if (selectedManufacturers && selectedManufacturers.size > 0) {
           filterParts.push(`${uiIcon('layers', 'icon-xs')} ${selectedManufacturers.size} Fabricante(s)`);
+        }
+        if (activeCloudPolicyFilters && activeCloudPolicyFilters.size > 0) {
+          const pNames = Array.from(activeCloudPolicyFilters).map(p => (p === 'zdr' ? 'ZDR' : (p === 'open_weight' ? 'Pesos Abertos' : 'Sem Moderação')));
+          filterParts.push(`${uiIcon('shield', 'icon-xs')} ${pNames.join(' + ')}`);
         }
         const filterStr = filterParts.length > 0 ? ` • Escopo: ${filterParts.join(' | ')}` : '';
         sublabel.innerHTML = `Líderes recalculados dinamicamente para qualidade, melhor ROI e menor custo${filterStr}`;
@@ -1733,7 +1774,7 @@
                 <div class="champion-metric-box">
                   <div class="metric-label">Pontuação (Score)</div>
                   <div class="metric-value">
-                    ${score.toFixed(1)} <span class="metric-sub">/100</span>
+                    <button type="button" class="cloud-score-xray-btn is-podium" data-score-xray-id="${escapeHtml(cid)}" title="Abrir Raio-X completo do Score">${score.toFixed(1)}<span class="cloud-score-xray-ico" aria-hidden="true">i</span></button> <span class="metric-sub">/100</span>
                   </div>
                 </div>
                 <div class="champion-metric-box">
@@ -2052,5 +2093,153 @@
           btn.innerHTML = originalHtml || `${uiIcon('zap', 'icon-sm')} Sincronizar Tarifas na Nuvem`;
         }
       }
+    }
+
+    function closeCloudScoreXrayModal() {
+      const modal = document.getElementById('cloud-score-xray-modal');
+      if (modal) modal.classList.remove('active');
+    }
+    window.closeCloudScoreXrayModal = closeCloudScoreXrayModal;
+
+    function formatXrayNumber(val, digits = 1) {
+      if (val === null || val === undefined || val === '') return null;
+      const num = Number(val);
+      if (!Number.isFinite(num) || num <= 0) return null;
+      return num.toFixed(digits);
+    }
+
+    function openCloudScoreXrayModal(canonicalId) {
+      const modal = document.getElementById('cloud-score-xray-modal');
+      const bodyEl = document.getElementById('cloud-score-xray-body');
+      const titleEl = document.getElementById('cloud-score-xray-title');
+      const subEl = document.getElementById('cloud-score-xray-subtitle');
+      const applyBtn = document.getElementById('btn-xray-apply-model');
+      if (!modal || !bodyEl) return;
+
+      const model = (cachedCloudRankedModels || []).find(item => item.canonical_id === canonicalId);
+      if (!model) {
+        if (typeof showToast === 'function') showToast('Modelo não encontrado no catálogo ativo.', 'warning');
+        return;
+      }
+
+      const eff = getEffectiveCloudModelMetrics(model, currentCloudProviderFilter);
+      const friendly = humanizeModelName(model.canonical_id, model.display_name);
+      if (titleEl) titleEl.textContent = `Raio-X do Score — ${friendly}`;
+      if (subEl) subEl.textContent = `${model.canonical_id} · Perfil: ${(currentProfile || 'executive').toUpperCase()}`;
+
+      const fmtPrice = (val) => {
+        if (val === null || val === undefined) return 'Não publicado';
+        const n = Number(val);
+        if (!Number.isFinite(n)) return 'Não publicado';
+        if (n === 0) return '$0.00 (Gratuito)';
+        return `$${n < 0.01 ? n.toFixed(4) : n.toFixed(2)} / 1M`;
+      };
+
+      const isDeal = Boolean(model.is_deal && Number(model.discount_pct || 0) >= 5);
+      const dealHtml = isDeal
+        ? `<span class="deal-discount-badge">-${Math.round(Number(model.discount_pct))}%</span>`
+        : '';
+      const origPriceHtml = (isDeal && model.nous_original_blended > 0)
+        ? `<span class="deal-orig-price">${escapeHtml(fmtPrice(model.nous_original_blended))}</span> `
+        : '';
+
+      const benchmarks = [
+        ['Inteligência Geral (ELO)', formatXrayNumber(model.general_elo, 0)],
+        ['Engenharia & Código', formatXrayNumber(model.coding_elo || model.eval_coding, 1)],
+        ['Uso de Ferramentas (BFCL)', formatXrayNumber(model.bfcl_score || model.eval_agentic, 1)],
+        ['Instruções (IFEval)', formatXrayNumber(model.ifeval_score, 1)],
+        ['Raciocínio Científico (GPQA)', formatXrayNumber(model.gpqa_score || model.eval_reasoning, 1)],
+        ['Hard Prompts (ELO)', formatXrayNumber(model.hard_prompts_elo, 0)],
+        ['Visão Multimodal (VQA)', formatXrayNumber(model.vqa_multimodal_score, 1)]
+      ];
+
+      const gatewaysList = Array.isArray(model.available_gateways) && model.available_gateways.length > 0
+        ? model.available_gateways.map(g => humanizeProviderName(g)).join(', ')
+        : humanizeProviderName(eff.effProvider);
+
+      const modPolicy = model.is_moderated === false
+        ? 'Sem moderação adicional'
+        : (model.is_moderated === true ? 'Moderado na API' : 'Padrão do provedor');
+
+      bodyEl.innerHTML = `
+        <div class="cloud-xray-summary-grid">
+          <div class="cloud-xray-kpi">
+            <span class="cloud-xray-kpi-lbl">Score Composto</span>
+            <strong class="cloud-xray-kpi-val u-text-cyan">${eff.effScore.toFixed(1)} / 100</strong>
+            <span class="cloud-xray-kpi-sub">ROI: ${eff.effRoi.toFixed(1)}x</span>
+          </div>
+          <div class="cloud-xray-kpi">
+            <span class="cloud-xray-kpi-lbl">Preço Efetivo (Blended)</span>
+            <strong class="cloud-xray-kpi-val">${origPriceHtml}${escapeHtml(eff.isFree ? 'Gratuito ($0)' : fmtPrice(eff.effCost))} ${dealHtml}</strong>
+            <span class="cloud-xray-kpi-sub">Nous: ${escapeHtml(fmtPrice(eff.nousBlendedVal))} · OR: ${escapeHtml(fmtPrice(eff.orBlendedVal))}</span>
+          </div>
+          <div class="cloud-xray-kpi">
+            <span class="cloud-xray-kpi-lbl">Velocidade &amp; Janela</span>
+            <strong class="cloud-xray-kpi-val">${eff.tpsVal ? eff.tpsVal.toFixed(0) + ' TPS' : '-- TPS'}</strong>
+            <span class="cloud-xray-kpi-sub">TTFT: ${eff.ttftVal ? eff.ttftVal.toFixed(0) + ' ms' : '--'} · Janela: ${escapeHtml(formatContextTokens(eff.ctxVal))}</span>
+          </div>
+        </div>
+
+        <div class="cloud-xray-section-title">Composição por Benchmarks Publicados</div>
+        <div class="cloud-xray-bench-grid">
+          ${benchmarks.map(([lbl, val]) => `
+            <div class="cloud-xray-bench-row">
+              <span class="cloud-xray-bench-lbl">${escapeHtml(lbl)}</span>
+              <strong class="cloud-xray-bench-val ${val === null ? 'is-missing' : ''}">${val === null ? 'Não publicado' : escapeHtml(val)}</strong>
+            </div>
+          `).join('')}
+        </div>
+
+        <div class="cloud-xray-section-title">Privacidade, Pesos &amp; Gateways</div>
+        <div class="cloud-xray-policy-grid">
+          <div class="cloud-xray-policy-item">
+            <span>Zero Data Retention (ZDR)</span>
+            <strong>${model.zdr_available ? 'Sim (sem retenção)' : 'Padrão do gateway'}</strong>
+          </div>
+          <div class="cloud-xray-policy-item">
+            <span>Pesos do Modelo</span>
+            <strong>${model.is_open_weight ? 'Pesos Abertos' : 'Proprietário / Fechado'}</strong>
+          </div>
+          <div class="cloud-xray-policy-item">
+            <span>Moderação de API</span>
+            <strong>${escapeHtml(modPolicy)}</strong>
+          </div>
+          <div class="cloud-xray-policy-item">
+            <span>Gateways Disponíveis</span>
+            <strong>${escapeHtml(gatewaysList)}</strong>
+          </div>
+        </div>
+      `;
+
+      if (applyBtn) {
+        applyBtn.onclick = () => {
+          closeCloudScoreXrayModal();
+          openQuickApplyModal(model.canonical_id, eff.effProvider, false);
+        };
+      }
+      modal.classList.add('active');
+    }
+    window.openCloudScoreXrayModal = openCloudScoreXrayModal;
+
+    if (!window._cloudScoreXrayBound) {
+      window._cloudScoreXrayBound = true;
+      document.addEventListener('click', (e) => {
+        const trigger = e.target.closest('[data-score-xray-id]');
+        if (trigger) {
+          e.stopPropagation();
+          openCloudScoreXrayModal(trigger.getAttribute('data-score-xray-id'));
+          return;
+        }
+        const modal = document.getElementById('cloud-score-xray-modal');
+        if (modal && modal.classList.contains('active') && e.target === modal) {
+          closeCloudScoreXrayModal();
+        }
+        if (e.target.closest('#btn-close-cloud-score-xray') || e.target.closest('#btn-xray-cancel')) {
+          closeCloudScoreXrayModal();
+        }
+      });
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') closeCloudScoreXrayModal();
+      });
     }
 

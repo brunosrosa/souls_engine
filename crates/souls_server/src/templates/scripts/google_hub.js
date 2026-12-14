@@ -87,7 +87,10 @@
     const heroCount = document.getElementById('inbox-hero-pending-count');
     const pill = document.getElementById('pill-agent-inbox');
 
-    if (topEl) topEl.textContent = String(count);
+    if (topEl) {
+      topEl.textContent = String(count);
+      topEl.classList.toggle('has-pending', count > 0);
+    }
     if (navBadge) {
       navBadge.textContent = String(count);
       navBadge.classList.toggle('has-pending', count > 0);

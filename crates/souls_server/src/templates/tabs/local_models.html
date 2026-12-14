@@ -26,12 +26,14 @@
             <div class="card-header-media">
               <div class="card-icon icon-cyan"><svg class="ui-icon icon-md" aria-hidden="true"><use href="#icon-zap"></use></svg></div>
               <div class="card-header-text">
-                <div class="card-title">
-                  Inventário Físico de Modelos
+                <div class="card-title u-d-flex u-items-center u-gap-2">
+                  <span>Inventário Físico de Modelos</span>
+                  <button type="button" class="home-info-btn" aria-expanded="false" data-info-title="Modelos no Seu PC ($0)" data-info-body="Modelos GGUF baixados no seu computador. Rodam 100% offline na placa de vídeo ou no processador sem gastar créditos de nuvem." aria-label="Explicação sobre Inventário Local">i</button>
                 </div>
-                <p class="u-text-muted u-mt-1 u-mb-0 u-s-c79ecd">
-                  Diretório Físico: <code class="mono" id="local-root-dir">Detectando...</code> <span class="u-text-cyan u-fw-700 u-s-e111e8">•</span> Total: <strong class="u-text-cyan" id="local-total-models">Carregando modelos...</strong>
-                </p>
+                <div class="kpi-sub-stack u-text-muted u-mt-1 u-s-c79ecd">
+                  <span class="kpi-sub-line">Diretório Físico: <code class="mono" id="local-root-dir">Detectando...</code></span>
+                  <span class="kpi-sub-line">Total encontrado: <strong class="u-text-cyan" id="local-total-models">Carregando modelos...</strong></span>
+                </div>
               </div>
             </div>
             <div class="card-header-actions">
@@ -394,8 +396,9 @@
           <div class="card-header-media">
             <div class="card-icon icon-purple"><svg class="ui-icon icon-md" aria-hidden="true"><use href="#icon-globe"></use></svg></div>
             <div class="card-header-text">
-              <div class="card-title">
-                Cloud Arena — Melhores Modelos de IA em Nuvem
+              <div class="card-title u-d-flex u-items-center u-gap-2">
+                <span>Cloud Arena — Melhores Modelos de IA em Nuvem</span>
+                <button type="button" class="home-info-btn" aria-expanded="false" data-info-title="Como ler a Cloud Arena" data-info-body="Compara modelos líderes por qualidade, retorno sobre investimento (ROI) e tarifa real por 1M de tokens. Clique em qualquer número de Score para abrir o Raio-X completo de benchmarks e privacidade." aria-label="Explicação sobre Cloud Arena">i</button>
               </div>
               <p class="u-text-muted u-mt-1 u-mb-0 u-s-c79ecd">
                 Monitoramento diário de inteligência, tarifas ($/1M) e velocidade dos modelos líderes de mercado.
@@ -529,7 +532,10 @@
             <div class="finops-kpi-tile">
               <div class="finops-kpi-label">Economia Prompt Cache</div>
               <div class="finops-kpi-val u-text-emerald" id="hfin-cache-saved">$0.000</div>
-              <div class="finops-kpi-sub" id="hfin-cache-hit">0% cache hit • 0 tokens $0</div>
+              <div class="finops-kpi-sub kpi-sub-stack" id="hfin-cache-hit">
+                <span class="kpi-sub-line">0% cache hit</span>
+                <span class="kpi-sub-line">0 tokens $0</span>
+              </div>
             </div>
           </div>
           <details class="lab-drawer u-mt-2">
@@ -562,13 +568,13 @@
             <div class="filter-pills-group u-flex-wrap" id="cloud-provider-filter-pills">
               <button class="filter-provider-btn active" id="btn-cloud-prov-nous" onclick="setCloudProviderFilter('nous')"><svg class="ui-icon icon-xs" aria-hidden="true"><use href="#icon-brain"></use></svg> Nous Portal</button>
               <button class="filter-provider-btn" id="btn-cloud-prov-deals" onclick="setCloudProviderFilter('deals')" title="Modelos com desconto promocional ativo no Nous Portal (ex.: -50%, -80%)"><svg class="ui-icon icon-xs u-text-amber" aria-hidden="true"><use href="#icon-zap"></use></svg> Ofertas</button>
+              <button class="filter-provider-btn" id="btn-cloud-prov-free" onclick="setCloudProviderFilter('free')" title="Modelos com tarifa $0 (tier gratuito)"><svg class="ui-icon icon-xs u-text-emerald" aria-hidden="true"><use href="#icon-sparkles"></use></svg> Gratuitos ($0)</button>
               <button class="filter-provider-btn" id="btn-cloud-prov-ready" onclick="setCloudProviderFilter('ready')" title="Mostrar apenas modelos cujos provedores já estão conectados no seu Hermes"><svg class="ui-icon icon-xs u-text-emerald" aria-hidden="true"><use href="#icon-check-circle"></use></svg> Prontos</button>
               <button class="filter-provider-btn" id="btn-cloud-prov-favorites" onclick="setCloudProviderFilter('favorites')" title="Seus modelos favoritos (sincronizados com a Tela Início)"><svg class="ui-icon icon-xs u-text-amber" aria-hidden="true"><use href="#icon-star"></use></svg> Favoritos</button>
               <button class="filter-provider-btn" id="btn-cloud-prov-zdr" onclick="setCloudProviderFilter('zdr')" title="Zero Data Retention: rotas que não retêm nem treinam com seus prompts"><svg class="ui-icon icon-xs u-text-cyan" aria-hidden="true"><use href="#icon-shield"></use></svg> Sem Retenção (ZDR)</button>
               <button class="filter-provider-btn" id="btn-cloud-prov-open_weight" onclick="setCloudProviderFilter('open_weight')" title="Modelos com pesos abertos auditáveis"><svg class="ui-icon icon-xs" aria-hidden="true"><use href="#icon-code"></use></svg> Pesos Abertos</button>
               <button class="filter-provider-btn" id="btn-cloud-prov-openrouter" onclick="setCloudProviderFilter('openrouter')"><svg class="ui-icon icon-xs" aria-hidden="true"><use href="#icon-git-branch"></use></svg> OpenRouter</button>
               <span class="u-d-contents" id="cloud-dynamic-gateways-pills"></span>
-              <button class="filter-provider-btn" id="btn-cloud-prov-free" onclick="setCloudProviderFilter('free')"><svg class="ui-icon icon-xs u-text-emerald" aria-hidden="true"><use href="#icon-sparkles"></use></svg> Gratuitos ($0)</button>
               <button class="filter-provider-btn" id="btn-cloud-prov-all" onclick="setCloudProviderFilter('all')"><svg class="ui-icon icon-xs" aria-hidden="true"><use href="#icon-globe"></use></svg> Todos (Mercado)</button>
             </div>
           </div>
@@ -589,6 +595,16 @@
                 <button class="filter-provider-btn" id="btn-cloud-modal-world" onclick="setCloudModalityFilter('world')" title="Modelos de simulação física, ambientes espaciais e mundos 3D interativos"><svg class="ui-icon icon-xs" aria-hidden="true"><use href="#icon-globe"></use></svg> World Models</button>
                 <button class="filter-provider-btn" id="btn-cloud-modal-decision" onclick="setCloudModalityFilter('decision')" title="Motores de decisão não-autorregressivos e tipagem estrita"><svg class="ui-icon icon-xs" aria-hidden="true"><use href="#icon-zap"></use></svg> Decisão Estruturada</button>
                 <button class="filter-provider-btn" id="btn-cloud-modal-text" onclick="setCloudModalityFilter('text')" title="Modelos focados puramente em texto, código e raciocínio simbólico"><svg class="ui-icon icon-xs" aria-hidden="true"><use href="#icon-file-text"></use></svg> Texto Puro</button>
+              </div>
+            </div>
+
+            <!-- Políticas Combináveis (Privacidade & Pesos) -->
+            <div class="u-d-flex u-items-center u-gap-6p">
+              <span class="u-text-muted u-uppercase u-mono u-fw-700 u-s-095a23">Políticas:</span>
+              <div class="filter-pills-group cloud-policy-pills u-d-flex u-gap-1 u-flex-wrap" id="cloud-policy-filter-pills">
+                <button type="button" class="filter-provider-btn" id="btn-cloud-policy-zdr" aria-pressed="false" onclick="toggleCloudPolicyFilter('zdr')" title="Combinar com qualquer filtro: exigir rotas Zero Data Retention (sem retenção de prompts)"><svg class="ui-icon icon-xs u-text-cyan" aria-hidden="true"><use href="#icon-shield"></use></svg> Sem Retenção (ZDR)</button>
+                <button type="button" class="filter-provider-btn" id="btn-cloud-policy-open_weight" aria-pressed="false" onclick="toggleCloudPolicyFilter('open_weight')" title="Combinar com qualquer filtro: apenas modelos com pesos abertos"><svg class="ui-icon icon-xs" aria-hidden="true"><use href="#icon-code"></use></svg> Pesos Abertos</button>
+                <button type="button" class="filter-provider-btn" id="btn-cloud-policy-unmoderated" aria-pressed="false" onclick="toggleCloudPolicyFilter('unmoderated')" title="Combinar com qualquer filtro: rotas sem moderação extra na API"><svg class="ui-icon icon-xs" aria-hidden="true"><use href="#icon-lock"></use></svg> Sem Moderação</button>
               </div>
             </div>
 
