@@ -257,8 +257,10 @@ pub async fn run_hardware_profile_with_reps(
 }
 
 /// Evaluates whether a GPU run started under busy or thermally elevated host conditions (A8).
+/// Measured strictly before inference begins so active runs are never aborted mid-flight;
+/// 40% threshold accommodates idle Windows 11 DWM / multi-monitor compositing (~23-32% baseline).
 pub fn classify_host_load_guard(is_gpu: bool, gpu_util_before_pct: f64, gpu_temp_before_c: f64) -> bool {
-    is_gpu && (gpu_util_before_pct >= 25.0 || gpu_temp_before_c >= 65.0)
+    is_gpu && (gpu_util_before_pct >= 40.0 || gpu_temp_before_c >= 65.0)
 }
 
 #[cfg(test)]
@@ -286,9 +288,9 @@ mod tests {
 
     #[test]
     fn test_a8_classify_host_load_guard_flags_busy_or_hot_gpu() {
-        assert!(!classify_host_load_guard(true, 10.0, 52.0));
-        assert!(classify_host_load_guard(true, 32.0, 52.0));
-        assert!(classify_host_load_guard(true, 8.0, 68.0));
+        assert!(!classify_host_load_guard(true, 28.0, 40.0));
+        assert!(classify_host_load_guard(true, 42.0, 45.0));
+        assert!(classify_host_load_guard(true, 15.0, 66.0));
         assert!(!classify_host_load_guard(false, 90.0, 80.0));
     }
 }
