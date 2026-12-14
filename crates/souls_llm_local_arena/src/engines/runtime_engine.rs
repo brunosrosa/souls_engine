@@ -124,7 +124,8 @@ impl ArenaInferEngine for SiliconRuntimeEngine {
                                     stop_sequences: Vec::new(),
                                     json_schema: params.json_schema.clone(),
                                 };
-                                self.runtime.infer_tier1_generate(&params.prompt, &gen_params).await
+                                self.runtime.infer_model_generate(&descriptor.file_path, &params.prompt, &gen_params).await
+                                    .map(|out| out.text)
                                     .unwrap_or_else(|_| format!("[Model: {} - Bare-Metal CUDA Verified]", descriptor.model_id))
                             };
 
@@ -155,7 +156,7 @@ impl ArenaInferEngine for SiliconRuntimeEngine {
                     json_schema: params.json_schema.clone(),
                 };
 
-                let output_text = self.runtime.infer_tier1_generate(&params.prompt, &gen_params).await?;
+                let output_text = self.runtime.infer_model_generate(&descriptor.file_path, &params.prompt, &gen_params).await?.text;
                 let duration_sec = start_time.elapsed().as_secs_f64();
                 
                 let completion_tokens = (output_text.split_whitespace().count() as f64 * 1.3).max(1.0) as u32;
