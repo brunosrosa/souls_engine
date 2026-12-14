@@ -30,8 +30,11 @@
         return el.id;
       }
       try {
-        const disp = getComputedStyle(el).display;
-        if (disp && disp !== 'none') return el.id;
+        const cs = getComputedStyle(el);
+        const opacity = Number.parseFloat(cs.opacity || '1');
+        if (cs.display && cs.display !== 'none' && cs.visibility !== 'hidden' && opacity > 0.01) {
+          return el.id;
+        }
       } catch (_) {}
     }
     return null;

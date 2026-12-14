@@ -1083,13 +1083,32 @@
       listEl.innerHTML = html;
     }
 
-    function renderHomeDealsAndFreeStripFromModels(models) {
+    function applyHomeDealsAndFreeSummary(summary) {
       const strip = document.getElementById('home-deals-free-strip');
       const dealsBtn = document.getElementById('btn-home-open-deals');
       const freeBtn = document.getElementById('btn-home-open-free');
       const dealsLbl = document.getElementById('home-live-deals-label');
       const freeLbl = document.getElementById('home-live-free-label');
-      if (!strip || !Array.isArray(models)) return;
+      if (!strip || !summary || typeof summary !== 'object') return;
+      const dealsCount = Number(summary.dealsCount || 0);
+      const maxDiscount = Number(summary.maxDiscount || 0);
+      const freeCount = Number(summary.freeCount || 0);
+
+      if (dealsBtn && dealsLbl) {
+        dealsBtn.classList.toggle('is-hidden', dealsCount === 0);
+        dealsLbl.textContent = maxDiscount > 0
+          ? `${dealsCount} oferta${dealsCount === 1 ? '' : 's'} · até -${maxDiscount}%`
+          : `${dealsCount} oferta${dealsCount === 1 ? '' : 's'}`;
+      }
+      if (freeBtn && freeLbl) {
+        freeBtn.classList.toggle('is-hidden', freeCount === 0);
+        freeLbl.textContent = `${freeCount} gratuito${freeCount === 1 ? '' : 's'} ($0)`;
+      }
+      strip.classList.toggle('is-hidden', dealsCount === 0 && freeCount === 0);
+    }
+
+    function renderHomeDealsAndFreeStripFromModels(models) {
+      if (!Array.isArray(models)) return;
 
       let dealsCount = 0;
       let maxDiscount = 0;
@@ -1106,17 +1125,11 @@
         }
       });
 
-      if (dealsBtn && dealsLbl) {
-        dealsBtn.classList.toggle('is-hidden', dealsCount === 0);
-        dealsLbl.textContent = maxDiscount > 0
-          ? `${dealsCount} oferta${dealsCount === 1 ? '' : 's'} · até -${maxDiscount}%`
-          : `${dealsCount} oferta${dealsCount === 1 ? '' : 's'}`;
-      }
-      if (freeBtn && freeLbl) {
-        freeBtn.classList.toggle('is-hidden', freeCount === 0);
-        freeLbl.textContent = `${freeCount} gratuito${freeCount === 1 ? '' : 's'} ($0)`;
-      }
-      strip.classList.toggle('is-hidden', dealsCount === 0 && freeCount === 0);
+      const summary = { dealsCount, maxDiscount, freeCount };
+      try {
+        localStorage.setItem('souls.home_deals_free_summary', JSON.stringify(summary));
+      } catch (_) {}
+      applyHomeDealsAndFreeSummary(summary);
     }
 
     async function hydrateHomeDealsAndFreeStrip(preloadedModels = null) {
@@ -1124,6 +1137,10 @@
         renderHomeDealsAndFreeStripFromModels(preloadedModels);
         return;
       }
+      try {
+        const cachedRaw = localStorage.getItem('souls.home_deals_free_summary');
+        if (cachedRaw) applyHomeDealsAndFreeSummary(JSON.parse(cachedRaw));
+      } catch (_) {}
       if (Array.isArray(window.cachedCloudRankedModels) && window.cachedCloudRankedModels.length > 0) {
         renderHomeDealsAndFreeStripFromModels(window.cachedCloudRankedModels);
         return;
