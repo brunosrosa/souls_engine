@@ -39,6 +39,9 @@ async fn test_sqlite_strict_migrations_and_repository() {
         supports_structured_outputs: true,
         supports_caching: true,
         is_multimodal: true,
+        is_open_weight: false,
+        is_moderated: false,
+        zdr_available: false,
         created_at: "2026-10-12T00:00:00Z".to_string(),
     };
 
@@ -57,6 +60,9 @@ async fn test_sqlite_strict_migrations_and_repository() {
         completion_price_per_m: 15.00,
         cache_read_price_per_m: 0.35,
         cache_write_price_per_m: 3.75,
+        original_prompt_price_per_m: None,
+        original_completion_price_per_m: None,
+        discount_pct: None,
         ttft_ms: Some(400.0),
         throughput_tps: Some(70.0),
         recorded_at: "2026-10-12".to_string(),
@@ -117,6 +123,9 @@ fn test_scoring_and_blended_cost_across_5_profiles() {
         completion_price_per_m: 15.00,
         cache_read_price_per_m: 0.35,
         cache_write_price_per_m: 3.75,
+        original_prompt_price_per_m: None,
+        original_completion_price_per_m: None,
+        discount_pct: None,
         ttft_ms: Some(400.0),
         throughput_tps: Some(72.0),
         recorded_at: "2026-10-12".to_string(),
@@ -224,6 +233,9 @@ fn test_profile_eligibility_and_nine_profiles() {
         supports_structured_outputs: false,
         supports_caching: false,
         is_multimodal: false,
+        is_open_weight: false,
+        is_moderated: false,
+        zdr_available: false,
         created_at: "2026-11-17".to_string(),
     };
     assert!(!embed_model.is_generative_llm());
@@ -240,6 +252,9 @@ fn test_profile_eligibility_and_nine_profiles() {
         supports_structured_outputs: true,
         supports_caching: true,
         is_multimodal: false,
+        is_open_weight: false,
+        is_moderated: false,
+        zdr_available: false,
         created_at: "2026-11-17".to_string(),
     };
     assert!(text_only.is_eligible_for_profile(TaskProfileKind::Executive));
@@ -397,6 +412,9 @@ async fn test_hermes_usage_ledger_ddl_daily_eval_idempotency_and_canonical_provi
         supports_structured_outputs: true,
         supports_caching: true,
         is_multimodal: true,
+        is_open_weight: false,
+        is_moderated: false,
+        zdr_available: false,
         created_at: "2026-11-20T00:00:00Z".to_string(),
     };
     repo.upsert_canonical_model(&model).await.unwrap();
@@ -407,6 +425,9 @@ async fn test_hermes_usage_ledger_ddl_daily_eval_idempotency_and_canonical_provi
         completion_price_per_m: 10.0,
         cache_read_price_per_m: 0.2,
         cache_write_price_per_m: 2.5,
+        original_prompt_price_per_m: None,
+        original_completion_price_per_m: None,
+        discount_pct: None,
         ttft_ms: Some(400.0),
         throughput_tps: Some(85.0),
         recorded_at: "2026-11-20".to_string(),

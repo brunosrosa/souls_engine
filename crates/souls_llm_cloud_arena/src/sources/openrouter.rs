@@ -34,10 +34,17 @@ pub struct OpenRouterArchitecture {
 }
 
 #[derive(Debug, Deserialize)]
+pub struct OpenRouterTopProvider {
+    pub is_moderated: Option<bool>,
+}
+
+#[derive(Debug, Deserialize)]
 pub struct OpenRouterModelItem {
     pub id: String,
     pub name: Option<String>,
     pub context_length: Option<i64>,
+    pub is_open_weight: Option<bool>,
+    pub top_provider: Option<OpenRouterTopProvider>,
     pub architecture: Option<OpenRouterArchitecture>,
     pub pricing: Option<OpenRouterPricing>,
     pub supported_parameters: Option<Vec<String>>,
@@ -53,8 +60,15 @@ pub struct OpenRouterPricing {
 }
 
 #[derive(Debug, Deserialize)]
+pub struct DesignArenaBenchmark {
+    pub category: Option<String>,
+    pub elo: Option<f64>,
+}
+
+#[derive(Debug, Deserialize)]
 pub struct OpenRouterBenchmarks {
     pub artificial_analysis: Option<ArtificialAnalysisScores>,
+    pub design_arena: Option<Vec<DesignArenaBenchmark>>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -62,6 +76,19 @@ pub struct ArtificialAnalysisScores {
     pub intelligence_index: Option<f64>,
     pub coding_index: Option<f64>,
     pub agentic_index: Option<f64>,
+    pub engineering_index: Option<f64>,
+    pub finance_and_accounting_index: Option<f64>,
+    pub cyber_index: Option<f64>,
+}
+
+#[derive(Debug, Deserialize)]
+struct OpenRouterZdrResponse {
+    data: Option<Vec<OpenRouterZdrItem>>,
+}
+
+#[derive(Debug, Deserialize)]
+struct OpenRouterZdrItem {
+    model_id: String,
 }
 
 pub struct OpenRouterClient {
@@ -199,6 +226,13 @@ impl OpenRouterClient {
                 supports_structured_outputs,
                 supports_caching,
                 is_multimodal,
+                is_open_weight: item.is_open_weight.unwrap_or(false),
+                is_moderated: item
+                    .top_provider
+                    .as_ref()
+                    .and_then(|tp| tp.is_moderated)
+                    .unwrap_or(false),
+                zdr_available: false,
                 created_at: recorded_at.to_string(),
             };
 
@@ -221,6 +255,9 @@ impl OpenRouterClient {
                         completion_price_per_m: comp_price_m,
                         cache_read_price_per_m: cache_read_m,
                         cache_write_price_per_m: cache_write_m,
+                        original_prompt_price_per_m: None,
+                        original_completion_price_per_m: None,
+                        discount_pct: None,
                         ttft_ms: Some(ttft),
                         throughput_tps: Some(throughput),
                         recorded_at: recorded_at.to_string(),
@@ -228,22 +265,45 @@ impl OpenRouterClient {
                 }
             }
 
-            // 2. Extração de Benchmarks do Artificial Analysis
+            // 2. Extração de Benchmarks do Artificial Analysis e Design Arena
             if let Some(ref bm) = item.benchmarks {
-                if let Some(ref aa) = bm.artificial_analysis {
-                    if aa.intelligence_index.is_some() || aa.coding_index.is_some() || aa.agentic_index.is_some() {
-                        benchmark_snapshots.push(BenchmarkSnapshot {
-                            canonical_id: canonical_id.clone(),
-                            general_elo: aa.intelligence_index,      // Artificial Analysis Intelligence Index
-                            coding_elo: aa.coding_index,             // Artificial Analysis Coding Index
-                            hard_prompts_elo: aa.intelligence_index, // Inteligência/Raciocínio Geral (sem confundir com agentic)
-                            bfcl_score: aa.agentic_index,            // Artificial Analysis Agentic Index
-                            ifeval_score: None,
-                            gpqa_score: None,
-                            vqa_multimodal_score: None,
-                            recorded_at: recorded_at.to_string(),
-                        });
+                let design_score = bm.design_arena.as_ref().and_then(|entries| {
+                    let vals: Vec<f64> = entries
+                        .iter()
+                        .filter(|e| {
+                            matches!(
+                                e.category.as_deref(),
+                                Some("uicomponent" | "website" | "fullstack" | "codecategories")
+                            )
+                        })
+                        .filter_map(|e| e.elo)
+                        .collect();
+                    if vals.is_empty() {
+                        None
+                    } else {
+                        let avg_elo = vals.iter().sum::<f64>() / vals.len() as f64;
+                        Some(((avg_elo - 900.0) / 7.0).clamp(25.0, 95.0))
                     }
+                });
+
+                let aa_opt = bm.artificial_analysis.as_ref();
+                let general = aa_opt.and_then(|aa| aa.intelligence_index);
+                let coding = aa_opt.and_then(|aa| aa.coding_index.or(aa.engineering_index));
+                let agentic = aa_opt.and_then(|aa| aa.agentic_index);
+                let hard = aa_opt.and_then(|aa| aa.intelligence_index.or(aa.cyber_index));
+
+                if general.is_some() || coding.is_some() || agentic.is_some() || design_score.is_some() {
+                    benchmark_snapshots.push(BenchmarkSnapshot {
+                        canonical_id: canonical_id.clone(),
+                        general_elo: general,
+                        coding_elo: coding,
+                        hard_prompts_elo: hard,
+                        bfcl_score: agentic,
+                        ifeval_score: None,
+                        gpqa_score: aa_opt.and_then(|aa| aa.finance_and_accounting_index),
+                        vqa_multimodal_score: design_score,
+                        recorded_at: recorded_at.to_string(),
+                    });
                 }
             }
         }
@@ -260,6 +320,39 @@ impl OpenRouterClient {
             pricing_snapshots,
             benchmark_snapshots,
         })
+    }
+
+    /// Consulta `/endpoints/zdr` na OpenRouter para identificar modelos com Zero Data Retention.
+    pub async fn fetch_zdr_model_ids(&self, resolver: &CanonicalResolver) -> HashSet<String> {
+        let url = format!("{}/endpoints/zdr", self.base_url);
+        let resp = match self
+            .client
+            .get(&url)
+            .timeout(Duration::from_secs(8))
+            .send()
+            .await
+        {
+            Ok(r) if r.status().is_success() => r,
+            _ => return HashSet::new(),
+        };
+
+        let payload: OpenRouterZdrResponse = match resp.json().await {
+            Ok(p) => p,
+            Err(_) => return HashSet::new(),
+        };
+
+        let mut ids = HashSet::new();
+        if let Some(items) = payload.data {
+            for item in items {
+                let clean = item.model_id.trim().trim_start_matches('~').to_lowercase();
+                if clean.is_empty() {
+                    continue;
+                }
+                let resolved = resolver.try_resolve(&clean).unwrap_or(clean);
+                ids.insert(resolved);
+            }
+        }
+        ids
     }
 
     /// Método de compatibilidade para extração de snapshots de preços da OpenRouter.

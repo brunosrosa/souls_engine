@@ -3,7 +3,25 @@
 //! Criação das 5 tabelas relacionais em modo STRICT no banco SSOT souls_heuristic_vault.db.
 
 use crate::error::CloudArenaError;
-use sqlx::SqlitePool;
+use sqlx::{Row, SqlitePool};
+
+async fn ensure_column_exists(
+    pool: &SqlitePool,
+    table: &str,
+    column: &str,
+    definition: &str,
+) -> Result<(), CloudArenaError> {
+    let pragma_sql = format!("PRAGMA table_info({});", table);
+    let rows = sqlx::query(&pragma_sql).fetch_all(pool).await?;
+    let exists = rows
+        .iter()
+        .any(|r| r.try_get::<String, _>("name").ok().as_deref() == Some(column));
+    if !exists {
+        let alter_sql = format!("ALTER TABLE {} ADD COLUMN {} {};", table, column, definition);
+        sqlx::query(&alter_sql).execute(pool).await?;
+    }
+    Ok(())
+}
 
 pub async fn run_migrations(pool: &SqlitePool) -> Result<(), CloudArenaError> {
     // PRAGMAs obrigatórios para concorrência limpa no Windows NT
@@ -23,6 +41,9 @@ pub async fn run_migrations(pool: &SqlitePool) -> Result<(), CloudArenaError> {
         supports_structured_outputs INTEGER NOT NULL DEFAULT 0,
         supports_caching INTEGER NOT NULL DEFAULT 0,
         is_multimodal INTEGER NOT NULL DEFAULT 0,
+        is_open_weight INTEGER NOT NULL DEFAULT 0,
+        is_moderated INTEGER NOT NULL DEFAULT 0,
+        zdr_available INTEGER NOT NULL DEFAULT 0,
         created_at TEXT NOT NULL
     ) STRICT;
 
@@ -41,6 +62,9 @@ pub async fn run_migrations(pool: &SqlitePool) -> Result<(), CloudArenaError> {
         completion_price_per_m REAL NOT NULL,
         cache_read_price_per_m REAL NOT NULL DEFAULT 0.0,
         cache_write_price_per_m REAL NOT NULL DEFAULT 0.0,
+        original_prompt_price_per_m REAL,
+        original_completion_price_per_m REAL,
+        discount_pct REAL,
         ttft_ms REAL,
         throughput_tps REAL,
         recorded_at TEXT NOT NULL,
@@ -119,6 +143,13 @@ pub async fn run_migrations(pool: &SqlitePool) -> Result<(), CloudArenaError> {
             sqlx::query(trimmed).execute(pool).await?;
         }
     }
+
+    ensure_column_exists(pool, "canonical_models", "is_open_weight", "INTEGER NOT NULL DEFAULT 0").await?;
+    ensure_column_exists(pool, "canonical_models", "is_moderated", "INTEGER NOT NULL DEFAULT 0").await?;
+    ensure_column_exists(pool, "canonical_models", "zdr_available", "INTEGER NOT NULL DEFAULT 0").await?;
+    ensure_column_exists(pool, "pricing_telemetry_snapshots", "original_prompt_price_per_m", "REAL").await?;
+    ensure_column_exists(pool, "pricing_telemetry_snapshots", "original_completion_price_per_m", "REAL").await?;
+    ensure_column_exists(pool, "pricing_telemetry_snapshots", "discount_pct", "REAL").await?;
 
     Ok(())
 }

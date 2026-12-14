@@ -32,10 +32,17 @@ pub struct NousModelItem {
     pub name: Option<String>,
     pub description: Option<String>,
     pub context_length: Option<i64>,
+    pub is_open_weight: Option<bool>,
+    pub top_provider: Option<NousTopProvider>,
     pub architecture: Option<NousArchitecture>,
     pub pricing: Option<NousPricing>,
     pub supported_parameters: Option<Vec<String>>,
     pub aliases: Option<Vec<String>>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct NousTopProvider {
+    pub is_moderated: Option<bool>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -48,12 +55,20 @@ pub struct NousArchitecture {
 }
 
 #[derive(Debug, Deserialize)]
+pub struct NousOriginalPricing {
+    pub prompt: Option<serde_json::Value>,
+    pub completion: Option<serde_json::Value>,
+    pub input_cache_read: Option<serde_json::Value>,
+}
+
+#[derive(Debug, Deserialize)]
 pub struct NousPricing {
     pub prompt: Option<serde_json::Value>,
     pub completion: Option<serde_json::Value>,
     pub input_cache_read: Option<serde_json::Value>,
     pub cache_read: Option<serde_json::Value>,
     pub cache_write: Option<serde_json::Value>,
+    pub original: Option<NousOriginalPricing>,
 }
 
 pub struct NousPortalClient {
@@ -120,15 +135,18 @@ impl NousPortalClient {
                         // Trata variações de batch (:batch)
                         if clean_id.ends_with(":batch") {
                             let base_id = clean_id.trim_end_matches(":batch").to_string();
-                            let (prompt_m, comp_m, cread_m, cwrite_m) = extract_pricing(item.pricing.as_ref());
+                            let ep = extract_pricing(item.pricing.as_ref());
 
                             batch_snapshots.push(PricingTelemetrySnapshot {
                                 canonical_id: base_id.clone(),
                                 source: "nous_portal_batch".to_string(),
-                                prompt_price_per_m: prompt_m,
-                                completion_price_per_m: comp_m,
-                                cache_read_price_per_m: cread_m,
-                                cache_write_price_per_m: cwrite_m,
+                                prompt_price_per_m: ep.prompt_m,
+                                completion_price_per_m: ep.comp_m,
+                                cache_read_price_per_m: ep.cread_m,
+                                cache_write_price_per_m: ep.cwrite_m,
+                                original_prompt_price_per_m: ep.orig_prompt_m,
+                                original_completion_price_per_m: ep.orig_comp_m,
+                                discount_pct: ep.discount_pct,
                                 ttft_ms: Some(5000.0), // SLA assíncrono em batch
                                 throughput_tps: Some(150.0),
                                 recorded_at: recorded_at.to_string(),
@@ -179,14 +197,23 @@ impl NousPortalClient {
                             .map(|params| params.iter().any(|p| p == "response_format"))
                             .unwrap_or(false);
 
-                        let (mut prompt_m, mut comp_m, mut cread_m, mut cwrite_m) = extract_pricing(item.pricing.as_ref());
+                        let mut ep = extract_pricing(item.pricing.as_ref());
                         if clean_id.ends_with(":free") {
-                            prompt_m = 0.0;
-                            comp_m = 0.0;
-                            cread_m = 0.0;
-                            cwrite_m = 0.0;
+                            ep.prompt_m = 0.0;
+                            ep.comp_m = 0.0;
+                            ep.cread_m = 0.0;
+                            ep.cwrite_m = 0.0;
+                            ep.orig_prompt_m = None;
+                            ep.orig_comp_m = None;
+                            ep.discount_pct = None;
                         }
-                        let supports_caching = cread_m > 0.0;
+                        let supports_caching = ep.cread_m > 0.0;
+                        let is_open_weight = item.is_open_weight.unwrap_or(false);
+                        let is_moderated = item
+                            .top_provider
+                            .as_ref()
+                            .and_then(|tp| tp.is_moderated)
+                            .unwrap_or(false);
 
                         let is_multimodal = item
                             .architecture
@@ -216,16 +243,22 @@ impl NousPortalClient {
                             supports_structured_outputs,
                             supports_caching,
                             is_multimodal,
+                            is_open_weight,
+                            is_moderated,
+                            zdr_available: false,
                             created_at: recorded_at.to_string(),
                         });
 
                         pricing_snapshots.push(PricingTelemetrySnapshot {
                             canonical_id: clean_id.clone(),
                             source: "nous_portal".to_string(),
-                            prompt_price_per_m: prompt_m,
-                            completion_price_per_m: comp_m,
-                            cache_read_price_per_m: cread_m,
-                            cache_write_price_per_m: cwrite_m,
+                            prompt_price_per_m: ep.prompt_m,
+                            completion_price_per_m: ep.comp_m,
+                            cache_read_price_per_m: ep.cread_m,
+                            cache_write_price_per_m: ep.cwrite_m,
+                            original_prompt_price_per_m: ep.orig_prompt_m,
+                            original_completion_price_per_m: ep.orig_comp_m,
+                            discount_pct: ep.discount_pct,
                             ttft_ms: Some(estimate_ttft(&clean_id)),
                             throughput_tps: Some(estimate_throughput(&clean_id)),
                             recorded_at: recorded_at.to_string(),
@@ -280,44 +313,83 @@ impl NousPortalClient {
     }
 }
 
-/// Extrai precificação em USD por 1M tokens a partir do payload de pricing.
-fn extract_pricing(pricing: Option<&NousPricing>) -> (f64, f64, f64, f64) {
-    if let Some(p) = pricing {
-        let raw_prompt = parse_price_value(p.prompt.as_ref());
-        let raw_comp = parse_price_value(p.completion.as_ref());
-        let raw_cread = parse_price_value(p.input_cache_read.as_ref())
-            .max(parse_price_value(p.cache_read.as_ref()));
-        let raw_cwrite = parse_price_value(p.cache_write.as_ref());
+struct ExtractedNousPricing {
+    prompt_m: f64,
+    comp_m: f64,
+    cread_m: f64,
+    cwrite_m: f64,
+    orig_prompt_m: Option<f64>,
+    orig_comp_m: Option<f64>,
+    discount_pct: Option<f64>,
+}
 
-        // Se o preço for unitário (< 0.01 USD/token), converte para USD por 1M tokens
-        let p_prompt = if raw_prompt < 0.01 && raw_prompt > 0.0 {
-            raw_prompt * 1_000_000.0
-        } else {
-            raw_prompt
-        };
-        let p_comp = if raw_comp < 0.01 && raw_comp > 0.0 {
-            raw_comp * 1_000_000.0
-        } else {
-            raw_comp
-        };
-        let p_cread = if raw_cread < 0.01 && raw_cread > 0.0 {
-            raw_cread * 1_000_000.0
-        } else if raw_cread == 0.0 && p_prompt > 0.0 {
-            p_prompt * 0.20 // fallback: 80% de desconto no cache
-        } else {
-            raw_cread
-        };
-        let p_cwrite = if raw_cwrite < 0.01 && raw_cwrite > 0.0 {
-            raw_cwrite * 1_000_000.0
-        } else if raw_cwrite == 0.0 && p_prompt > 0.0 {
-            p_prompt * 1.25
-        } else {
-            raw_cwrite
-        };
-
-        (p_prompt, p_comp, p_cread, p_cwrite)
+/// Converte valor unitário (< 0.01 USD/token) para USD por 1M tokens.
+pub(crate) fn normalize_price_per_m(raw: f64) -> f64 {
+    if raw > 0.0 && raw < 0.01 {
+        raw * 1_000_000.0
     } else {
-        (0.0, 0.0, 0.0, 0.0)
+        raw
+    }
+}
+
+/// Extrai precificação atual e promocional (`pricing.original`) em USD por 1M tokens.
+fn extract_pricing(pricing: Option<&NousPricing>) -> ExtractedNousPricing {
+    let Some(p) = pricing else {
+        return ExtractedNousPricing {
+            prompt_m: 0.0,
+            comp_m: 0.0,
+            cread_m: 0.0,
+            cwrite_m: 0.0,
+            orig_prompt_m: None,
+            orig_comp_m: None,
+            discount_pct: None,
+        };
+    };
+
+    let p_prompt = normalize_price_per_m(parse_price_value(p.prompt.as_ref()));
+    let p_comp = normalize_price_per_m(parse_price_value(p.completion.as_ref()));
+    let raw_cread = parse_price_value(p.input_cache_read.as_ref())
+        .max(parse_price_value(p.cache_read.as_ref()));
+    let raw_cwrite = parse_price_value(p.cache_write.as_ref());
+
+    let p_cread = if raw_cread > 0.0 {
+        normalize_price_per_m(raw_cread)
+    } else if p_prompt > 0.0 {
+        p_prompt * 0.20
+    } else {
+        0.0
+    };
+    let p_cwrite = if raw_cwrite > 0.0 {
+        normalize_price_per_m(raw_cwrite)
+    } else if p_prompt > 0.0 {
+        p_prompt * 1.25
+    } else {
+        0.0
+    };
+
+    let (orig_prompt_m, orig_comp_m, discount_pct) = if let Some(ref orig) = p.original {
+        let op = normalize_price_per_m(parse_price_value(orig.prompt.as_ref()));
+        let oc = normalize_price_per_m(parse_price_value(orig.completion.as_ref()));
+        let orig_blended = 0.25 * op + 0.75 * oc;
+        let cur_blended = 0.25 * p_prompt + 0.75 * p_comp;
+        if orig_blended > 0.0 && cur_blended < orig_blended * 0.99 {
+            let pct = (((orig_blended - cur_blended) / orig_blended) * 100.0 * 10.0).round() / 10.0;
+            (Some(op), Some(oc), Some(pct))
+        } else {
+            (None, None, None)
+        }
+    } else {
+        (None, None, None)
+    };
+
+    ExtractedNousPricing {
+        prompt_m: p_prompt,
+        comp_m: p_comp,
+        cread_m: p_cread,
+        cwrite_m: p_cwrite,
+        orig_prompt_m,
+        orig_comp_m,
+        discount_pct,
     }
 }
 
@@ -379,6 +451,24 @@ pub(crate) fn infer_developer_and_family(id: &str) -> (String, String) {
         "mimo".to_string()
     } else if lower.contains("muse") {
         "muse".to_string()
+    } else if lower.contains("hy4") || lower.contains("hunyuan") || developer == "tencent" {
+        "hy".to_string()
+    } else if lower.contains("solar") || developer == "upstage" {
+        "solar".to_string()
+    } else if lower.contains("longcat") || developer == "meituan" {
+        "longcat".to_string()
+    } else if lower.contains("minimax") || developer == "minimax" {
+        "minimax".to_string()
+    } else if lower.contains("nemotron") || developer == "nvidia" {
+        "nemotron".to_string()
+    } else if lower.contains("nova") || developer == "amazon" {
+        "nova".to_string()
+    } else if lower.contains("command") || developer == "cohere" {
+        "cohere".to_string()
+    } else if lower.contains("sonar") || developer == "perplexity" {
+        "sonar".to_string()
+    } else if lower.contains("doubao") || lower.contains("seed") || developer == "bytedance-seed" {
+        "seed".to_string()
     } else {
         developer.clone()
     };
@@ -481,6 +571,9 @@ fn get_offline_fallback_result(recorded_at: &str) -> NousIngestionResult {
             completion_price_per_m: p_comp,
             cache_read_price_per_m: p_prompt * 0.20,
             cache_write_price_per_m: p_prompt * 1.25,
+            original_prompt_price_per_m: None,
+            original_completion_price_per_m: None,
+            discount_pct: None,
             ttft_ms: Some(estimate_ttft(&m.id)),
             throughput_tps: Some(estimate_throughput(&m.id)),
             recorded_at: recorded_at.to_string(),
@@ -496,5 +589,29 @@ fn get_offline_fallback_result(recorded_at: &str) -> NousIngestionResult {
         pricing_snapshots,
         batch_snapshots: Vec::new(),
         aliases,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_extract_pricing_parses_nous_original_discount_pct() {
+        let json = serde_json::json!({
+            "prompt": "0.0000001668",
+            "completion": "0.0000005002",
+            "input_cache_read": "0.0000000084",
+            "original": {
+                "prompt": "0.0000008340",
+                "completion": "0.0000025010",
+                "input_cache_read": "0.0000000420"
+            }
+        });
+        let parsed: NousPricing = serde_json::from_value(json).expect("valid NousPricing JSON");
+        let ep = extract_pricing(Some(&parsed));
+        assert!((ep.prompt_m - 0.1668).abs() < 1e-4);
+        assert!((ep.orig_prompt_m.unwrap() - 0.8340).abs() < 1e-4);
+        assert_eq!(ep.discount_pct, Some(80.0));
     }
 }

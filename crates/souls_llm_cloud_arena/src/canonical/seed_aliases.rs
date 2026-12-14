@@ -22,6 +22,9 @@ pub fn get_initial_seed_models() -> Vec<ModelSeed> {
                 supports_structured_outputs: true,
                 supports_caching: true,
                 is_multimodal: true,
+                is_open_weight: false,
+                is_moderated: false,
+                zdr_available: false,
                 created_at: "2026-10-14T00:00:00Z".to_string(),
             },
             aliases: vec![
@@ -40,6 +43,9 @@ pub fn get_initial_seed_models() -> Vec<ModelSeed> {
                 supports_structured_outputs: true,
                 supports_caching: true,
                 is_multimodal: true,
+                is_open_weight: false,
+                is_moderated: false,
+                zdr_available: false,
                 created_at: "2026-10-14T00:00:00Z".to_string(),
             },
             aliases: vec![
@@ -58,6 +64,9 @@ pub fn get_initial_seed_models() -> Vec<ModelSeed> {
                 supports_structured_outputs: true,
                 supports_caching: true,
                 is_multimodal: true,
+                is_open_weight: false,
+                is_moderated: false,
+                zdr_available: false,
                 created_at: "2026-10-14T00:00:00Z".to_string(),
             },
             aliases: vec![
@@ -76,6 +85,9 @@ pub fn get_initial_seed_models() -> Vec<ModelSeed> {
                 supports_structured_outputs: true,
                 supports_caching: true,
                 is_multimodal: true,
+                is_open_weight: false,
+                is_moderated: false,
+                zdr_available: false,
                 created_at: "2026-10-14T00:00:00Z".to_string(),
             },
             aliases: vec![
@@ -94,6 +106,9 @@ pub fn get_initial_seed_models() -> Vec<ModelSeed> {
                 supports_structured_outputs: true,
                 supports_caching: true,
                 is_multimodal: true,
+                is_open_weight: false,
+                is_moderated: false,
+                zdr_available: false,
                 created_at: "2026-10-14T00:00:00Z".to_string(),
             },
             aliases: vec![
@@ -111,6 +126,9 @@ pub fn get_initial_seed_models() -> Vec<ModelSeed> {
                 supports_structured_outputs: true,
                 supports_caching: true,
                 is_multimodal: true,
+                is_open_weight: false,
+                is_moderated: false,
+                zdr_available: false,
                 created_at: "2026-10-14T00:00:00Z".to_string(),
             },
             aliases: vec![
@@ -129,6 +147,9 @@ pub fn get_initial_seed_models() -> Vec<ModelSeed> {
                 supports_structured_outputs: true,
                 supports_caching: true,
                 is_multimodal: true,
+                is_open_weight: false,
+                is_moderated: false,
+                zdr_available: false,
                 created_at: "2026-10-14T00:00:00Z".to_string(),
             },
             aliases: vec![
@@ -147,6 +168,9 @@ pub fn get_initial_seed_models() -> Vec<ModelSeed> {
                 supports_structured_outputs: true,
                 supports_caching: true,
                 is_multimodal: false,
+                is_open_weight: false,
+                is_moderated: false,
+                zdr_available: false,
                 created_at: "2026-10-14T00:00:00Z".to_string(),
             },
             aliases: vec![
@@ -165,6 +189,9 @@ pub fn get_initial_seed_models() -> Vec<ModelSeed> {
                 supports_structured_outputs: true,
                 supports_caching: true,
                 is_multimodal: true,
+                is_open_weight: false,
+                is_moderated: false,
+                zdr_available: false,
                 created_at: "2026-10-14T00:00:00Z".to_string(),
             },
             aliases: vec![
@@ -182,6 +209,9 @@ pub fn get_initial_seed_models() -> Vec<ModelSeed> {
                 supports_structured_outputs: true,
                 supports_caching: true,
                 is_multimodal: true,
+                is_open_weight: false,
+                is_moderated: false,
+                zdr_available: false,
                 created_at: "2026-10-14T00:00:00Z".to_string(),
             },
             aliases: vec![
@@ -200,6 +230,9 @@ pub fn get_initial_seed_models() -> Vec<ModelSeed> {
                 supports_structured_outputs: true,
                 supports_caching: true,
                 is_multimodal: false,
+                is_open_weight: false,
+                is_moderated: false,
+                zdr_available: false,
                 created_at: "2026-11-01T00:00:00Z".to_string(),
             },
             aliases: vec![
@@ -221,6 +254,9 @@ pub fn get_initial_seed_models() -> Vec<ModelSeed> {
                 supports_structured_outputs: true,
                 supports_caching: true,
                 is_multimodal: false,
+                is_open_weight: false,
+                is_moderated: false,
+                zdr_available: false,
                 created_at: "2026-11-01T00:00:00Z".to_string(),
             },
             aliases: vec![
@@ -242,6 +278,9 @@ pub fn get_initial_seed_models() -> Vec<ModelSeed> {
                 supports_structured_outputs: true,
                 supports_caching: true,
                 is_multimodal: false,
+                is_open_weight: false,
+                is_moderated: false,
+                zdr_available: false,
                 created_at: "2026-11-01T00:00:00Z".to_string(),
             },
             aliases: vec![
@@ -264,6 +303,9 @@ pub fn get_initial_seed_models() -> Vec<ModelSeed> {
                 supports_structured_outputs: true,
                 supports_caching: true,
                 is_multimodal: true,
+                is_open_weight: false,
+                is_moderated: false,
+                zdr_available: false,
                 created_at: "2026-11-01T00:00:00Z".to_string(),
             },
             aliases: vec![
@@ -284,6 +326,9 @@ pub fn get_initial_seed_models() -> Vec<ModelSeed> {
                 supports_structured_outputs: true,
                 supports_caching: true,
                 is_multimodal: true,
+                is_open_weight: false,
+                is_moderated: false,
+                zdr_available: false,
                 created_at: "2026-11-01T00:00:00Z".to_string(),
             },
             aliases: vec![

@@ -23,14 +23,15 @@ impl CloudArenaRepository {
         &self.pool
     }
 
-    /// Insere ou atualiza um modelo canônico.
+    /// Insere ou atualiza um modelo canônico preservando flags descobertas por outras fontes (ZDR / open-weight).
     pub async fn upsert_canonical_model(&self, m: &CanonicalModel) -> Result<(), CloudArenaError> {
         sqlx::query(
             r#"
             INSERT INTO canonical_models (
                 id, display_name, family, developer, context_window,
-                supports_tools, supports_structured_outputs, supports_caching, is_multimodal, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                supports_tools, supports_structured_outputs, supports_caching, is_multimodal,
+                is_open_weight, is_moderated, zdr_available, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(id) DO UPDATE SET
                 display_name = excluded.display_name,
                 family = excluded.family,
@@ -39,7 +40,10 @@ impl CloudArenaRepository {
                 supports_tools = excluded.supports_tools,
                 supports_structured_outputs = excluded.supports_structured_outputs,
                 supports_caching = excluded.supports_caching,
-                is_multimodal = excluded.is_multimodal;
+                is_multimodal = excluded.is_multimodal,
+                is_open_weight = MAX(canonical_models.is_open_weight, excluded.is_open_weight),
+                is_moderated = excluded.is_moderated,
+                zdr_available = MAX(canonical_models.zdr_available, excluded.zdr_available);
             "#,
         )
         .bind(&m.id)
@@ -51,6 +55,9 @@ impl CloudArenaRepository {
         .bind(m.supports_structured_outputs as i32)
         .bind(m.supports_caching as i32)
         .bind(m.is_multimodal as i32)
+        .bind(m.is_open_weight as i32)
+        .bind(m.is_moderated as i32)
+        .bind(m.zdr_available as i32)
         .bind(&m.created_at)
         .execute(&self.pool)
         .await?;
@@ -92,8 +99,10 @@ impl CloudArenaRepository {
             r#"
             INSERT INTO pricing_telemetry_snapshots (
                 canonical_id, source, prompt_price_per_m, completion_price_per_m,
-                cache_read_price_per_m, cache_write_price_per_m, ttft_ms, throughput_tps, recorded_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+                cache_read_price_per_m, cache_write_price_per_m,
+                original_prompt_price_per_m, original_completion_price_per_m, discount_pct,
+                ttft_ms, throughput_tps, recorded_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
             "#,
         )
         .bind(&s.canonical_id)
@@ -102,6 +111,9 @@ impl CloudArenaRepository {
         .bind(s.completion_price_per_m)
         .bind(s.cache_read_price_per_m)
         .bind(s.cache_write_price_per_m)
+        .bind(s.original_prompt_price_per_m)
+        .bind(s.original_completion_price_per_m)
+        .bind(s.discount_pct)
         .bind(s.ttft_ms)
         .bind(s.throughput_tps)
         .bind(&s.recorded_at)
@@ -109,6 +121,28 @@ impl CloudArenaRepository {
         .await?;
 
         Ok(())
+    }
+
+    /// Atualiza os sinalizadores de Zero Data Retention (ZDR) dos modelos no catálogo canônico.
+    pub async fn mark_zdr_models(
+        &self,
+        zdr_ids: &std::collections::HashSet<String>,
+    ) -> Result<usize, CloudArenaError> {
+        sqlx::query("UPDATE canonical_models SET zdr_available = 0;")
+            .execute(&self.pool)
+            .await?;
+
+        let mut updated = 0usize;
+        for cid in zdr_ids {
+            let res = sqlx::query("UPDATE canonical_models SET zdr_available = 1 WHERE id = ?;")
+                .bind(cid)
+                .execute(&self.pool)
+                .await?;
+            if res.rows_affected() > 0 {
+                updated += 1;
+            }
+        }
+        Ok(updated)
     }
 
     /// Grava um snapshot de benchmarks cognitivos.
@@ -355,5 +389,73 @@ mod tests {
         assert_eq!(normalize_hermes_provider_slug(""), "openrouter");
         assert_eq!(normalize_hermes_provider_slug("   "), "openrouter");
         assert_eq!(normalize_hermes_provider_slug("deepseek"), "deepseek");
+    }
+
+    #[tokio::test]
+    async fn test_migrations_and_deals_zdr_persistence() {
+        let pool = SqlitePool::connect("sqlite::memory:")
+            .await
+            .expect("in-memory sqlite");
+        crate::storage::migrations::run_migrations(&pool)
+            .await
+            .expect("run migrations");
+        // Idempotent second call
+        crate::storage::migrations::run_migrations(&pool)
+            .await
+            .expect("idempotent migrations");
+
+        let repo = CloudArenaRepository::new(pool.clone());
+        repo.upsert_canonical_model(&CanonicalModel {
+            id: "tencent/hy4".to_string(),
+            display_name: "Tencent: Hy4".to_string(),
+            family: "hy".to_string(),
+            developer: "tencent".to_string(),
+            context_window: 1_048_576,
+            supports_tools: true,
+            supports_structured_outputs: true,
+            supports_caching: true,
+            is_multimodal: true,
+            is_open_weight: true,
+            is_moderated: false,
+            zdr_available: false,
+            created_at: "2026-12-14".to_string(),
+        })
+        .await
+        .expect("upsert model");
+
+        repo.record_pricing_snapshot(&PricingTelemetrySnapshot {
+            canonical_id: "tencent/hy4".to_string(),
+            source: "nous_portal".to_string(),
+            prompt_price_per_m: 0.1668,
+            completion_price_per_m: 0.5002,
+            cache_read_price_per_m: 0.0084,
+            cache_write_price_per_m: 0.2085,
+            original_prompt_price_per_m: Some(0.8340),
+            original_completion_price_per_m: Some(2.5010),
+            discount_pct: Some(80.0),
+            ttft_ms: Some(450.0),
+            throughput_tps: Some(85.0),
+            recorded_at: "2026-12-14".to_string(),
+        })
+        .await
+        .expect("record pricing");
+
+        let mut zdr_set = std::collections::HashSet::new();
+        zdr_set.insert("tencent/hy4".to_string());
+        let updated = repo.mark_zdr_models(&zdr_set).await.expect("mark zdr");
+        assert_eq!(updated, 1);
+
+        let row = sqlx::query(
+            "SELECT cm.is_open_weight, cm.zdr_available, pts.discount_pct
+             FROM canonical_models cm
+             JOIN pricing_telemetry_snapshots pts ON pts.canonical_id = cm.id
+             WHERE cm.id = 'tencent/hy4';",
+        )
+        .fetch_one(&pool)
+        .await
+        .expect("fetch persisted");
+        assert_eq!(row.get::<i64, _>("is_open_weight"), 1);
+        assert_eq!(row.get::<i64, _>("zdr_available"), 1);
+        assert_eq!(row.get::<Option<f64>, _>("discount_pct"), Some(80.0));
     }
 }

@@ -132,6 +132,13 @@ impl CloudArenaSync {
             }
         }
 
+        // 4.2 Enriquece políticas de privacidade Zero Data Retention (ZDR) via OpenRouter
+        let zdr_ids = self.openrouter.fetch_zdr_model_ids(&resolver).await;
+        if !zdr_ids.is_empty() {
+            let marked = self.repo.mark_zdr_models(&zdr_ids).await.unwrap_or(0);
+            tracing::info!("OpenRouter ZDR sincronizado: {} modelos com retenção zero marcados.", marked);
+        }
+
         // 5. Ingestão LMSYS Chatbot Arena via Hugging Face API
         let lmsys_snapshots = match BenchmarkSource::fetch_lmsys_arena(&resolver, target_date).await {
             Ok(snaps) => snaps,

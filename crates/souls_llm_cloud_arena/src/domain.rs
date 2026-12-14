@@ -107,6 +107,9 @@ pub struct CanonicalModel {
     pub supports_structured_outputs: bool,
     pub supports_caching: bool,
     pub is_multimodal: bool,
+    pub is_open_weight: bool,
+    pub is_moderated: bool,
+    pub zdr_available: bool,
     pub created_at: String,
 }
 
@@ -164,6 +167,9 @@ pub struct PricingTelemetrySnapshot {
     pub completion_price_per_m: f64,
     pub cache_read_price_per_m: f64,
     pub cache_write_price_per_m: f64,
+    pub original_prompt_price_per_m: Option<f64>,
+    pub original_completion_price_per_m: Option<f64>,
+    pub discount_pct: Option<f64>,
     pub ttft_ms: Option<f64>,
     pub throughput_tps: Option<f64>,
     pub recorded_at: String,
