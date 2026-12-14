@@ -2,7 +2,7 @@
     // TELA INÍCIO — MONOLITH NOIR VIVO (SOUL VOICE, DECK, PICKER, CANVASES)
     // =========================================================================
 
-    let homeQuickMode = 'note';
+    let homeQuickMode = 'capture';
     let homeInlineProposalId = null;
     let homeModelPickerCatalog = { cloud: [], local: [], authedSlugs: new Set() };
     let homeModelActiveTab = 'all';
@@ -10,6 +10,13 @@
     let homeFreeIncludeUnauthed = false;
     let homeCmdMatches = [];
     let homeCmdAcIdx = 0;
+    let homeDeckMicRecorder = null;
+    let homeDeckMicChunks = [];
+    let homeDeckMicStream = null;
+    let homeDeckPendingPlan = [];
+    let homeDeckLastYouTube = null;
+    let homeDeckLastCapture = null;
+    let homeDeckLastAskQuery = '';
 
     const HOME_QUICK_COMMANDS = [
       { cmd: 'trocar modelo', hint: 'Escolher assistente padrão, favoritos e ofertas', run: () => openHomeModelPickerModal('all') },
@@ -277,12 +284,110 @@
     }
     window.openSoulIdentityPopover = openSoulIdentityPopover;
 
-    function setHomeQuickFeedback(message, isError = false) {
+    function safeHomeUrl(url) {
+      if (typeof window.safeHttpUrl === 'function') return window.safeHttpUrl(url);
+      const s = String(url || '').trim();
+      return /^https?:\/\//i.test(s) ? s : '#';
+    }
+
+    function getTodayDateKey() {
+      const d = new Date();
+      const y = d.getFullYear();
+      const m = String(d.getMonth() + 1).padStart(2, '0');
+      const day = String(d.getDate()).padStart(2, '0');
+      return `${y}-${m}-${day}`;
+    }
+
+    function getLocalTasksToday() {
+      try {
+        const raw = localStorage.getItem('souls.local_tasks_v1');
+        const list = raw ? JSON.parse(raw) : [];
+        const today = getTodayDateKey();
+        return Array.isArray(list) ? list.filter((t) => t && (!t.date || t.date === today)) : [];
+      } catch (_) {
+        return [];
+      }
+    }
+
+    function saveLocalTasksToday(tasks) {
+      try {
+        const raw = localStorage.getItem('souls.local_tasks_v1');
+        const all = raw ? JSON.parse(raw) : [];
+        const today = getTodayDateKey();
+        const others = Array.isArray(all) ? all.filter((t) => t && t.date && t.date !== today) : [];
+        localStorage.setItem('souls.local_tasks_v1', JSON.stringify([...others, ...tasks].slice(-60)));
+      } catch (_) {}
+    }
+
+    function addLocalTaskToday(title, dueLabel = 'Hoje') {
+      const clean = String(title || '').trim();
+      if (!clean) return null;
+      const tasks = getLocalTasksToday();
+      const id = 'loc_task_' + Date.now() + '_' + Math.floor(Math.random() * 1000);
+      const entry = { id, title: clean, due: dueLabel, done: false, date: getTodayDateKey() };
+      tasks.unshift(entry);
+      saveLocalTasksToday(tasks);
+      return entry;
+    }
+
+    function getLocalEventsToday() {
+      try {
+        const raw = localStorage.getItem('souls.local_events_v1');
+        const list = raw ? JSON.parse(raw) : [];
+        const today = getTodayDateKey();
+        return Array.isArray(list) ? list.filter((ev) => ev && ev.date === today) : [];
+      } catch (_) {
+        return [];
+      }
+    }
+
+    function addLocalEventToday(title, startTime, durationMins = 60, source = 'Bloco local') {
+      const clean = String(title || '').trim();
+      if (!clean) return null;
+      try {
+        const raw = localStorage.getItem('souls.local_events_v1');
+        const all = raw ? JSON.parse(raw) : [];
+        const list = Array.isArray(all) ? all : [];
+        const entry = {
+          id: 'loc_ev_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
+          title: clean,
+          start_time: startTime || 'Hoje',
+          duration_mins: Number(durationMins || 60),
+          source,
+          date: getTodayDateKey()
+        };
+        list.push(entry);
+        localStorage.setItem('souls.local_events_v1', JSON.stringify(list.slice(-80)));
+        return entry;
+      } catch (_) {
+        return null;
+      }
+    }
+
+    function getHomeQuickModeNormalized(mode) {
+      if (mode === 'note' || mode === 'cmd') return 'capture';
+      if (mode === 'research') return 'ask';
+      return ['capture', 'ask', 'plan'].includes(mode) ? mode : 'capture';
+    }
+
+    function setHomeQuickFeedback(message, isError = false, extraHtml = '') {
       const fb = document.getElementById('home-quick-feedback');
       if (!fb) return;
-      fb.textContent = message || '';
+      if (!message && !extraHtml) {
+        fb.innerHTML = '';
+        fb.classList.remove('is-visible');
+        return;
+      }
       fb.style.color = isError ? 'var(--status-danger)' : 'var(--status-ok)';
-      fb.classList.toggle('is-visible', Boolean(message));
+      fb.innerHTML = `<span>${escHome(message || '')}</span>${extraHtml ? ' ' + extraHtml : ''}`;
+      fb.classList.add('is-visible');
+    }
+
+    function closeHomeDeckResultCard() {
+      const card = document.getElementById('home-deck-result-card');
+      if (!card) return;
+      card.classList.add('is-hidden');
+      card.innerHTML = '';
     }
 
     function positionHomeDeckSlider() {
@@ -296,13 +401,57 @@
       }
     }
 
+    function classifyCaptureText(rawText) {
+      const t = String(rawText || '').trim();
+      if (!t) return { kind: 'empty', label: '' };
+      if (/(?:youtube\.com\/(?:watch\?v=|shorts\/)|youtu\.be\/)[A-Za-z0-9_-]{6,}/i.test(t)) {
+        return { kind: 'youtube', label: 'YouTube detectado · Buscar transcrição e salvar referência', cls: 'is-youtube' };
+      }
+      if (/^(?:tarefa:|todo:|fazer:|lembrar:)/i.test(t)
+        || /\b(hoje|amanhã|sexta|segunda|terça|quarta|quinta|sábado|domingo|pagar|ligar|enviar|revisar|agendar|marcar|comprar|responder)\b/i.test(t)
+        || /\bàs\s+\d{1,2}(?:h|:\d{2})/i.test(t)) {
+        return { kind: 'task', label: 'Detectado: Prioridade · vai direto para Seu Dia e para o cofre', cls: 'is-task' };
+      }
+      return { kind: 'note', label: 'Detectado: Nota local · salva no cofre com confirmação', cls: 'is-note' };
+    }
+
+    function updateHomeDeckIntentPill() {
+      const input = document.getElementById('home-quick-input');
+      const pill = document.getElementById('home-deck-intent-pill');
+      if (!input || !pill) return;
+      const val = (input.value || '').trim();
+      if (!val || val.startsWith('/')) {
+        pill.className = 'home-deck-intent-pill is-hidden';
+        pill.textContent = '';
+        return;
+      }
+      if (homeQuickMode === 'ask') {
+        const yt = /(?:youtube\.com\/(?:watch\?v=|shorts\/)|youtu\.be\/)[A-Za-z0-9_-]{6,}/i.test(val);
+        pill.className = `home-deck-intent-pill ${yt ? 'is-youtube' : 'is-ask'}`;
+        pill.textContent = yt
+          ? 'YouTube detectado · Extrair transcrição com resumo local'
+          : 'Busca primeiro na Memória L3 (<1s, $0) · Pesquisa Web opcional sem sair daqui';
+        return;
+      }
+      if (homeQuickMode === 'plan') {
+        pill.className = 'home-deck-intent-pill is-plan';
+        pill.textContent = 'Preview antes de gravar · separa em blocos de foco e prioridades para você revisar';
+        return;
+      }
+      const det = classifyCaptureText(val);
+      pill.className = `home-deck-intent-pill ${det.cls || 'is-note'}`;
+      pill.textContent = det.label;
+    }
+
     function updateHomeCommandAutocomplete() {
       const input = document.getElementById('home-quick-input');
       const ghost = document.getElementById('home-quick-ghost');
       const box = document.getElementById('home-cmd-autocomplete');
       if (!input || !box) return;
 
-      if (homeQuickMode !== 'cmd') {
+      const raw = input.value || '';
+      const isSlash = raw.trimStart().startsWith('/');
+      if (!isSlash) {
         homeCmdMatches = [];
         box.classList.add('is-hidden');
         box.innerHTML = '';
@@ -310,11 +459,11 @@
           ghost.textContent = '';
           ghost.classList.add('is-hidden');
         }
+        updateHomeDeckIntentPill();
         return;
       }
 
-      const raw = input.value || '';
-      const q = raw.trim().toLowerCase();
+      const q = raw.trimStart().slice(1).trim().toLowerCase();
       homeCmdMatches = q
         ? HOME_QUICK_COMMANDS.filter((c) => c.cmd.includes(q) || c.hint.toLowerCase().includes(q))
         : HOME_QUICK_COMMANDS.slice(0, 6);
@@ -325,8 +474,8 @@
         const prefixMatch = q
           ? homeCmdMatches.find((c) => c.cmd.startsWith(q) && c.cmd.length > q.length)
           : null;
-        if (prefixMatch && raw === raw.trimStart()) {
-          ghost.textContent = raw + prefixMatch.cmd.slice(q.length);
+        if (prefixMatch) {
+          ghost.textContent = '/' + q + prefixMatch.cmd.slice(q.length);
           ghost.classList.remove('is-hidden');
         } else {
           ghost.textContent = '';
@@ -335,7 +484,7 @@
       }
 
       const focused = document.activeElement === input;
-      if ((!focused && !q) || homeCmdMatches.length === 0) {
+      if (!focused || homeCmdMatches.length === 0) {
         box.classList.add('is-hidden');
         box.innerHTML = '';
         return;
@@ -343,29 +492,32 @@
 
       box.innerHTML = homeCmdMatches.slice(0, 6).map((c, idx) => `
         <button type="button" class="home-cmd-ac-item ${idx === homeCmdAcIdx ? 'is-active' : ''}" role="option" data-cmd-ac-idx="${idx}">
-          <span class="home-cmd-ac-name">${escHome(c.cmd)}</span>
+          <span class="home-cmd-ac-name">/${escHome(c.cmd)}</span>
           <span class="home-cmd-ac-hint">${escHome(c.hint)}</span>
         </button>
       `).join('') + '<div class="home-cmd-ac-foot"><span><kbd class="kbd-chip">Tab</kbd> completar</span><span><kbd class="kbd-chip">Enter</kbd> executar</span></div>';
       box.classList.remove('is-hidden');
+      updateHomeDeckIntentPill();
     }
 
     function setHomeQuickMode(nextMode) {
-      homeQuickMode = ['note', 'research', 'cmd'].includes(nextMode) ? nextMode : 'note';
+      homeQuickMode = getHomeQuickModeNormalized(nextMode);
+      const deck = document.getElementById('home-command-deck');
+      if (deck) deck.setAttribute('data-deck-mode', homeQuickMode);
       const placeholders = {
-        note: 'Anote uma ideia ou tarefa...',
-        research: 'O que você quer pesquisar hoje?',
-        cmd: 'Digite um comando (ex.: ver ofertas, trocar modelo)...'
+        capture: 'Anote uma ideia, tarefa (ex.: pagar luz sexta) ou cole um link do YouTube (digite / para comandos)...',
+        ask: 'Pergunte à sua memória pessoal ou cole um link do YouTube...',
+        plan: 'Descreva o que precisa encaixar hoje (ex.: revisar contrato, treino, responder João)...'
       };
       const labels = {
-        note: 'Salvar nota',
-        research: 'Iniciar pesquisa',
-        cmd: 'Executar'
+        capture: 'Salvar',
+        ask: 'Perguntar ao Cofre',
+        plan: 'Montar plano'
       };
       const icons = {
-        note: '#icon-edit',
-        research: '#icon-microscope',
-        cmd: '#icon-command'
+        capture: '#icon-edit',
+        ask: '#icon-microscope',
+        plan: '#icon-sparkles'
       };
       document.querySelectorAll('[data-home-quick-mode]').forEach((btn) => {
         btn.classList.toggle('is-active', btn.getAttribute('data-home-quick-mode') === homeQuickMode);
@@ -467,17 +619,144 @@
       requestAnimationFrame(step);
     }
 
+    function stripUntrustedTags(raw) {
+      return String(raw || '')
+        .replace(/<\/?untrusted_content[^>]*>/gi, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+    }
+
+    function buildStagedPlanFromText(rawText) {
+      const parts = String(rawText || '')
+        .split(/[\n;]+|,\s*|\s+e\s+/i)
+        .map((s) => s.replace(/^(?:tarefa:|todo:|fazer:)\s*/i, '').trim())
+        .filter((s) => s.length >= 3)
+        .slice(0, 5);
+      const list = parts.length > 0 ? parts : [String(rawText || '').trim()];
+      const base = new Date();
+      base.setMinutes(Math.ceil(base.getMinutes() / 15) * 15, 0, 0);
+      let cursor = base.getTime() + 15 * 60000;
+      return list.map((title, idx) => {
+        const dur = /revisar|estudar|relat|planej|cod|arquitet/i.test(title) ? 60 : 30;
+        const slotDate = new Date(cursor);
+        const slotStr = slotDate.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+        cursor += (dur + 10) * 60000;
+        return {
+          idx,
+          title,
+          slot: slotStr,
+          durationMins: dur,
+          checked: true
+        };
+      });
+    }
+
+    function renderDeckAskResult(query, recallData) {
+      const card = document.getElementById('home-deck-result-card');
+      if (!card) return;
+      homeDeckLastAskQuery = query;
+      const matches = Array.isArray(recallData && recallData.matches) ? recallData.matches : [];
+      const rels = Array.isArray(recallData && recallData.ontology_relations) ? recallData.ontology_relations : [];
+      const bodyHtml = matches.length > 0
+        ? matches.slice(0, 4).map((m) => {
+            const snippet = String(m.content || '').trim().slice(0, 220);
+            const src = m.source_file || m.category || m.tier || 'Memória local';
+            return `<div class="home-deck-result-item"><strong>${escHome(src)}</strong><span>${escHome(snippet)}${(m.content || '').length > 220 ? '…' : ''}</span></div>`;
+          }).join('')
+        : '<div class="home-deck-result-item"><span>Nenhuma memória direta encontrada no cofre local para essa busca.</span></div>';
+      const relHtml = rels.length > 0
+        ? `<div class="home-section-sub">Conexões relacionadas: ${escHome(rels.slice(0, 3).map((r) => `${r.src_label} → ${r.dst_label}`).join(' · '))}</div>`
+        : '';
+      card.innerHTML = `
+        <div class="home-deck-result-head">
+          <div class="home-deck-result-title">
+            <svg class="ui-icon icon-xs u-text-indigo" aria-hidden="true"><use href="#icon-database"></use></svg>
+            <span>Cofre L3 (${matches.length} resultado${matches.length === 1 ? '' : 's'})</span>
+          </div>
+          <button type="button" class="home-ghost-btn" data-deck-close-result="true">Fechar</button>
+        </div>
+        <div class="home-deck-result-list">${bodyHtml}</div>
+        ${relHtml}
+        <div class="home-deck-result-actions">
+          <span class="home-section-sub">Consultado em memória local ($0). Quer ir além?</span>
+          <button type="button" class="home-cta-primary" data-deck-launch-research="true">Aprofundar na Web (Pesquisa Profunda) &rarr;</button>
+        </div>
+      `;
+      card.classList.remove('is-hidden');
+    }
+
+    function renderDeckYouTubeResult(summary) {
+      const card = document.getElementById('home-deck-result-card');
+      if (!card || !summary) return;
+      homeDeckLastYouTube = summary;
+      const cleanTranscript = stripUntrustedTags(summary.transcript_text || '');
+      const preview = cleanTranscript.slice(0, 360);
+      const title = summary.title || `Vídeo YouTube (${summary.video_id || ''})`;
+      const ch = summary.channel ? ` · ${summary.channel}` : '';
+      const safeVidUrl = safeHomeUrl(summary.url || `https://www.youtube.com/watch?v=${summary.video_id || ''}`);
+      card.innerHTML = `
+        <div class="home-deck-result-head">
+          <div class="home-deck-result-title">
+            <svg class="ui-icon icon-xs u-text-rose" aria-hidden="true"><use href="#icon-play"></use></svg>
+            <span>${escHome(title)}</span>
+          </div>
+          <button type="button" class="home-ghost-btn" data-deck-close-result="true">Fechar</button>
+        </div>
+        <div class="home-section-sub">Idioma: ${escHome(summary.language || 'auto')}${escHome(ch)} · ${Number(summary.segment_count || 0)} trechos</div>
+        <div class="home-deck-result-list">
+          <div class="home-deck-result-item">${escHome(preview || 'Transcrição capturada sem texto visível.')}${cleanTranscript.length > 360 ? '…' : ''}</div>
+        </div>
+        <div class="home-deck-result-actions">
+          <a class="home-ghost-btn" href="${escHome(safeVidUrl)}" target="_blank" rel="noopener noreferrer">Abrir vídeo &#8599;</a>
+          <div class="u-d-flex u-gap-2">
+            <button type="button" class="home-ghost-btn" data-deck-yt-research="true">Pesquisar sobre o tema</button>
+            <button type="button" class="home-cta-primary" data-deck-save-yt="true">Salvar resumo no Cofre</button>
+          </div>
+        </div>
+      `;
+      card.classList.remove('is-hidden');
+    }
+
+    function renderDeckPlanPreview(items) {
+      const card = document.getElementById('home-deck-result-card');
+      if (!card) return;
+      homeDeckPendingPlan = Array.isArray(items) ? items : [];
+      card.innerHTML = `
+        <div class="home-deck-result-head">
+          <div class="home-deck-result-title">
+            <svg class="ui-icon icon-xs u-text-emerald" aria-hidden="true"><use href="#icon-sparkles"></use></svg>
+            <span>Prévia do Plano (${homeDeckPendingPlan.length} bloco${homeDeckPendingPlan.length === 1 ? '' : 's'} — nada foi gravado ainda)</span>
+          </div>
+          <button type="button" class="home-ghost-btn" data-deck-close-result="true">Cancelar</button>
+        </div>
+        <div class="home-deck-result-list">
+          ${homeDeckPendingPlan.map((it) => `
+            <label class="home-deck-plan-row">
+              <input type="checkbox" data-plan-idx="${it.idx}" ${it.checked ? 'checked' : ''} />
+              <span class="home-deck-plan-time">${escHome(it.slot)} · ${it.durationMins}m</span>
+              <span>${escHome(it.title)}</span>
+            </label>
+          `).join('')}
+        </div>
+        <div class="home-deck-result-actions">
+          <span class="home-section-sub">Desmarque o que não quiser encaixar agora.</span>
+          <button type="button" class="home-cta-primary" data-deck-apply-plan="true">Aplicar em Seu Dia</button>
+        </div>
+      `;
+      card.classList.remove('is-hidden');
+    }
+
     async function handleHomeCommandSubmit(ev) {
       ev.preventDefault();
       const input = document.getElementById('home-quick-input');
       if (!input) return;
       const text = input.value.trim();
 
-      if (homeQuickMode === 'cmd') {
-        const q = text.toLowerCase();
+      if (text.startsWith('/')) {
+        const q = text.slice(1).trim().toLowerCase();
         const picked = homeCmdMatches[homeCmdAcIdx]
           || HOME_QUICK_COMMANDS.find((c) => c.cmd === q || c.cmd.startsWith(q));
-        if (picked && text) {
+        if (picked) {
           input.value = '';
           updateHomeCommandAutocomplete();
           picked.run();
@@ -486,10 +765,10 @@
         if (typeof window.openCommandPalette === 'function') {
           window.openCommandPalette();
           const palInput = document.getElementById('cmd-palette-input');
-          if (palInput && text) {
-            palInput.value = text;
+          if (palInput && q) {
+            palInput.value = q;
             if (typeof window.filterCommandPalette === 'function') {
-              window.filterCommandPalette(text);
+              window.filterCommandPalette(q);
             }
           }
         }
@@ -505,53 +784,91 @@
       if (submitBtn) submitBtn.disabled = true;
 
       try {
-        if (homeQuickMode === 'note') {
-          const shortTitle = text.length > 56 ? text.slice(0, 56).trim() : text;
+        const isYoutube = /(?:youtube\.com\/(?:watch\?v=|shorts\/)|youtu\.be\/)[A-Za-z0-9_-]{6,}/i.test(text);
+        if (isYoutube) {
+          setHomeQuickFeedback('Buscando legendas/transcrição do YouTube...');
+          const res = await fetch('/api/v1/google/youtube/transcript', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ url_or_id: text, preferred_lang: 'pt' })
+          });
+          const data = await res.json();
+          if (!res.ok || data.status === 'error') {
+            throw new Error(data.message || ('HTTP ' + res.status));
+          }
+          input.value = '';
+          updateHomeDeckIntentPill();
+          fireHomeSoulRipple();
+          renderDeckYouTubeResult(data);
+          setHomeQuickFeedback('Transcrição do YouTube pronta para revisão abaixo.');
+          return;
+        }
+
+        if (homeQuickMode === 'capture') {
+          const det = classifyCaptureText(text);
+          const cleanTitle = text.replace(/^(?:tarefa:|todo:|fazer:|lembrar:)\s*/i, '').trim();
+          const shortTitle = cleanTitle.length > 56 ? cleanTitle.slice(0, 56).trim() : cleanTitle;
           const res = await fetch('/api/v1/google/quick-capture', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               title: shortTitle,
               body: text,
-              tags: ['home', 'quick-capture']
+              tags: det.kind === 'task' ? ['home', 'task', 'quick-capture'] : ['home', 'quick-capture']
             })
           });
           const data = await res.json();
           if (!res.ok || data.status !== 'success') {
             throw new Error(data.message || ('HTTP ' + res.status));
           }
+          let createdLocalTask = null;
+          if (det.kind === 'task') {
+            createdLocalTask = addLocalTaskToday(cleanTitle, 'Hoje');
+            renderHomeTimelineAndTasks(window._homeLastBriefing || {});
+          }
+          homeDeckLastCapture = { title: cleanTitle, taskId: createdLocalTask ? createdLocalTask.id : null };
           input.value = '';
+          updateHomeDeckIntentPill();
           fireHomeSoulRipple();
           flySparkToConstellation(submitBtn);
           if (submitBtn) {
             submitBtn.classList.add('is-saved');
-            submitBtn.textContent = '✓ Salva no cofre';
+            submitBtn.textContent = det.kind === 'task' ? '✓ Em Seu Dia' : '✓ No Cofre';
             setTimeout(() => {
               submitBtn.classList.remove('is-saved');
               setHomeQuickMode(homeQuickMode);
             }, 1600);
           }
-          setHomeQuickFeedback(`Nota salva no cofre local (${shortTitle}).`);
+          const actionBtnHtml = det.kind === 'task'
+            ? '<button type="button" class="home-ghost-btn" data-deck-undo-task="true">Desfazer tarefa</button>'
+            : '<button type="button" class="home-ghost-btn" data-deck-promote-task="true">+ Colocar em Seu Dia</button>';
+          setHomeQuickFeedback(
+            det.kind === 'task' ? `Prioridade adicionada em Seu Dia (${shortTitle}).` : `Nota salva no cofre local (${shortTitle}).`,
+            false,
+            actionBtnHtml
+          );
           if (typeof window.showToast === 'function') {
-            window.showToast('Anotação salva no cofre local!', 'success');
+            window.showToast(det.kind === 'task' ? 'Prioridade adicionada em Seu Dia!' : 'Anotação salva no cofre local!', 'success');
           }
-        } else if (homeQuickMode === 'research') {
-          const res = await fetch('/api/v1/research/missions', {
+        } else if (homeQuickMode === 'ask') {
+          setHomeQuickFeedback('Consultando sua Memória L3 local...');
+          const res = await fetch('/api/v1/memory/recall', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ question: text })
+            body: JSON.stringify({ query: text, mode: 'adaptive', top_k: 5, redact_pii: false })
           });
           const data = await res.json();
-          if (!res.ok || data.status !== 'success') {
+          if (!res.ok || data.status === 'error') {
             throw new Error(data.message || ('HTTP ' + res.status));
           }
-          input.value = '';
           fireHomeSoulRipple();
-          setHomeQuickFeedback(`Pesquisa iniciada: "${text}". Abrindo Pesquisa...`);
-          loadHomeDailySurface();
-          if (typeof window.switchTab === 'function') {
-            setTimeout(() => window.switchTab('tab-research'), 450);
-          }
+          renderDeckAskResult(text, data);
+          setHomeQuickFeedback(`Consulta local concluída (${Number(data.count || 0)} referência(s)).`);
+        } else if (homeQuickMode === 'plan') {
+          const items = buildStagedPlanFromText(text);
+          fireHomeSoulRipple();
+          renderDeckPlanPreview(items);
+          setHomeQuickFeedback('Prévia montada abaixo — marque o que deseja aplicar em Seu Dia.');
         }
       } catch (err) {
         setHomeQuickFeedback(`Não foi possível concluir: ${err.message}`, true);
@@ -578,12 +895,82 @@
       if (tasksFill) tasksFill.style.width = `${pct}%`;
     }
 
+    function computeNextFreeSlot(events) {
+      const now = new Date();
+      const base = new Date(now);
+      base.setMinutes(Math.ceil(base.getMinutes() / 15) * 15, 0, 0);
+      const start = new Date(base.getTime() + 15 * 60000);
+      const end = new Date(start.getTime() + 60 * 60000);
+      const fmt = (d) => d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+      return { start: fmt(start), end: fmt(end), label: `${fmt(start)}–${fmt(end)} livre` };
+    }
+
+    function updateHomeDayLoadMeter(allEvents, allTasks) {
+      const pill = document.getElementById('home-day-load-pill');
+      const txt = document.getElementById('home-day-load-text');
+      if (!pill || !txt) return;
+      const evMins = (allEvents || []).reduce((acc, ev) => acc + Number(ev.duration_mins || 60), 0);
+      const openTasks = (allTasks || []).filter((t) => !t.isDone).length;
+      const totalMins = evMins + openTasks * 30;
+      const hours = (totalMins / 60);
+      const isHeavy = hours > 6.0;
+      pill.classList.toggle('is-heavy', isHeavy);
+      if (totalMins === 0) {
+        txt.textContent = 'Dia livre · pronto para focar';
+      } else {
+        const hrsFmt = hours >= 1 ? `${hours.toFixed(1).replace('.0', '')}h previstas` : `${totalMins}m previstos`;
+        txt.textContent = isHeavy
+          ? `${hrsFmt} · ${openTasks} pendente(s) (carga alta)`
+          : `${hrsFmt} · ${openTasks} pendente(s)`;
+      }
+    }
+
     function renderHomeTimelineAndTasks(briefing) {
       const timelineList = document.getElementById('home-timeline-list');
       const tasksList = document.getElementById('home-tasks-list');
+      const srcLbl = document.getElementById('home-calendar-source-lbl');
+      const freeBox = document.getElementById('home-free-slot-box');
+      const freeLbl = document.getElementById('home-free-slot-label');
 
-      const events = Array.isArray(briefing.upcoming_events) ? briefing.upcoming_events : [];
-      const tasks = Array.isArray(briefing.pending_tasks) ? briefing.pending_tasks : [];
+      const remoteEvents = Array.isArray(briefing && briefing.upcoming_events) ? briefing.upcoming_events : [];
+      const localEvents = getLocalEventsToday();
+      const events = [
+        ...remoteEvents.map((ev) => ({
+          start_time: ev.start_time || ev.start || '',
+          title: ev.summary || ev.title || 'Compromisso',
+          source: 'Google Agenda',
+          duration_mins: 60
+        })),
+        ...localEvents.map((ev) => ({
+          start_time: ev.start_time || 'Hoje',
+          title: ev.title || 'Bloco local',
+          source: ev.source || 'Agenda local',
+          duration_mins: Number(ev.duration_mins || 60)
+        }))
+      ];
+
+      const remoteTasks = Array.isArray(briefing && briefing.pending_tasks) ? briefing.pending_tasks : [];
+      const localTasks = getLocalTasksToday();
+      const tasks = [
+        ...localTasks.map((tk) => ({
+          id: tk.id,
+          title: tk.title,
+          due: tk.due || 'Hoje',
+          isDone: Boolean(tk.done),
+          isLocal: true
+        })),
+        ...remoteTasks.map((tk) => ({
+          id: tk.id || tk.task_id || '',
+          title: tk.title || 'Tarefa',
+          due: tk.due ? String(tk.due).slice(0, 10) : 'Google',
+          isDone: String(tk.status || '').toLowerCase() === 'completed',
+          isLocal: false
+        }))
+      ];
+
+      if (srcLbl) {
+        srcLbl.textContent = (briefing && briefing.oauth_connected) ? 'Local + Google Agenda' : 'Agenda local (Dia 0)';
+      }
 
       if (timelineList) {
         const nowMarker = timelineList.querySelector('.home-now-marker');
@@ -593,14 +980,14 @@
         if (events.length === 0) {
           const emptyEl = document.createElement('div');
           emptyEl.className = 'home-clean-row';
-          emptyEl.innerHTML = '<span class="home-section-sub">Nenhum compromisso restante na agenda de hoje.</span>';
+          emptyEl.innerHTML = '<span class="home-section-sub">Nenhum compromisso restante hoje — reserve um bloco de foco abaixo.</span>';
           timelineList.appendChild(emptyEl);
         } else {
-          events.slice(0, 5).forEach((ev) => {
-            const rawStart = String(ev.start_time || ev.start || '').trim();
+          events.slice(0, 6).forEach((ev) => {
+            const rawStart = String(ev.start_time || '').trim();
             const timeMatch = rawStart.match(/(\d{2}:\d{2})/);
             const timeStr = timeMatch ? timeMatch[1] : (rawStart.slice(0, 8) || 'Hoje');
-            const titleStr = ev.summary || ev.title || 'Compromisso';
+            const titleStr = ev.title || 'Compromisso';
             const row = document.createElement('div');
             row.className = 'home-timeline-event';
             row.innerHTML = `
@@ -608,44 +995,68 @@
                 <span class="home-ev-time">${escHome(timeStr)}</span>
                 <span class="home-ev-title">${escHome(titleStr)}</span>
               </div>
-              <span class="home-ev-meta">Google Agenda</span>
+              <span class="home-ev-meta">${escHome(ev.source || 'Agenda')}</span>
             `;
             timelineList.appendChild(row);
           });
         }
       }
 
+      if (freeBox && freeLbl) {
+        const slots = Array.isArray(briefing && briefing.focus_slots) ? briefing.focus_slots : [];
+        const firstSlot = slots[0];
+        let slotText = '';
+        let slotStart = '';
+        if (firstSlot && (firstSlot.start_time || firstSlot.start)) {
+          const st = String(firstSlot.start_time || firstSlot.start).match(/(\d{2}:\d{2})/);
+          const en = String(firstSlot.end_time || firstSlot.end || '').match(/(\d{2}:\d{2})/);
+          slotStart = st ? st[1] : 'Agora';
+          slotText = st && en ? `${st[1]}–${en[1]} livre` : `${slotStart} livre`;
+        } else {
+          const calc = computeNextFreeSlot(events);
+          slotStart = calc.start;
+          slotText = calc.label;
+        }
+        window._homeNextFreeSlotStart = slotStart;
+        freeLbl.textContent = slotText;
+        freeBox.classList.remove('is-hidden');
+      }
+
       if (tasksList) {
         if (tasks.length === 0) {
-          tasksList.innerHTML = '<div class="home-clean-row"><span class="home-section-sub">Nenhuma tarefa pendente no momento.</span></div>';
+          tasksList.innerHTML = '<div class="home-clean-row"><span class="home-section-sub">Sem prioridades ainda — adicione uma abaixo ou pelo topo.</span></div>';
         } else {
-          tasksList.innerHTML = tasks.slice(0, 6).map((tk) => {
-            const isDone = String(tk.status || '').toLowerCase() === 'completed';
-            const due = tk.due ? String(tk.due).slice(0, 10) : 'Hoje';
-            const tid = tk.id || tk.task_id || '';
-            const title = tk.title || 'Tarefa';
-            return `
-              <button type="button" class="home-task-row ${isDone ? 'is-done' : ''}" data-home-task-id="${escHome(tid)}" data-home-task-title="${escHome(title)}">
-                <span class="home-task-left">
-                  <span class="home-task-chk" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><polyline points="20 6 9 17 4 12"/></svg></span>
-                  <span class="home-ev-title">${escHome(title)}</span>
-                </span>
-                <span class="home-ev-meta tabular">${escHome(isDone ? 'Concluída' : due)}</span>
-              </button>
-            `;
-          }).join('');
+          tasksList.innerHTML = tasks.slice(0, 6).map((tk) => `
+            <button type="button" class="home-task-row ${tk.isDone ? 'is-done' : ''}" data-home-task-id="${escHome(tk.id)}" data-home-task-title="${escHome(tk.title)}" data-home-task-local="${tk.isLocal ? '1' : '0'}">
+              <span class="home-task-left">
+                <span class="home-task-chk" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><polyline points="20 6 9 17 4 12"/></svg></span>
+                <span class="home-ev-title">${escHome(tk.title)}</span>
+              </span>
+              <span class="home-ev-meta tabular">${escHome(tk.isDone ? 'Concluída' : tk.due)}</span>
+            </button>
+          `).join('');
         }
         updateHomeTasksProgress();
       }
+
+      updateHomeDayLoadMeter(events, tasks);
     }
 
     async function handleHomeTaskClick(btn) {
       const wasDone = btn.classList.contains('is-done');
       const taskId = btn.getAttribute('data-home-task-id') || '';
       const taskTitle = btn.getAttribute('data-home-task-title') || 'Tarefa';
+      const isLocal = btn.getAttribute('data-home-task-local') === '1';
       btn.classList.toggle('is-done', !wasDone);
       updateHomeTasksProgress();
       fireHomeSoulRipple();
+
+      if (isLocal && taskId) {
+        const local = getLocalTasksToday().map((t) => (t.id === taskId ? { ...t, done: !wasDone } : t));
+        saveLocalTasksToday(local);
+        renderHomeDynamicChips();
+        return;
+      }
 
       if (!wasDone && taskId) {
         try {
@@ -723,6 +1134,59 @@
       }
     }
 
+    function renderHomeDynamicChips() {
+      const container = document.getElementById('home-deck-chips');
+      if (!container) return;
+
+      const briefing = window._homeLastBriefing || {};
+      const pendingInbox = Number(window._homePendingInboxCount || briefing.pending_inbox_count || 0);
+      const rawNotes = Number(window._homeLastRawNotes || 0);
+      const summary = window._homeLastCloudSummary || {};
+      const dealsCount = Number(summary.dealsCount || 0);
+      const maxDisc = Number(summary.maxDiscount || 0);
+      const openTasksCount = getLocalTasksToday().filter((t) => !t.done).length
+        + (Array.isArray(briefing.pending_tasks) ? briefing.pending_tasks.length : 0);
+
+      const chips = [];
+      if (pendingInbox > 0) {
+        chips.push({
+          label: `Revisar ${pendingInbox} aprovação(${pendingInbox === 1 ? 'ão' : 'ões'})`,
+          action: 'open-inbox'
+        });
+      } else if (window._homeNextFreeSlotStart) {
+        chips.push({
+          label: `Reservar foco (${window._homeNextFreeSlotStart})`,
+          action: 'focus-slot'
+        });
+      } else if (openTasksCount === 0) {
+        chips.push({
+          label: 'Planejar prioridades de hoje',
+          action: 'mode-plan'
+        });
+      }
+
+      if (rawNotes >= 3) {
+        chips.push({
+          label: `Organizar ${rawNotes} notas brutas`,
+          action: 'open-obsidian'
+        });
+      } else if (dealsCount > 0) {
+        chips.push({
+          label: maxDisc > 0 ? `Ver ${dealsCount} ofertas (-${maxDisc}%)` : `Ver ${dealsCount} ofertas`,
+          action: 'open-deals'
+        });
+      } else {
+        chips.push({
+          label: 'Consultar memória local',
+          action: 'mode-ask'
+        });
+      }
+
+      container.innerHTML = chips.slice(0, 2).map((c) => `
+        <button type="button" class="home-deck-chip" data-home-dyn-chip="${escHome(c.action)}">${escHome(c.label)}</button>
+      `).join('');
+    }
+
     async function loadHomeDailySurface() {
       updateHomeClockAndGreeting();
       try {
@@ -736,6 +1200,7 @@
         if (briefRes.status === 'fulfilled' && briefRes.value.ok) {
           briefing = await briefRes.value.json();
         }
+        window._homeLastBriefing = briefing;
         let inboxData = {};
         if (inboxRes.status === 'fulfilled' && inboxRes.value.ok) {
           inboxData = await inboxRes.value.json();
@@ -750,27 +1215,26 @@
         const greetingDayEl = document.getElementById('home-greeting-day-text');
 
         const isConnected = Boolean(briefing && briefing.oauth_connected);
-        if (connectedEl) connectedEl.classList.toggle('is-hidden', !isConnected);
+        if (connectedEl) connectedEl.classList.remove('is-hidden');
         if (disconnectedEl) disconnectedEl.classList.toggle('is-hidden', isConnected);
 
-        if (isConnected) {
-          const evCount = Array.isArray(briefing.upcoming_events) ? briefing.upcoming_events.length : 0;
-          const tkCount = Array.isArray(briefing.pending_tasks) ? briefing.pending_tasks.length : 0;
-          if (greetingDayEl) {
-            greetingDayEl.textContent = `${evCount} compromisso(s) hoje · ${tkCount} tarefa(s)`;
-          }
-          renderHomeTimelineAndTasks(briefing);
-        } else {
-          const missionsCount = Array.isArray(researchData.missions) ? researchData.missions.length : 0;
-          if (greetingDayEl) {
-            greetingDayEl.textContent = missionsCount > 0
-              ? `${missionsCount} pesquisa(s) no histórico · conta Google desconectada`
-              : 'Dia livre · conecte sua conta Google quando quiser';
-          }
-          renderHomeRecentResearch(researchData);
+        renderHomeTimelineAndTasks(briefing);
+        renderHomeRecentResearch(researchData);
+
+        const evCount = (Array.isArray(briefing.upcoming_events) ? briefing.upcoming_events.length : 0) + getLocalEventsToday().length;
+        const tkCount = (Array.isArray(briefing.pending_tasks) ? briefing.pending_tasks.length : 0) + getLocalTasksToday().length;
+        if (greetingDayEl) {
+          greetingDayEl.textContent = isConnected
+            ? `${evCount} compromisso(s) hoje · ${tkCount} tarefa(s)`
+            : `${tkCount} prioridade(s) locais · conta Google opcional`;
         }
 
+        const proposals = (inboxData && Array.isArray(inboxData.proposals))
+          ? inboxData.proposals.filter((p) => String(p.status || 'pending').toLowerCase() === 'pending')
+          : [];
+        window._homePendingInboxCount = proposals.length || Number(briefing.pending_inbox_count || 0);
         renderHomeInlineApproval(inboxData, briefing.pending_inbox_count);
+        renderHomeDynamicChips();
       } catch (err) {
         console.warn('Falha ao atualizar painel Seu Dia', err);
       }
@@ -809,28 +1273,31 @@
         ? window.cachedHermesCustoms.gateways
         : [];
       const activeNorm = String(activeProvider || '').trim().toLowerCase();
-      const shortMap = {
-        nous: 'NS',
-        copilot: 'GH',
-        openrouter: 'OR',
-        anthropic: 'AN',
-        'openai-api': 'OA',
-        gemini: 'GM',
-        deepseek: 'DS',
-        zai: 'ZA',
-        custom: 'PC'
+      const nameMap = {
+        nous: 'Nous',
+        copilot: 'Copilot',
+        openrouter: 'OpenRouter',
+        anthropic: 'Claude',
+        'openai-api': 'OpenAI',
+        gemini: 'Gemini',
+        deepseek: 'DeepSeek',
+        zai: 'Z.AI',
+        custom: 'Local'
       };
       const others = gws.filter((g) => g.authenticated && String(g.id || '').toLowerCase() !== activeNorm);
       if (others.length === 0) {
         container.innerHTML = '';
         return;
       }
-      const dots = others.slice(0, 3).map((g) => {
+      const pills = others.slice(0, 3).map((g) => {
         const gid = String(g.id || '').toLowerCase();
-        const code = shortMap[gid] || String(g.label || gid).slice(0, 2).toUpperCase();
-        return `<span class="home-fb-dot" title="${escHome(g.label || gid)} conectado">${escHome(code)}</span>`;
+        const shortName = nameMap[gid] || String(g.label || gid).split(/\s+/)[0].slice(0, 10);
+        const gwCls = ['copilot', 'openrouter', 'nous', 'custom', 'anthropic', 'openai', 'gemini', 'deepseek'].includes(gid.replace('-api', ''))
+          ? gid.replace('-api', '')
+          : 'default';
+        return `<button type="button" class="home-fb-pill is-gw-${escHome(gwCls)}" data-open-picker-provider="${escHome(gid)}" title="Ver modelos conectados em ${escHome(g.label || shortName)}"><span class="home-fb-led" aria-hidden="true"></span>${escHome(shortName)}</button>`;
       }).join('');
-      container.innerHTML = `<span>Outras rotas</span>${dots}`;
+      container.innerHTML = `<span>Prontos p/ troca</span>${pills}`;
     }
     window.renderHomeAssistantFallbacks = renderHomeAssistantFallbacks;
 
@@ -1175,6 +1642,8 @@
           : 'Modelos gratuitos ($0) prontos no seu gateway conectado';
       }
       strip.classList.toggle('is-hidden', dealsCount === 0 && freeCount === 0 && freeOtherCount === 0);
+      window._homeLastCloudSummary = summary;
+      renderHomeDynamicChips();
     }
 
     function renderHomeDealsAndFreeStripFromModels(models) {
@@ -1239,7 +1708,7 @@
     }
     window.hydrateHomeDealsAndFreeStrip = hydrateHomeDealsAndFreeStrip;
 
-    async function openHomeModelPickerModal(initialTab = 'all') {
+    async function openHomeModelPickerModal(initialTab = 'all', initialQuery = '') {
       const modal = document.getElementById('home-model-picker-modal');
       const listEl = document.getElementById('home-model-picker-list');
       const searchEl = document.getElementById('home-model-search');
@@ -1247,6 +1716,7 @@
 
       const allowedTabs = ['all', 'deals', 'free', 'favorites', 'cloud', 'local'];
       const targetTab = (typeof initialTab === 'string' && allowedTabs.includes(initialTab)) ? initialTab : 'all';
+      const queryVal = typeof initialQuery === 'string' ? initialQuery.trim() : '';
       homeModelActiveTab = targetTab;
       homeModelKbdIdx = 0;
       document.querySelectorAll('#home-model-tabs [data-model-tab]').forEach((b) => {
@@ -1257,7 +1727,7 @@
       requestAnimationFrame(positionHomeModelTabSlider);
       listEl.innerHTML = '<div class="home-section-sub">Carregando modelos disponíveis...</div>';
       if (searchEl) {
-        searchEl.value = '';
+        searchEl.value = queryVal;
         setTimeout(() => {
           searchEl.focus();
           positionHomeModelTabSlider();
@@ -1293,7 +1763,7 @@
 
         homeModelPickerCatalog = { cloud: cloudModels, local: localModels, authedSlugs };
         hydrateHomeDealsAndFreeStrip(cloudModels);
-        renderHomeModelPickerList('');
+        renderHomeModelPickerList(queryVal);
       } catch (err) {
         listEl.innerHTML = `<div class="home-section-sub">Erro ao carregar catálogo: ${escHome(err.message)}</div>`;
       }
@@ -1442,7 +1912,11 @@
         || nextGraph !== homeConstelCounts.graph
         || nextRaw !== homeConstelCounts.raw;
       homeConstelCounts = { facts: nextFacts, notes: nextNotes, graph: nextGraph, raw: nextRaw };
-      if (changed) rebuildConstellationPoints();
+      window._homeLastRawNotes = nextRaw;
+      if (changed) {
+        rebuildConstellationPoints();
+        renderHomeDynamicChips();
+      }
       if (!homeConstelRafStarted) {
         homeConstelRafStarted = true;
         drawHomeConstellationFrame();
@@ -1524,9 +1998,174 @@
     }
     window.pushHomeThermalSample = pushHomeThermalSample;
 
+    function openMeteoWeatherDesc(code) {
+      const c = Number(code);
+      if (c === 0) return 'céu limpo';
+      if (c >= 1 && c <= 3) return 'parcialmente nublado';
+      if (c === 45 || c === 48) return 'neblina';
+      if ((c >= 51 && c <= 67) || (c >= 80 && c <= 82)) return 'chuva';
+      if (c >= 95) return 'trovoadas';
+      return 'estável';
+    }
+
+    async function loadHomeWeather(force = false) {
+      const btnText = document.getElementById('home-day-weather-text');
+      if (!btnText) return;
+      let city = '';
+      try { city = (localStorage.getItem('souls.weather_city') || '').trim(); } catch (_) {}
+      if (!city) {
+        btnText.textContent = 'Clima: definir cidade';
+        return;
+      }
+      if (!force) {
+        try {
+          const cached = JSON.parse(localStorage.getItem('souls.weather_cache_v1') || 'null');
+          if (cached && cached.city === city && (Date.now() - Number(cached.ts || 0)) < 30 * 60000) {
+            btnText.textContent = `${cached.city} · ${Math.round(cached.temp)}°C · ${cached.desc}`;
+            return;
+          }
+        } catch (_) {}
+      }
+      try {
+        btnText.textContent = `${city} · atualizando...`;
+        const geoRes = await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(city)}&count=1&language=pt&format=json`);
+        if (!geoRes.ok) throw new Error('geo');
+        const geo = await geoRes.json();
+        const hit = Array.isArray(geo.results) && geo.results[0];
+        if (!hit) {
+          btnText.textContent = `Cidade não encontrada (${city})`;
+          return;
+        }
+        const fcRes = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${hit.latitude}&longitude=${hit.longitude}&current=temperature_2m,weather_code&timezone=auto`);
+        if (!fcRes.ok) throw new Error('forecast');
+        const fc = await fcRes.json();
+        const temp = Number(fc?.current?.temperature_2m);
+        const desc = openMeteoWeatherDesc(fc?.current?.weather_code);
+        const label = hit.name || city;
+        if (Number.isFinite(temp)) {
+          btnText.textContent = `${label} · ${Math.round(temp)}°C · ${desc}`;
+          try {
+            localStorage.setItem('souls.weather_city', label);
+            localStorage.setItem('souls.weather_cache_v1', JSON.stringify({ city: label, temp, desc, ts: Date.now() }));
+          } catch (_) {}
+        }
+      } catch (_) {
+        btnText.textContent = `${city} · offline`;
+      }
+    }
+
+    async function toggleHomeMicCapture() {
+      const btn = document.getElementById('btn-home-deck-mic');
+      const input = document.getElementById('home-quick-input');
+      if (!btn || !input) return;
+
+      if (homeDeckMicRecorder && homeDeckMicRecorder.state === 'recording') {
+        homeDeckMicRecorder.stop();
+        return;
+      }
+
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof MediaRecorder === 'undefined') {
+        setHomeQuickFeedback('Microfone não suportado neste navegador.', true);
+        return;
+      }
+
+      try {
+        homeDeckMicStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        homeDeckMicChunks = [];
+        const recorder = new MediaRecorder(homeDeckMicStream);
+        homeDeckMicRecorder = recorder;
+        btn.classList.add('is-recording');
+        setHomeQuickFeedback('Ouvindo em português... clique novamente no microfone para transcrever.');
+
+        recorder.ondataavailable = (ev) => {
+          if (ev.data && ev.data.size > 0) homeDeckMicChunks.push(ev.data);
+        };
+        recorder.onstop = async () => {
+          btn.classList.remove('is-recording');
+          if (homeDeckMicStream) {
+            homeDeckMicStream.getTracks().forEach((tr) => tr.stop());
+            homeDeckMicStream = null;
+          }
+          const blob = new Blob(homeDeckMicChunks, { type: recorder.mimeType || 'audio/webm' });
+          homeDeckMicRecorder = null;
+          if (blob.size === 0) return;
+
+          setHomeQuickFeedback('Transcrevendo áudio localmente (CPU)...');
+          try {
+            const b64 = await new Promise((resolve, reject) => {
+              const reader = new FileReader();
+              reader.onload = () => {
+                const res = String(reader.result || '');
+                const idx = res.indexOf(',');
+                resolve(idx >= 0 ? res.slice(idx + 1) : res);
+              };
+              reader.onerror = () => reject(new Error('Falha ao ler áudio gravado.'));
+              reader.readAsDataURL(blob);
+            });
+            const res = await fetch('/api/v1/audio/transcribe', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                audio_base64: b64,
+                mime_type: blob.type || 'audio/webm',
+                file_ext: 'webm',
+                language: 'pt'
+              })
+            });
+            const data = await res.json();
+            if (!res.ok || data.status === 'error') {
+              throw new Error(data.message || ('HTTP ' + res.status));
+            }
+            const spoken = String(data.clean_text || '').trim();
+            if (spoken) {
+              input.value = spoken;
+              input.focus();
+              updateHomeCommandAutocomplete();
+              setHomeQuickFeedback('Áudio transcrito — revise e aperte Enter para salvar.');
+            } else {
+              setHomeQuickFeedback('Nenhuma fala detectada no áudio.', true);
+            }
+          } catch (err) {
+            setHomeQuickFeedback(`Não foi possível transcrever: ${err.message}`, true);
+          }
+        };
+        recorder.start();
+      } catch (err) {
+        btn.classList.remove('is-recording');
+        setHomeQuickFeedback(`Permissão de microfone indisponível: ${err.message}`, true);
+      }
+    }
+
+    function openHomeShutdownModal() {
+      const modal = document.getElementById('home-shutdown-modal');
+      if (!modal) return;
+      const rows = Array.from(document.querySelectorAll('#home-tasks-list .home-task-row'));
+      const doneCount = rows.filter((r) => r.classList.contains('is-done')).length;
+      const pendingCount = Math.max(0, rows.length - doneCount);
+      const doneEl = document.getElementById('shutdown-done-summary');
+      const pendEl = document.getElementById('shutdown-pending-summary');
+      if (doneEl) doneEl.textContent = `${doneCount} concluída${doneCount === 1 ? '' : 's'}`;
+      if (pendEl) pendEl.textContent = `${pendingCount} pendente${pendingCount === 1 ? '' : 's'}`;
+
+      const nextInput = document.getElementById('shutdown-next-step-input');
+      if (nextInput) {
+        try {
+          const saved = JSON.parse(localStorage.getItem('souls.tomorrow_first_step') || 'null');
+          nextInput.value = (saved && saved.date === getTodayDateKey()) ? (saved.text || '') : '';
+        } catch (_) {}
+      }
+      modal.classList.add('active');
+      if (nextInput) setTimeout(() => nextInput.focus(), 50);
+    }
+
+    function closeHomeShutdownModal() {
+      const modal = document.getElementById('home-shutdown-modal');
+      if (modal) modal.classList.remove('active');
+    }
+
     function initHomeStudioSurface() {
       updateHomeClockAndGreeting();
-      setHomeQuickMode('note');
+      setHomeQuickMode('capture');
       requestAnimationFrame(positionHomeDeckSlider);
 
       if (!homeConstelRafStarted) {
@@ -1535,6 +2174,9 @@
 
       const form = document.getElementById('home-command-deck');
       if (form) form.addEventListener('submit', handleHomeCommandSubmit);
+
+      const micBtn = document.getElementById('btn-home-deck-mic');
+      if (micBtn) micBtn.addEventListener('click', toggleHomeMicCapture);
 
       const quickInput = document.getElementById('home-quick-input');
       const soulCore = document.getElementById('home-soul-core');
@@ -1557,18 +2199,19 @@
           updateHomeCommandAutocomplete();
         });
         quickInput.addEventListener('keydown', (e) => {
-          if (homeQuickMode === 'cmd' && !e.shiftKey && e.key === 'Tab') {
+          const isSlash = (quickInput.value || '').trimStart().startsWith('/');
+          if (isSlash && !e.shiftKey && e.key === 'Tab') {
             if (homeCmdMatches.length > 0) {
               e.preventDefault();
               const pick = homeCmdMatches[homeCmdAcIdx] || homeCmdMatches[0];
-              if (pick && quickInput.value.trim().toLowerCase() !== pick.cmd) {
-                quickInput.value = pick.cmd;
+              if (pick && quickInput.value.trim().toLowerCase() !== '/' + pick.cmd) {
+                quickInput.value = '/' + pick.cmd;
                 updateHomeCommandAutocomplete();
                 return;
               }
             }
           }
-          if (homeQuickMode === 'cmd' && homeCmdMatches.length > 0) {
+          if (isSlash && homeCmdMatches.length > 0) {
             if (e.key === 'ArrowDown') {
               e.preventDefault();
               homeCmdAcIdx = (homeCmdAcIdx + 1) % Math.min(6, homeCmdMatches.length);
@@ -1585,7 +2228,7 @@
           }
           if (e.key === 'Tab') {
             e.preventDefault();
-            const order = ['note', 'research', 'cmd'];
+            const order = ['capture', 'ask', 'plan'];
             const idx = order.indexOf(homeQuickMode);
             setHomeQuickMode(order[(idx + 1) % order.length]);
           }
@@ -1615,16 +2258,293 @@
         });
       });
 
-      document.querySelectorAll('[data-home-chip-fill]').forEach((chip) => {
-        chip.addEventListener('click', () => {
-          const mode = chip.getAttribute('data-home-chip-mode') || 'note';
-          setHomeQuickMode(mode);
-          if (quickInput) {
-            quickInput.value = chip.getAttribute('data-home-chip-fill') || '';
-            quickInput.focus();
+      const chipsWrap = document.getElementById('home-deck-chips');
+      if (chipsWrap) {
+        chipsWrap.addEventListener('click', (e) => {
+          const btn = e.target.closest('[data-home-dyn-chip]');
+          if (!btn) return;
+          const act = btn.getAttribute('data-home-dyn-chip');
+          if (act === 'open-inbox' && typeof window.switchTab === 'function') {
+            window.switchTab('tab-agent-inbox');
+          } else if (act === 'open-deals') {
+            openHomeModelPickerModal('deals');
+          } else if (act === 'open-obsidian' && typeof window.switchTab === 'function') {
+            window.switchTab('tab-settings');
+            if (typeof window.switchSettingsSubtab === 'function') {
+              setTimeout(() => window.switchSettingsSubtab('obsidian'), 60);
+            }
+          } else if (act === 'focus-slot') {
+            const slotStart = window._homeNextFreeSlotStart || 'Agora';
+            addLocalEventToday('Bloco de foco', slotStart, 60, 'Foco protegido');
+            renderHomeTimelineAndTasks(window._homeLastBriefing || {});
+            renderHomeDynamicChips();
+            fireHomeSoulRipple();
+            if (typeof window.showToast === 'function') window.showToast(`Bloco de foco reservado às ${slotStart}.`, 'success');
+          } else if (act === 'mode-plan') {
+            setHomeQuickMode('plan');
+            if (quickInput) quickInput.focus();
+          } else if (act === 'mode-ask') {
+            setHomeQuickMode('ask');
+            if (quickInput) quickInput.focus();
           }
         });
-      });
+      }
+
+      const fbBox = document.getElementById('home-quick-feedback');
+      if (fbBox) {
+        fbBox.addEventListener('click', (e) => {
+          const undoBtn = e.target.closest('[data-deck-undo-task]');
+          if (undoBtn && homeDeckLastCapture && homeDeckLastCapture.taskId) {
+            const next = getLocalTasksToday().filter((t) => t.id !== homeDeckLastCapture.taskId);
+            saveLocalTasksToday(next);
+            renderHomeTimelineAndTasks(window._homeLastBriefing || {});
+            renderHomeDynamicChips();
+            setHomeQuickFeedback('Prioridade removida de Seu Dia (nota preservada no cofre).');
+            return;
+          }
+          const promBtn = e.target.closest('[data-deck-promote-task]');
+          if (promBtn && homeDeckLastCapture && homeDeckLastCapture.title) {
+            addLocalTaskToday(homeDeckLastCapture.title, 'Hoje');
+            renderHomeTimelineAndTasks(window._homeLastBriefing || {});
+            renderHomeDynamicChips();
+            setHomeQuickFeedback(`"${homeDeckLastCapture.title}" também adicionada às Prioridades.`);
+            return;
+          }
+          const openTabBtn = e.target.closest('[data-open-tab]');
+          if (openTabBtn && typeof window.switchTab === 'function') {
+            window.switchTab(openTabBtn.getAttribute('data-open-tab'));
+          }
+        });
+      }
+
+      const resultCard = document.getElementById('home-deck-result-card');
+      if (resultCard) {
+        resultCard.addEventListener('change', (e) => {
+          const chk = e.target.closest('[data-plan-idx]');
+          if (!chk) return;
+          const idx = Number(chk.getAttribute('data-plan-idx'));
+          const hit = homeDeckPendingPlan.find((it) => it.idx === idx);
+          if (hit) hit.checked = Boolean(chk.checked);
+        });
+        resultCard.addEventListener('click', async (e) => {
+          if (e.target.closest('[data-deck-close-result]')) {
+            closeHomeDeckResultCard();
+            return;
+          }
+          if (e.target.closest('[data-deck-launch-research]')) {
+            const q = homeDeckLastAskQuery || (quickInput ? quickInput.value.trim() : '');
+            if (!q) return;
+            try {
+              const res = await fetch('/api/v1/research/missions', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ question: q })
+              });
+              const data = await res.json();
+              if (!res.ok || data.status !== 'success') throw new Error(data.message || ('HTTP ' + res.status));
+              closeHomeDeckResultCard();
+              loadHomeDailySurface();
+              setHomeQuickFeedback(
+                `Pesquisa iniciada em segundo plano ("${q}").`,
+                false,
+                '<button type="button" class="home-ghost-btn" data-open-tab="tab-research">Abrir Pesquisa &rarr;</button>'
+              );
+            } catch (err) {
+              setHomeQuickFeedback(`Falha ao iniciar pesquisa: ${err.message}`, true);
+            }
+            return;
+          }
+          if (e.target.closest('[data-deck-save-yt]') && homeDeckLastYouTube) {
+            const yt = homeDeckLastYouTube;
+            const cleanText = stripUntrustedTags(yt.transcript_text || '');
+            const title = yt.title || `YouTube ${yt.video_id || ''}`;
+            try {
+              const res = await fetch('/api/v1/google/quick-capture', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  title: `YouTube: ${title.slice(0, 48)}`,
+                  body: `URL: ${yt.url || ''}\nCanal: ${yt.channel || ''}\nIdioma: ${yt.language || ''}\n\n${cleanText.slice(0, 4000)}`,
+                  tags: ['youtube', 'reference']
+                })
+              });
+              const data = await res.json();
+              if (!res.ok || data.status !== 'success') throw new Error(data.message || ('HTTP ' + res.status));
+              fireHomeSoulRipple();
+              flySparkToConstellation(resultCard);
+              closeHomeDeckResultCard();
+              setHomeQuickFeedback(`Referência do YouTube salva no cofre (${title}).`);
+            } catch (err) {
+              setHomeQuickFeedback(`Erro ao salvar YouTube: ${err.message}`, true);
+            }
+            return;
+          }
+          if (e.target.closest('[data-deck-yt-research]') && homeDeckLastYouTube) {
+            const topic = homeDeckLastYouTube.title || homeDeckLastYouTube.url || '';
+            setHomeQuickMode('ask');
+            if (quickInput) {
+              quickInput.value = `Resumir e aprofundar: ${topic}`;
+              quickInput.focus();
+            }
+            closeHomeDeckResultCard();
+            return;
+          }
+          if (e.target.closest('[data-deck-apply-plan]')) {
+            const chosen = homeDeckPendingPlan.filter((it) => it.checked);
+            if (chosen.length === 0) {
+              closeHomeDeckResultCard();
+              return;
+            }
+            chosen.forEach((it) => {
+              addLocalEventToday(it.title, it.slot, it.durationMins, 'Plano sugerido');
+              addLocalTaskToday(it.title, it.slot);
+            });
+            if (quickInput) quickInput.value = '';
+            updateHomeDeckIntentPill();
+            closeHomeDeckResultCard();
+            renderHomeTimelineAndTasks(window._homeLastBriefing || {});
+            renderHomeDynamicChips();
+            fireHomeSoulRipple();
+            setHomeQuickFeedback(`${chosen.length} bloco(s) aplicados em Seu Dia.`);
+          }
+        });
+      }
+
+      const fallbacksWrap = document.getElementById('home-assistant-fallbacks');
+      if (fallbacksWrap) {
+        fallbacksWrap.addEventListener('click', (e) => {
+          const btn = e.target.closest('[data-open-picker-provider]');
+          if (!btn) return;
+          const gid = btn.getAttribute('data-open-picker-provider') || '';
+          if (gid === 'custom') openHomeModelPickerModal('local', '');
+          else openHomeModelPickerModal('cloud', gid);
+        });
+      }
+
+      const taskQuickForm = document.getElementById('home-task-quick-form');
+      const taskQuickInput = document.getElementById('home-task-quick-input');
+      if (taskQuickForm && taskQuickInput) {
+        taskQuickForm.addEventListener('submit', (e) => {
+          e.preventDefault();
+          const val = taskQuickInput.value.trim();
+          if (!val) return;
+          addLocalTaskToday(val, 'Hoje');
+          taskQuickInput.value = '';
+          renderHomeTimelineAndTasks(window._homeLastBriefing || {});
+          renderHomeDynamicChips();
+          fireHomeSoulRipple();
+        });
+      }
+
+      const addFocusBtn = document.getElementById('btn-home-add-focus-slot');
+      if (addFocusBtn) {
+        addFocusBtn.addEventListener('click', () => {
+          const slotStart = window._homeNextFreeSlotStart || 'Agora';
+          addLocalEventToday('Bloco de foco', slotStart, 60, 'Foco protegido');
+          renderHomeTimelineAndTasks(window._homeLastBriefing || {});
+          renderHomeDynamicChips();
+          fireHomeSoulRipple();
+        });
+      }
+
+      const planDayBtn = document.getElementById('btn-home-plan-day');
+      if (planDayBtn) {
+        planDayBtn.addEventListener('click', () => {
+          setHomeQuickMode('plan');
+          if (quickInput) {
+            const openTitles = getLocalTasksToday().filter((t) => !t.done).slice(0, 3).map((t) => t.title);
+            if (!quickInput.value.trim() && openTitles.length > 0) {
+              quickInput.value = openTitles.join(', ');
+            }
+            quickInput.focus();
+            updateHomeDeckIntentPill();
+          }
+        });
+      }
+
+      const weatherBtn = document.getElementById('btn-home-weather');
+      const weatherForm = document.getElementById('home-day-weather-form');
+      const weatherCityInput = document.getElementById('home-weather-city-input');
+      const weatherCancelBtn = document.getElementById('btn-home-weather-cancel');
+      if (weatherBtn && weatherForm) {
+        weatherBtn.addEventListener('click', () => {
+          weatherForm.classList.toggle('is-hidden');
+          if (!weatherForm.classList.contains('is-hidden') && weatherCityInput) {
+            try { weatherCityInput.value = localStorage.getItem('souls.weather_city') || ''; } catch (_) {}
+            weatherCityInput.focus();
+          }
+        });
+      }
+      if (weatherCancelBtn && weatherForm) {
+        weatherCancelBtn.addEventListener('click', () => weatherForm.classList.add('is-hidden'));
+      }
+      if (weatherForm && weatherCityInput) {
+        weatherForm.addEventListener('submit', (e) => {
+          e.preventDefault();
+          const c = weatherCityInput.value.trim();
+          try {
+            if (c) localStorage.setItem('souls.weather_city', c);
+            else localStorage.removeItem('souls.weather_city');
+            localStorage.removeItem('souls.weather_cache_v1');
+          } catch (_) {}
+          weatherForm.classList.add('is-hidden');
+          loadHomeWeather(true);
+        });
+      }
+
+      const shutdownBtn = document.getElementById('btn-home-shutdown-day');
+      const shutdownCloseBtn = document.getElementById('btn-home-shutdown-close');
+      const shutdownCancelBtn = document.getElementById('btn-home-shutdown-cancel');
+      const shutdownSaveBtn = document.getElementById('btn-home-shutdown-save');
+      const shutdownModal = document.getElementById('home-shutdown-modal');
+      if (shutdownBtn) shutdownBtn.addEventListener('click', openHomeShutdownModal);
+      if (shutdownCloseBtn) shutdownCloseBtn.addEventListener('click', closeHomeShutdownModal);
+      if (shutdownCancelBtn) shutdownCancelBtn.addEventListener('click', closeHomeShutdownModal);
+      if (shutdownModal) {
+        shutdownModal.addEventListener('click', (e) => {
+          if (e.target === shutdownModal) closeHomeShutdownModal();
+        });
+      }
+      if (shutdownSaveBtn) {
+        shutdownSaveBtn.addEventListener('click', async () => {
+          const nextStepInput = document.getElementById('shutdown-next-step-input');
+          const nextStep = (nextStepInput ? nextStepInput.value : '').trim();
+          const rows = Array.from(document.querySelectorAll('#home-tasks-list .home-task-row'));
+          const doneCount = rows.filter((r) => r.classList.contains('is-done')).length;
+          const pendingCount = Math.max(0, rows.length - doneCount);
+          try {
+            localStorage.setItem('souls.tomorrow_first_step', JSON.stringify({
+              date: getTodayDateKey(),
+              text: nextStep
+            }));
+          } catch (_) {}
+          shutdownSaveBtn.disabled = true;
+          try {
+            const res = await fetch('/api/v1/google/quick-capture', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                title: `Fechamento do dia (${getTodayDateKey()})`,
+                body: `Concluídas hoje: ${doneCount}\nPendentes: ${pendingCount}\nPrimeiro passo de amanhã: ${nextStep || '(não definido)'}`,
+                tags: ['daily-shutdown', 'tomorrow-first-step']
+              })
+            });
+            const data = await res.json();
+            if (!res.ok || data.status !== 'success') throw new Error(data.message || ('HTTP ' + res.status));
+            closeHomeShutdownModal();
+            fireHomeSoulRipple();
+            if (typeof window.showToast === 'function') {
+              window.showToast('Fechamento salvo no cofre! Bom descanso.', 'success');
+            }
+          } catch (err) {
+            if (typeof window.showToast === 'function') {
+              window.showToast('Erro ao salvar fechamento: ' + err.message, 'error');
+            }
+          } finally {
+            shutdownSaveBtn.disabled = false;
+          }
+        });
+      }
 
       if (soulCore) {
         soulCore.addEventListener('click', (e) => {
@@ -1939,6 +2859,7 @@
           closeInfoPopover();
           closeSoulIdentityPopover();
           closeHomeModelPickerModal();
+          closeHomeShutdownModal();
         }
       });
 
@@ -1946,6 +2867,7 @@
       loadHomeDailySurface();
       loadHomeSoulVoice({ instant: false });
       hydrateHomeDealsAndFreeStrip();
+      loadHomeWeather(false);
     }
 
     if (document.readyState === 'loading') {

@@ -643,3 +643,38 @@
       </div>
     </div>
   </div>
+
+  <!-- MODAL HOME: FECHAR O DIA EM 3 MINUTOS -->
+  <div class="modal-backdrop" id="home-shutdown-modal" role="dialog" aria-modal="true" aria-labelledby="home-shutdown-title">
+    <div class="modal-dialog home-model-picker-dialog">
+      <div class="modal-header">
+        <div>
+          <div class="modal-title" id="home-shutdown-title">Fechar o dia em 3 minutos</div>
+          <div class="home-section-sub">Feche suas abas mentais e deixe o primeiro passo de amanhã pronto.</div>
+        </div>
+        <button type="button" class="modal-close" id="btn-home-shutdown-close" aria-label="Fechar">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="home-shutdown-summary">
+          <div class="home-shutdown-stat">
+            <strong class="tabular u-text-green" id="shutdown-done-summary">0 concluídas</strong>
+            <span>Tarefas fechadas hoje</span>
+          </div>
+          <div class="home-shutdown-stat">
+            <strong class="tabular u-text-amber" id="shutdown-pending-summary">0 pendentes</strong>
+            <span>Passam leves para amanhã</span>
+          </div>
+        </div>
+        <div class="modal-field">
+          <label class="modal-label" for="shutdown-next-step-input">Onde você parou ou qual é o 1º passo de amanhã?</label>
+          <input type="text" id="shutdown-next-step-input" class="setting-input u-w-full" placeholder="Ex.: Revisar proposta do cliente e responder e-mail às 09:30" autocomplete="off">
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn" id="btn-home-shutdown-cancel">Agora não</button>
+        <button type="button" class="btn btn-cyan" id="btn-home-shutdown-save">
+          <svg class="ui-icon icon-sm" aria-hidden="true"><use href="#icon-check"></use></svg> Salvar fechamento no cofre
+        </button>
+      </div>
+    </div>
+  </div>
