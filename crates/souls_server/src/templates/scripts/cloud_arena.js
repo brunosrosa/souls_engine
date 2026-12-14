@@ -188,7 +188,7 @@
         const gwMeta = (customs.gateways || []).find(g => g.id === gwId);
         const label = gwMeta ? gwMeta.label : humanizeProviderName(gwId);
         const activeCls = currentCloudProviderFilter === gwId ? 'active' : '';
-        return `<button class="filter-provider-btn ${activeCls}" id="btn-cloud-prov-${gwId}" onclick="setCloudProviderFilter('${gwId}')">${uiIcon('plug', 'icon-xs')} ${escapeHtml(label)}</button>`;
+        return `<button class="filter-provider-btn ${activeCls}" id="btn-cloud-prov-${escapeHtml(gwId)}" data-cloud-action="provider-filter" data-provider-id="${escapeHtml(gwId)}">${uiIcon('plug', 'icon-xs')} ${escapeHtml(label)}</button>`;
       }).join('');
       if (typeof updateCloudProviderPillCounts === 'function') {
         updateCloudProviderPillCounts();
@@ -648,7 +648,7 @@
       ];
       container.innerHTML = knownMfgs.map(m => `
         <label class="mfg-checkbox-item">
-          <input type="checkbox" data-mfg="${m.id}" onchange="toggleMfg('${m.id}', this.checked)" ${selectedManufacturers.has(m.id) ? 'checked' : ''}>
+          <input type="checkbox" data-cloud-change="toggle-mfg" data-mfg="${escapeHtml(m.id)}" ${selectedManufacturers.has(m.id) ? 'checked' : ''}>
           <span>${m.name}</span>
         </label>
       `).join('');
@@ -956,7 +956,7 @@
         title: 'Selecionar Gateway e aplicar modelo no Hermes Desktop ou Domínio/Perfil.',
         renderCell: (m, idx, isActive, h) => `
           <td class="td-col-action text-center u-nowrap cloud-td-action-sticky">
-            <button class="btn-apply-model" onclick="openQuickApplyModal('${escapeJsSingleQuote(m.canonical_id)}', '${h.effProvider}', false)" title="Aplicar ${escapeHtml(m.canonical_id)} no Hermes (${humanizeProviderName(h.effProvider)})">
+            <button class="btn-apply-model" data-cloud-action="quick-apply" data-model-id="${escapeHtml(m.canonical_id)}" data-provider="${escapeHtml(h.effProvider)}" title="Aplicar ${escapeHtml(m.canonical_id)} no Hermes (${humanizeProviderName(h.effProvider)})">
               ${uiIcon('zap', 'icon-sm')} Usar
             </button>
           </td>`
@@ -1083,11 +1083,12 @@
       }
     };
 
-    function handleColDragStart(e, key) {
+    function handleColDragStart(e, key, thEl) {
       draggedColKey = key;
       e.dataTransfer.effectAllowed = 'move';
       e.dataTransfer.setData('text/plain', key);
-      e.currentTarget.classList.add('col-dragging');
+      const target = thEl || e.currentTarget;
+      if (target && target.classList) target.classList.add('col-dragging');
     }
 
     function handleColDragOver(e) {
@@ -1163,16 +1164,11 @@
         const activeSortClass = isSorted ? 'active-sort' : '';
 
         return `
-          <th class="text-center sortable-th th-col-${key} th-guide ${activeSortClass} ${hiddenClass} u-nowrap u-s-afa7d1"
-              data-col-key="${key}"
+          <th class="text-center sortable-th th-col-${escapeHtml(key)} th-guide ${activeSortClass} ${hiddenClass} u-nowrap u-s-afa7d1"
+              data-col-key="${escapeHtml(key)}"
+              data-cloud-action="sort-col"
+              data-sort-key="${escapeHtml(colDef.sortKey)}"
               draggable="true"
-              ondragstart="handleColDragStart(event, '${key}')"
-              ondragover="handleColDragOver(event)"
-              ondragenter="handleColDragEnter(event, this)"
-              ondragleave="handleColDragLeave(event, this)"
-              ondragend="handleColDragEnd(event)"
-              ondrop="handleColDrop(event, '${key}')"
-              onclick="setTableSort('${colDef.sortKey}')"
               title="${colDef.title}&#10;↔ Dica: Arraste para reposicionar esta coluna na tabela.">
             <span class="u-s-c63fe2" title="Arraste para mover">⋮⋮</span>
             ${colDef.label}
@@ -1898,7 +1894,7 @@
                 <span class="champion-badge ${c.roleType}">${uiIcon(c.badgeIcon, 'icon-xs')} ${c.badgeText}</span>
                 <div class="u-d-flex u-items-center u-gap-6p">
                   ${dealBadge}
-                  <button type="button" class="cloud-fav-btn ${isFav ? 'is-fav' : ''}" onclick="toggleCloudFavorite('${escapeJsSingleQuote(cid)}', event)" title="${isFav ? 'Remover dos favoritos' : 'Salvar nos favoritos'}" aria-pressed="${isFav ? 'true' : 'false'}">${isFav ? '★' : '☆'}</button>
+                  <button type="button" class="cloud-fav-btn ${isFav ? 'is-fav' : ''}" data-cloud-action="toggle-fav" data-model-id="${escapeHtml(cid)}" title="${isFav ? 'Remover dos favoritos' : 'Salvar nos favoritos'}" aria-pressed="${isFav ? 'true' : 'false'}">${isFav ? '★' : '☆'}</button>
                   ${isActive ? '<span class="badge badge-active-hermes">' + uiIcon('check-circle', 'icon-xs') + ' Ativo no Hermes</span>' : ''}
                   <span class="champion-role-tag">${c.roleSubtitle}</span>
                 </div>
@@ -1913,7 +1909,7 @@
                 <div class="champion-model-name" title="${escapeHtml(cid)}">${escapeHtml(friendlyName)}</div>
                 <div class="champion-model-id-row">
                   <code class="mono u-s-7ef263">${escapeHtml(cid)}</code>
-                  <button class="btn u-text-muted u-pointer u-s-7932db" onclick="copyCloudModelId('${escapeJsSingleQuote(cid)}')" title="Copiar ID do Modelo">
+                  <button class="btn u-text-muted u-pointer u-s-7932db" data-cloud-action="copy-id" data-model-id="${escapeHtml(cid)}" title="Copiar ID do Modelo">
                     ${uiIcon("list", "icon-xs")}
                   </button>
                 </div>
@@ -1947,7 +1943,7 @@
             </div>
 
             <div class="champion-card-footer">
-              <button class="btn-apply-champion" onclick="openQuickApplyModal('${escapeJsSingleQuote(cid)}', '${eff.effProvider}', false)">
+              <button class="btn-apply-champion" data-cloud-action="quick-apply" data-model-id="${escapeHtml(cid)}" data-provider="${escapeHtml(eff.effProvider)}">
                 ${uiIcon('zap', 'icon-sm')} ${isActive ? 'Reconfigurar no Hermes' : 'Usar este Modelo no Hermes'}
               </button>
             </div>
@@ -2198,8 +2194,8 @@
                   </div>
                 </div>
                 <div class="u-d-flex u-items-center u-gap-1">
-                  <button type="button" class="cloud-fav-btn ${favSet.has(m.canonical_id) ? 'is-fav' : ''}" onclick="toggleCloudFavorite('${escapeJsSingleQuote(m.canonical_id)}', event)" title="Favoritar modelo (sincronizado com a Tela Início)">${favSet.has(m.canonical_id) ? '★' : '☆'}</button>
-                  <button class="btn u-text-muted u-pointer u-shrink-0 u-mt-2p u-s-0385fb" onclick="copyCloudModelId('${escapeJsSingleQuote(m.canonical_id)}')" title="Copiar ID do Modelo">
+                  <button type="button" class="cloud-fav-btn ${favSet.has(m.canonical_id) ? 'is-fav' : ''}" data-cloud-action="toggle-fav" data-model-id="${escapeHtml(m.canonical_id)}" title="Favoritar modelo (sincronizado com a Tela Início)">${favSet.has(m.canonical_id) ? '★' : '☆'}</button>
+                  <button class="btn u-text-muted u-pointer u-shrink-0 u-mt-2p u-s-0385fb" data-cloud-action="copy-id" data-model-id="${escapeHtml(m.canonical_id)}" title="Copiar ID do Modelo">
                     ${uiIcon("list", "icon-xs")}
                   </button>
                 </div>
@@ -2394,6 +2390,64 @@
       });
       document.addEventListener('keydown', (e) => {
         if (e.key === 'Escape') closeCloudScoreXrayModal();
+      });
+    }
+
+    if (!window._cloudArenaDelegated) {
+      window._cloudArenaDelegated = true;
+      document.addEventListener('click', (ev) => {
+        const target = ev.target && ev.target.closest ? ev.target.closest('[data-cloud-action]') : null;
+        if (!target) return;
+        const action = target.getAttribute('data-cloud-action');
+        if (action === 'provider-filter') {
+          setCloudProviderFilter(target.getAttribute('data-provider-id') || 'all');
+        } else if (action === 'quick-apply') {
+          openQuickApplyModal(
+            target.getAttribute('data-model-id') || '',
+            target.getAttribute('data-provider') || 'nous',
+            false
+          );
+        } else if (action === 'sort-col') {
+          const sortKey = target.getAttribute('data-sort-key');
+          if (sortKey && sortKey !== 'null') setTableSort(sortKey);
+        } else if (action === 'toggle-fav') {
+          toggleCloudFavorite(target.getAttribute('data-model-id') || '', ev);
+        } else if (action === 'copy-id') {
+          copyCloudModelId(target.getAttribute('data-model-id') || '');
+        }
+      });
+      document.addEventListener('change', (ev) => {
+        const target = ev.target && ev.target.closest ? ev.target.closest('[data-cloud-change]') : null;
+        if (!target) return;
+        if (target.getAttribute('data-cloud-change') === 'toggle-mfg') {
+          toggleMfg(target.getAttribute('data-mfg') || '', Boolean(target.checked));
+        }
+      });
+      document.addEventListener('dragstart', (ev) => {
+        const th = ev.target && ev.target.closest ? ev.target.closest('th[data-col-key]') : null;
+        if (!th) return;
+        handleColDragStart(ev, th.getAttribute('data-col-key') || '', th);
+      });
+      document.addEventListener('dragover', (ev) => {
+        const th = ev.target && ev.target.closest ? ev.target.closest('th[data-col-key]') : null;
+        if (th) handleColDragOver(ev);
+      });
+      document.addEventListener('dragenter', (ev) => {
+        const th = ev.target && ev.target.closest ? ev.target.closest('th[data-col-key]') : null;
+        if (th) handleColDragEnter(ev, th);
+      });
+      document.addEventListener('dragleave', (ev) => {
+        const th = ev.target && ev.target.closest ? ev.target.closest('th[data-col-key]') : null;
+        if (th) handleColDragLeave(ev, th);
+      });
+      document.addEventListener('dragend', (ev) => {
+        const th = ev.target && ev.target.closest ? ev.target.closest('th[data-col-key]') : null;
+        if (th) handleColDragEnd(ev);
+      });
+      document.addEventListener('drop', (ev) => {
+        const th = ev.target && ev.target.closest ? ev.target.closest('th[data-col-key]') : null;
+        if (!th) return;
+        handleColDrop(ev, th.getAttribute('data-col-key') || '');
       });
     }
 

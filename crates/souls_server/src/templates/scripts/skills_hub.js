@@ -265,7 +265,7 @@
       bar.innerHTML = pills.map(p => {
         const active = skillsHubState.surfaceFilter === p.key ? 'active' : '';
         const iconHtml = p.icon ? uiIcon(p.icon, 'icon-xs') + ' ' : '';
-        return `<button class="subtab-btn ${active} u-s-3ada9a" onclick="setSkillsSurfaceFilter('${p.key}')">${iconHtml}${escapeSkillsHtml(p.label)}</button>`;
+        return `<button class="subtab-btn ${active} u-s-3ada9a" data-sh-action="surface-filter" data-filter-key="${escapeSkillsHtml(p.key)}">${iconHtml}${escapeSkillsHtml(p.label)}</button>`;
       }).join('');
     }
 
@@ -397,16 +397,16 @@
       const summary = s.security_human_summary || 'Habilidade verificada sem alertas.';
 
       if (verdict === 'dangerous') {
-        return `<span class="u-pointer u-d-inline-flex u-items-center u-gap-1 u-fw-600 u-s-095580" onclick="inspectSkill('${escapeSkillsHtml(s.slug)}')" title="${escapeSkillsHtml(summary)} — Clique para ver os detalhes"><span class="status-dot status-danger"></span> Revisar</span>`;
+        return `<span class="u-pointer u-d-inline-flex u-items-center u-gap-1 u-fw-600 u-s-095580" data-sh-action="inspect-skill" data-slug="${escapeSkillsHtml(s.slug)}" title="${escapeSkillsHtml(summary)} — Clique para ver os detalhes"><span class="status-dot status-danger"></span> Revisar</span>`;
       }
       if (verdict === 'caution' && !winOk) {
-        return `<span class="u-pointer u-d-inline-flex u-items-center u-gap-1 u-fw-600 u-text-amber-light" style="font-size:0.74rem;" onclick="inspectSkill('${escapeSkillsHtml(s.slug)}')" title="${escapeSkillsHtml(summary)} — Clique para entender o motivo"><span class="status-dot status-warn"></span> Mac/Linux</span>`;
+        return `<span class="u-pointer u-d-inline-flex u-items-center u-gap-1 u-fw-600 u-text-amber-light" style="font-size:0.74rem;" data-sh-action="inspect-skill" data-slug="${escapeSkillsHtml(s.slug)}" title="${escapeSkillsHtml(summary)} — Clique para entender o motivo"><span class="status-dot status-warn"></span> Mac/Linux</span>`;
       }
       if (verdict === 'caution') {
-        return `<span class="u-pointer u-d-inline-flex u-items-center u-gap-1 u-fw-600 u-text-amber-light" style="font-size:0.74rem;" onclick="inspectSkill('${escapeSkillsHtml(s.slug)}')" title="${escapeSkillsHtml(summary)} — Clique para entender o motivo"><span class="status-dot status-warn"></span> Atenção</span>`;
+        return `<span class="u-pointer u-d-inline-flex u-items-center u-gap-1 u-fw-600 u-text-amber-light" style="font-size:0.74rem;" data-sh-action="inspect-skill" data-slug="${escapeSkillsHtml(s.slug)}" title="${escapeSkillsHtml(summary)} — Clique para entender o motivo"><span class="status-dot status-warn"></span> Atenção</span>`;
       }
       if (!winOk) {
-        return `<span class="u-pointer u-d-inline-flex u-items-center u-gap-1 u-text-muted" style="font-size:0.74rem;" onclick="inspectSkill('${escapeSkillsHtml(s.slug)}')" title="${escapeSkillsHtml(summary)} — Clique para ver detalhes">Mac/Linux</span>`;
+        return `<span class="u-pointer u-d-inline-flex u-items-center u-gap-1 u-text-muted" style="font-size:0.74rem;" data-sh-action="inspect-skill" data-slug="${escapeSkillsHtml(s.slug)}" title="${escapeSkillsHtml(summary)} — Clique para ver detalhes">Mac/Linux</span>`;
       }
       return `<span class="u-d-inline-flex u-items-center u-gap-1 u-text-muted" style="font-size:0.74rem;" title="${escapeSkillsHtml(summary)}"><span class="status-dot status-ok"></span> OK</span>`;
     }
@@ -762,7 +762,7 @@
         }
 
         const jumpBtn = (lineNum && typeof jumpEditorToLine === 'function')
-          ? `<button class="editor-jump-btn" onclick="jumpEditorToLine('insp-skill-editor', ${lineNum})" title="Ir diretamente para a linha ${lineNum} no editor">${uiIcon('pin', 'icon-xs')} Ir para Linha ${lineNum}</button>`
+          ? `<button class="editor-jump-btn" data-sh-action="jump-line" data-editor-id="insp-skill-editor" data-line="${lineNum}" title="Ir diretamente para a linha ${lineNum} no editor">${uiIcon('pin', 'icon-xs')} Ir para Linha ${lineNum}</button>`
           : '';
 
         return `<div class="u-d-flex u-justify-between u-items-center u-text-slate-light u-gap-2 u-s-aab4cd" style="background:${bg}; border-left:3px solid ${col};">
@@ -786,7 +786,7 @@
             <span class="u-text-slate-light u-fw-600">${escapeSkillsHtml(dt)}</span>
             <span class="u-text-muted u-s-09f9b3">(${escapeSkillsHtml(h.reason || 'backup')})</span>
           </div>
-          <button class="btn-action u-s-cd187d" onclick="rollbackSkillToSnapshot('${escapeSkillsHtml(slug)}', '${escapeSkillsHtml(h.snapshot_id)}')">${uiIcon('history', 'icon-xs')} Restaurar</button>
+          <button class="btn-action u-s-cd187d" data-sh-action="rollback-snapshot" data-slug="${escapeSkillsHtml(slug)}" data-snapshot="${escapeSkillsHtml(h.snapshot_id)}">${uiIcon('history', 'icon-xs')} Restaurar</button>
         </div>`;
       }).join('');
     }
@@ -1594,7 +1594,7 @@
         const bg = active ? 'rgba(56,189,248,0.2)' : 'rgba(17, 17, 19,0.6)';
         const border = active ? 'rgba(56,189,248,0.55)' : 'rgba(148,163,184,0.18)';
         const col = active ? '#38bdf8' : '#E4E4E7';
-        return `<button class="u-pointer u-s-016646" type="button" onclick="toggleForgeToolSelection('${escapeSkillsHtml(t.name)}')" title="${escapeSkillsHtml(t.description || '')}" style="background:${bg}; border:1px solid ${border}; color:${col};">${active ? uiIcon('check', 'icon-xs') : uiIcon('plus', 'icon-xs')} ${escapeSkillsHtml(t.name)}</button>`;
+        return `<button class="u-pointer u-s-016646" type="button" data-sh-action="toggle-forge-tool" data-tool-name="${escapeSkillsHtml(t.name)}" title="${escapeSkillsHtml(t.description || '')}" style="background:${bg}; border:1px solid ${border}; color:${col};">${active ? uiIcon('check', 'icon-xs') : uiIcon('plus', 'icon-xs')} ${escapeSkillsHtml(t.name)}</button>`;
       }).join('');
     }
 
@@ -2033,4 +2033,13 @@
       else if (action === 'inspect-switch') inspectSkillAndSwitch(slug);
       else if (action === 'quick-autofix') quickAutofixAndOpen(slug);
       else if (action === 'rollback-snapshot') rollbackSkillToSnapshot(slug, target.getAttribute('data-snapshot') || '');
+      else if (action === 'surface-filter') setSkillsSurfaceFilter(target.getAttribute('data-filter-key') || 'all');
+      else if (action === 'jump-line') {
+        const line = parseInt(target.getAttribute('data-line') || '0', 10);
+        if (Number.isFinite(line) && line > 0 && typeof jumpEditorToLine === 'function') {
+          jumpEditorToLine(target.getAttribute('data-editor-id') || 'insp-skill-editor', line);
+        }
+      } else if (action === 'toggle-forge-tool') {
+        toggleForgeToolSelection(target.getAttribute('data-tool-name') || '');
+      }
     });

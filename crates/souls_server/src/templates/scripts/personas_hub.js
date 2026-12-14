@@ -273,7 +273,7 @@
           : `${p.active_skills_count} skill(s) dedicada(s)`;
 
         const alignBtn = (p.findings && p.findings.some(f => f.auto_fixable))
-          ? `<button class="btn-action primary u-s-3ada9a" onclick="openGovernancePreviewFor('${escPersonaHtml(p.slug)}')">${uiIcon('sparkles', 'icon-xs')} Revisar &amp; Alinhar</button>`
+          ? `<button class="btn-action primary u-s-3ada9a" data-persona-action="gov-preview" data-slug="${escPersonaHtml(p.slug)}">${uiIcon('sparkles', 'icon-xs')} Revisar &amp; Alinhar</button>`
           : '';
 
         return `<div class="persona-card ${isEditing ? 'active-edit' : ''}">
@@ -311,8 +311,8 @@
             <span class="u-text-muted u-s-dbc8d1">Coerência: <strong class="u-text-white">${p.alignment_score}/100</strong> &middot; ${p.soul_tokens} tk</span>
             <div class="u-d-flex u-gap-6p u-flex-wrap">
               ${alignBtn}
-              <button class="btn-action u-s-3ada9a" onclick="openPersonaWorkbench('${escPersonaHtml(p.slug)}')">${uiIcon('edit', 'icon-xs')} Configurar</button>
-              <button class="btn-action u-s-440209" title="Criar uma nova Persona usando esta como ponto de partida" onclick="clonePersonaInStudio('${escPersonaHtml(p.slug)}')">${uiIcon('dna', 'icon-xs')} Clonar</button>
+              <button class="btn-action u-s-3ada9a" data-persona-action="open-workbench" data-slug="${escPersonaHtml(p.slug)}">${uiIcon('edit', 'icon-xs')} Configurar</button>
+              <button class="btn-action u-s-440209" title="Criar uma nova Persona usando esta como ponto de partida" data-persona-action="clone-persona" data-slug="${escPersonaHtml(p.slug)}">${uiIcon('dna', 'icon-xs')} Clonar</button>
             </div>
           </div>
         </div>`;
@@ -440,7 +440,7 @@
       box.innerHTML = `
         <div class="u-d-flex u-justify-between u-items-center u-gap-10p u-flex-wrap u-mb-6p">
           <strong class="u-s-221324">${hasCrit ? `${uiIcon('lock', 'icon-xs')} Atenção de Privacidade Detectada nesta Persona` : `${uiIcon('lightbulb', 'icon-xs')} Oportunidades de Alinhamento para esta Persona`}</strong>
-          <button class="btn-action primary u-s-43310c" onclick="openGovernancePreviewFor('${escPersonaHtml(p.slug)}')">${uiIcon('search', 'icon-xs')} Ver Prévia &amp; Resolver em 1 Clique</button>
+          <button class="btn-action primary u-s-43310c" data-persona-action="gov-preview" data-slug="${escPersonaHtml(p.slug)}">${uiIcon('search', 'icon-xs')} Ver Prévia &amp; Resolver em 1 Clique</button>
         </div>
         <ul class="u-m-0 u-text-slate-light u-s-d6f02b">${items}</ul>
       `;
@@ -513,7 +513,7 @@
       const draw = () => {
         const presets = buildDynamicPersonaModelPresets(p);
         box.innerHTML = `<span class="u-text-muted u-s-97af25">Sugestões ao vivo (Arena &amp; Silício):</span>` +
-          presets.map(pr => `<button type="button" class="skills-topic-pill u-s-eea5f2" onclick="applyPersonaModelChip('${escPersonaHtml(pr.model)}', '${escPersonaHtml(pr.prov)}')">${uiIcon(pr.icon, 'icon-xs')} ${escPersonaHtml(pr.label)}</button>`).join('');
+          presets.map(pr => `<button type="button" class="skills-topic-pill u-s-eea5f2" data-persona-action="apply-model-chip" data-model="${escPersonaHtml(pr.model)}" data-provider="${escPersonaHtml(pr.prov)}">${uiIcon(pr.icon, 'icon-xs')} ${escPersonaHtml(pr.label)}</button>`).join('');
       };
 
       draw();
@@ -590,7 +590,7 @@
           : `<span class="u-text-amber-light u-fw-700 u-s-cb8a8e">${uiIcon('alert-triangle', 'icon-xs')} Não localizado</span>`;
         const canPreview = ap.exists_on_host && window._personaContractMap[ap.resolved_path];
         const previewBtn = canPreview
-          ? `<button class="btn-action u-s-cb7d09" onclick="showAnchoredContractPreview('${escPersonaHtml(ap.resolved_path)}')">${uiIcon('book', 'icon-xs')} Ler</button>`
+          ? `<button class="btn-action u-s-cb7d09" data-persona-action="preview-contract" data-resolved-path="${escPersonaHtml(ap.resolved_path)}">${uiIcon('book', 'icon-xs')} Ler</button>`
           : '';
 
         return `<div class="u-d-flex u-justify-between u-items-center u-gap-2 u-s-362d9d">
@@ -652,7 +652,7 @@
             <strong class="u-text-slate-light">${escPersonaHtml(h.target_file)}</strong>
             <span class="u-text-muted u-s-29ab0e">${escPersonaHtml(dt)} (${escPersonaHtml(h.reason)})</span>
           </div>
-          <button class="btn-action u-s-cd187d" onclick="rollbackPersonaSnapshot('${escPersonaHtml(slug)}', '${escPersonaHtml(h.snapshot_id)}')">${uiIcon('history', 'icon-xs')} Restaurar</button>
+          <button class="btn-action u-s-cd187d" data-persona-action="rollback-snapshot" data-slug="${escPersonaHtml(slug)}" data-snapshot-id="${escPersonaHtml(h.snapshot_id)}">${uiIcon('history', 'icon-xs')} Restaurar</button>
         </div>`;
       }).join('');
     }
@@ -911,8 +911,8 @@
         const iconName = isCrit ? 'lock' : (isWarn ? 'plug' : 'lightbulb');
 
         const btnHtml = finding.auto_fixable
-          ? `<button class="btn-action primary u-s-e0a9f8" onclick="openGovernancePreviewFor('${escPersonaHtml(persona.slug)}')">${uiIcon('sparkles', 'icon-xs')} Revisar Ajuste</button>`
-          : `<button class="btn-action u-s-e0a9f8" onclick="switchPersonasSubtab('gallery'); openPersonaWorkbench('${escPersonaHtml(persona.slug)}', 'soul');">${uiIcon('edit', 'icon-xs')} Abrir SOUL.md</button>`;
+          ? `<button class="btn-action primary u-s-e0a9f8" data-persona-action="gov-preview" data-slug="${escPersonaHtml(persona.slug)}">${uiIcon('sparkles', 'icon-xs')} Revisar Ajuste</button>`
+          : `<button class="btn-action u-s-e0a9f8" data-persona-action="open-soul" data-slug="${escPersonaHtml(persona.slug)}">${uiIcon('edit', 'icon-xs')} Abrir SOUL.md</button>`;
 
         return `<div class="u-d-flex u-justify-between u-items-center u-gap-3 u-s-2330bb" style="background:${bg}; border:1px solid ${border};">
           <div class="u-min-w-0">
@@ -1126,7 +1126,7 @@
         const bg = active ? 'rgba(6,182,212,0.2)' : 'rgba(17, 17, 19,0.6)';
         const border = active ? 'rgba(6,182,212,0.55)' : 'rgba(148,163,184,0.18)';
         const col = active ? '#67e8f9' : '#E4E4E7';
-        return `<button class="u-mono u-pointer u-s-d6ce2d" type="button" onclick="toggleStudioPersonaSkill('${escPersonaHtml(s.slug)}')" title="${escPersonaHtml(s.description || '')}" style="background:${bg}; border:1px solid ${border}; color:${col};">${active ? uiIcon('check', 'icon-xs') : uiIcon('plus', 'icon-xs')} ${escPersonaHtml(s.slug)}</button>`;
+        return `<button class="u-mono u-pointer u-s-d6ce2d" type="button" data-persona-action="toggle-studio-skill" data-slug="${escPersonaHtml(s.slug)}" title="${escPersonaHtml(s.description || '')}" style="background:${bg}; border:1px solid ${border}; color:${col};">${active ? uiIcon('check', 'icon-xs') : uiIcon('plus', 'icon-xs')} ${escPersonaHtml(s.slug)}</button>`;
       }).join('');
     }
 
@@ -1294,7 +1294,7 @@
               <strong class="u-text-slate-light">${escPersonaHtml(h.target_file)}</strong>
               <span class="u-text-muted u-s-09f9b3">${escPersonaHtml(dt)} (${escPersonaHtml(h.reason)})</span>
             </div>
-            <button class="btn-action u-s-1f75c8" onclick="rollbackPersonaSnapshot('${escPersonaHtml(slug)}', '${escPersonaHtml(h.snapshot_id)}')">${uiIcon('history', 'icon-xs')} Restaurar</button>
+            <button class="btn-action u-s-1f75c8" data-persona-action="rollback-snapshot" data-slug="${escPersonaHtml(slug)}" data-snapshot-id="${escPersonaHtml(h.snapshot_id)}">${uiIcon('history', 'icon-xs')} Restaurar</button>
           </div>`;
         }).join('');
       } catch (err) {
@@ -1315,7 +1315,7 @@
           <strong class="u-s-84c8c1">${escPersonaHtml(a.display_title)} (${escPersonaHtml(a.slug)})</strong>
           <div class="u-text-muted u-s-dbc8d1">${escPersonaHtml(a.description || '')}</div>
         </div>
-        <button class="btn-action primary u-s-42d134" onclick="restoreArchivedPersona('${escPersonaHtml(a.slug)}')">${uiIcon('play', 'icon-xs')} Reativar no Hermes</button>
+        <button class="btn-action primary u-s-42d134" data-persona-action="restore-archived" data-slug="${escPersonaHtml(a.slug)}">${uiIcon('play', 'icon-xs')} Reativar no Hermes</button>
       </div>`).join('');
     }
 
@@ -1393,5 +1393,38 @@
       } catch (err) {
         console.error('Erro em rollbackPersonaSnapshot:', err);
       }
+    }
+
+    if (!window.__personasDelegated) {
+      window.__personasDelegated = true;
+      document.addEventListener('click', (ev) => {
+        const target = ev.target && ev.target.closest ? ev.target.closest('[data-persona-action]') : null;
+        if (!target) return;
+        const action = target.getAttribute('data-persona-action');
+        const slug = target.getAttribute('data-slug') || '';
+        if (action === 'gov-preview') {
+          openGovernancePreviewFor(slug);
+        } else if (action === 'open-workbench') {
+          openPersonaWorkbench(slug);
+        } else if (action === 'open-soul') {
+          switchPersonasSubtab('gallery');
+          openPersonaWorkbench(slug, 'soul');
+        } else if (action === 'clone-persona') {
+          clonePersonaInStudio(slug);
+        } else if (action === 'apply-model-chip') {
+          applyPersonaModelChip(
+            target.getAttribute('data-model') || '',
+            target.getAttribute('data-provider') || ''
+          );
+        } else if (action === 'preview-contract') {
+          showAnchoredContractPreview(target.getAttribute('data-resolved-path') || '');
+        } else if (action === 'rollback-snapshot') {
+          rollbackPersonaSnapshot(slug, target.getAttribute('data-snapshot-id') || '');
+        } else if (action === 'toggle-studio-skill') {
+          toggleStudioPersonaSkill(slug);
+        } else if (action === 'restore-archived') {
+          restoreArchivedPersona(slug);
+        }
+      });
     }
 

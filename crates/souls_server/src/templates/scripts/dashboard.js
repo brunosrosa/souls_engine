@@ -350,7 +350,7 @@
               <div class="u-min-w-0 u-flex-1 u-overflow-hidden">
                 ${formatModelDisplayName(localModel, true)}
               </div>
-              <button class="btn-micro" onclick="openConfigureDomainModal('${item.id}', 'local')" title="Alterar modelo local padrão deste domínio">
+              <button class="btn-micro" data-dash-action="configure-domain" data-domain-id="${escapeHtml(item.id)}" data-domain-mode="local" title="Alterar modelo local padrão deste domínio">
                 Trocar
               </button>
             </div>
@@ -368,7 +368,7 @@
               <div class="u-min-w-0 u-flex-1 u-overflow-hidden">
                 ${formatModelDisplayName(cloudModel, false)}
               </div>
-              <button class="btn-micro" onclick="openConfigureDomainModal('${item.id}', 'cloud')" title="Alterar modelo cloud fallback deste domínio">
+              <button class="btn-micro" data-dash-action="configure-domain" data-domain-id="${escapeHtml(item.id)}" data-domain-mode="cloud" title="Alterar modelo cloud fallback deste domínio">
                 Trocar
               </button>
             </div>
@@ -390,10 +390,10 @@
             <div class="u-d-flex u-flex-col u-items-center u-gap-6p">
               <span class="badge ${badgeClass} u-w-full u-justify-center u-text-center">${item.status}</span>
               <div class="u-d-flex u-gap-1 u-w-full u-mt-2p">
-                <button class="btn u-flex-1 u-justify-center u-s-fbea82" onclick="openConfigureDomainModal('${item.id}')" title="Configurar modelos local e cloud deste domínio">
+                <button class="btn u-flex-1 u-justify-center u-s-fbea82" data-dash-action="configure-domain" data-domain-id="${escapeHtml(item.id)}" title="Configurar modelos local e cloud deste domínio">
                   ${uiIcon('settings', 'icon-xs')} Ajustar
                 </button>
-                <button class="btn u-flex-1 u-justify-center u-s-fbea82" onclick="switchTab('tab-local'); testModelInArena('${localModel}')" title="Aferir este modelo local na Silicon Arena">
+                <button class="btn u-flex-1 u-justify-center u-s-fbea82" data-dash-action="test-local-arena" data-local-model="${escapeHtml(localModel)}" title="Aferir este modelo local na Silicon Arena">
                   ${uiIcon('trophy', 'icon-xs')} Aferir
                 </button>
               </div>
@@ -897,7 +897,7 @@
         return;
       }
       container.innerHTML = cmdPaletteFiltered.map((item, idx) => `
-        <button class="cmd-palette-item ${idx === cmdPaletteSelectedIndex ? 'is-selected' : ''}" onclick="executeCommandPaletteIndex(${idx})">
+        <button class="cmd-palette-item ${idx === cmdPaletteSelectedIndex ? 'is-selected' : ''}" data-dash-action="cmd-palette-exec" data-cmd-idx="${idx}">
           <div class="cmd-palette-item-left">
             <div>
               <div class="cmd-palette-item-title">${item.title}</div>
@@ -1161,6 +1161,23 @@
     }
 
     document.addEventListener('click', (e) => {
+      const dashTarget = e.target && e.target.closest ? e.target.closest('[data-dash-action]') : null;
+      if (dashTarget) {
+        const dashAction = dashTarget.getAttribute('data-dash-action');
+        if (dashAction === 'configure-domain') {
+          const domId = dashTarget.getAttribute('data-domain-id') || '';
+          const mode = dashTarget.getAttribute('data-domain-mode') || undefined;
+          openConfigureDomainModal(domId, mode);
+        } else if (dashAction === 'test-local-arena') {
+          const localModel = dashTarget.getAttribute('data-local-model') || '';
+          switchTab('tab-local');
+          testModelInArena(localModel);
+        } else if (dashAction === 'cmd-palette-exec') {
+          const idx = parseInt(dashTarget.getAttribute('data-cmd-idx') || '0', 10);
+          if (Number.isFinite(idx)) executeCommandPaletteIndex(idx);
+        }
+        return;
+      }
       const actionBtn = e.target.closest('[data-action]');
       if (!actionBtn) return;
       const action = actionBtn.getAttribute('data-action');

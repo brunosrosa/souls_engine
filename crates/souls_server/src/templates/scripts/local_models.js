@@ -273,7 +273,7 @@
         const statusClass = meta.authenticated ? 'customs-pill-ok' : 'customs-pill-warn';
         const statusText = meta.id === 'custom' ? 'Ativo' : (meta.authenticated ? 'Autenticado' : (meta.status === 'expired' ? 'OAuth expirado' : 'Sem chave'));
         return `
-          <button type="button" class="gateway-choice-card ${selected ? 'selected' : ''} ${meta.authenticated ? '' : 'unauth'}" onclick="selectQuickApplyGateway('${gwId}')">
+          <button type="button" class="gateway-choice-card ${selected ? 'selected' : ''} ${meta.authenticated ? '' : 'unauth'}" data-lm-action="select-gateway" data-gw-id="${escapeHtml(gwId)}">
             <div class="u-d-flex u-justify-between u-items-center u-gap-1">
               <strong class="u-text-white u-s-dbc8d1">${escapeHtml(meta.label || gwId)}</strong>
               <span class="customs-status-pill ${statusClass}">${statusText}</span>
@@ -308,7 +308,7 @@
               <div class="u-text-slate u-mb-2">Cole sua chave abaixo para salvar e ativar imediatamente no Hermes Desktop (incluindo sub-perfis):</div>
               <div class="u-d-flex u-gap-2 u-flex-wrap u-items-center">
                 <input type="password" id="modal-inline-api-key" class="setting-input u-flex-1" placeholder="Cole ${activeMeta.env_key} aqui..." />
-                <button type="button" class="btn btn-sm btn-cyan" onclick="saveModalInlineApiKey('${activeMeta.env_key}')">${uiIcon('check', 'icon-xs')} Salvar e Ativar</button>
+                <button type="button" class="btn btn-sm btn-cyan" data-lm-action="save-modal-api-key" data-env-key="${escapeHtml(activeMeta.env_key)}">${uiIcon('check', 'icon-xs')} Salvar e Ativar</button>
                 ${activeMeta.key_url ? `<a class="btn btn-sm" href="${activeMeta.key_url}" target="_blank" rel="noopener noreferrer">Obter chave oficial</a>` : ''}
               </div>
             `;
@@ -825,7 +825,7 @@
           speedHtml = `
             <div class="u-text-muted u-text-center u-s-923ef2" title="Estimativa física calculada pela largura de banda do hardware vs tamanho da quantização">~${estVal} tok/s <span class="u-text-dark">(Est. Banda)</span></div>
             <div class="u-text-center u-mt-2p">
-              <button class="btn u-text-cyan u-nowrap u-s-129880" onclick="testModelInArena('${modelId}')" title="Aferir velocidade real na Local Silicon Arena">
+              <button class="btn u-text-cyan u-nowrap u-s-129880" data-lm-action="test-arena" data-model-id="${escapeHtml(modelId)}" title="Aferir velocidade real na Local Silicon Arena">
                 Aferir ${uiIcon('trophy', 'icon-xs')}
               </button>
             </div>
@@ -863,25 +863,24 @@
         `;
 
         const rawFileName = m.filename || ((m.file_path || '').split(/[\\/]/).pop()) || modelId;
-        const safeFileArg = String(rawFileName).replace(/'/g, "\\'");
-        const safeDisplayArg = String(m.name || modelId).replace(/'/g, "\\'");
+        const displayArg = m.name || modelId;
         return `
-          <tr id="local-row-${rowSlug}" data-model-id="${modelId}">
+          <tr id="local-row-${rowSlug}" data-model-id="${escapeHtml(modelId)}">
             <td>
               ${formatModelDisplayName(modelId, true)}
-              <div class="u-text-muted u-overflow-hidden u-nowrap u-mt-2p u-s-25de43" title="${m.file_path || ''}">
-                ${m.file_path || ''}
+              <div class="u-text-muted u-overflow-hidden u-nowrap u-mt-2p u-s-25de43" title="${escapeHtml(m.file_path || '')}">
+                ${escapeHtml(m.file_path || '')}
               </div>
             </td>
             <td class="text-center u-s-da57c5">
               <div class="u-d-flex u-gap-1 u-justify-center u-items-center">
-                <button class="btn-apply-model local-btn u-s-96e357" onclick="openQuickApplyModal('${modelId}', 'local_silicon', true)" title="Aplicar este modelo local no Hermes">
+                <button class="btn-apply-model local-btn u-s-96e357" data-lm-action="quick-apply" data-model-id="${escapeHtml(modelId)}" title="Aplicar este modelo local no Hermes">
                   ${uiIcon('zap', 'icon-sm')} Usar
                 </button>
-                <button class="btn u-nowrap u-s-fbea82" onclick="testModelInArena('${modelId}')" title="Aferir este modelo na Local Silicon Arena">
+                <button class="btn u-nowrap u-s-fbea82" data-lm-action="test-arena" data-model-id="${escapeHtml(modelId)}" title="Aferir este modelo na Local Silicon Arena">
                   ${uiIcon('trophy', 'icon-sm')} Aferir
                 </button>
-                <button class="btn u-text-red u-nowrap u-s-fbea82" onclick="deletePhysicalLocalModel('${safeFileArg}', '${safeDisplayArg}')" title="Excluir arquivo GGUF do disco e liberar espaço">
+                <button class="btn u-text-red u-nowrap u-s-fbea82" data-lm-action="delete-local" data-file-name="${escapeHtml(rawFileName)}" data-display-name="${escapeHtml(displayArg)}" title="Excluir arquivo GGUF do disco e liberar espaço">
                   ${uiIcon('trash', 'icon-sm')}
                 </button>
               </div>
@@ -1945,11 +1944,11 @@
             <td class="text-center">${statusBadge}</td>
             <td class="text-center">
               <div class="u-d-flex u-justify-center u-items-center u-s-0880e8">
-                <button class="btn btn-emerald u-s-177395" onclick="testModelInArena('${m.model_id}')" title="Selecionar e Testar na Silicon Arena">
+                <button class="btn btn-emerald u-s-177395" data-lm-action="test-arena" data-model-id="${escapeHtml(m.model_id)}" title="Selecionar e Testar na Silicon Arena">
                   ${uiIcon('zap', 'icon-sm')} Testar
                 </button>
                 ${isBenchmarked ? `
-                  <button class="btn btn-green u-s-177395" onclick="openQuickApplyModal('${activeFile}', 'local_silicon', true)" title="Definir no Hermes Agent">
+                  <button class="btn btn-green u-s-177395" data-lm-action="quick-apply" data-model-id="${escapeHtml(activeFile)}" title="Definir no Hermes Agent">
                     ${uiIcon('zap', 'icon-sm')} Usar
                   </button>
                 ` : ''}
@@ -2207,7 +2206,7 @@
             // Ação Direta no Feedback: Usar no Hermes
             cardsHtml += `
               <div class="u-mt-10p u-d-flex u-gap-2 u-s-741f8b">
-                <button class="btn btn-green u-fw-600 u-s-4aead5" onclick="openQuickApplyModal('${data.model_id}', 'local_silicon', true)">
+                <button class="btn btn-green u-fw-600 u-s-4aead5" data-lm-action="quick-apply" data-model-id="${escapeHtml(data.model_id)}">
                   ${uiIcon('zap', 'icon-sm')} Usar este Modelo no Hermes Agent
                 </button>
               </div>
@@ -2731,7 +2730,7 @@
                 const parentSkill = findSkillForTool(t.name);
                 const skillBadge = parentSkill ? `
                   <div class="u-mt-1">
-                    <span class="badge u-pointer u-d-inline-flex u-items-center u-gap-1 u-s-5e7224" onclick="scrollToSkillInCatalog('${parentSkill.name}')" title="Clique para localizar esta Skill no Catálogo">
+                    <span class="badge u-pointer u-d-inline-flex u-items-center u-gap-1 u-s-5e7224" data-lm-action="scroll-skill" data-skill-name="${escapeHtml(parentSkill.name)}" title="Clique para localizar esta Skill no Catálogo">
                       ${uiIcon('target', 'icon-xs')} ${parentSkill.name}
                     </span>
                   </div>
@@ -3073,7 +3072,16 @@
                 </div>
                 <div class="u-d-flex u-items-center u-justify-between u-gap-2 u-mt-4p">
                   <div class="u-text-white u-fw-600 u-mono" style="font-size:0.78rem;" title="${escapeHtml(alt.why_recommended || alt.model_name)}">${escapeHtml(alt.model_name)}</div>
-                  <button class="btn btn-cyan u-s-918d92 u-nowrap" onclick="requestCuratedVariantDownload('${escapeJsSingleQuote(alt.repo_id)}', '${escapeJsSingleQuote(altVar.download_url || '')}', '${escapeJsSingleQuote(altVar.file_name)}', ${altVar.size_bytes || 0}, '${escapeJsSingleQuote(altVar.sha256 || '')}', '${escapeJsSingleQuote(altVar.projector_file || '')}', '${escapeJsSingleQuote(altVar.projector_url || '')}', '${escapeJsSingleQuote(altVar.quant_tag)}')">
+                  <button class="btn btn-cyan u-s-918d92 u-nowrap"
+                          data-lm-action="curated-variant-download"
+                          data-repo="${escapeHtml(alt.repo_id)}"
+                          data-url="${escapeHtml(altVar.download_url || '')}"
+                          data-file="${escapeHtml(altVar.file_name)}"
+                          data-size="${altVar.size_bytes || 0}"
+                          data-sha="${escapeHtml(altVar.sha256 || '')}"
+                          data-proj-file="${escapeHtml(altVar.projector_file || '')}"
+                          data-proj-url="${escapeHtml(altVar.projector_url || '')}"
+                          data-quant="${escapeHtml(altVar.quant_tag)}">
                     ${uiIcon('download', 'icon-xs')} Baixar (${altSizeGb} GB)
                   </button>
                 </div>
@@ -3116,18 +3124,36 @@
             <div class="u-mt-4 u-s-6355ee">
               ${isDown ? `
                 <div class="u-d-flex u-gap-6p u-items-center">
-                  <button class="btn btn-green u-justify-center u-fw-600 u-s-a84808" onclick="openQuickApplyModal('${escapeJsSingleQuote(activeFile)}', 'local_silicon', true)" title="Definir como cérebro no Hermes Agent">
+                  <button class="btn btn-green u-justify-center u-fw-600 u-s-a84808" data-lm-action="quick-apply" data-model-id="${escapeHtml(activeFile)}" title="Definir como cérebro no Hermes Agent">
                     ${uiIcon('zap', 'icon-sm')} Usar no Hermes
                   </button>
-                  <button class="btn btn-cyan u-flex-1 u-justify-center u-s-c5a735" onclick="testModelInArena('${escapeJsSingleQuote(activeFile)}')" title="Testar na Local Silicon Arena">
+                  <button class="btn btn-cyan u-flex-1 u-justify-center u-s-c5a735" data-lm-action="test-arena" data-model-id="${escapeHtml(activeFile)}" title="Testar na Local Silicon Arena">
                     ${uiIcon('trophy', 'icon-sm')} Arena
                   </button>
-                  <button class="btn u-justify-center u-s-195416" title="Baixar novamente" onclick="requestCuratedVariantDownload('${escapeJsSingleQuote(model.repo_id)}', '${escapeJsSingleQuote(variant.download_url || '')}', '${escapeJsSingleQuote(variant.file_name)}', ${variant.size_bytes || 0}, '${escapeJsSingleQuote(variant.sha256 || '')}', '${escapeJsSingleQuote(variant.projector_file || '')}', '${escapeJsSingleQuote(variant.projector_url || '')}', '${escapeJsSingleQuote(variant.quant_tag)}')">
+                  <button class="btn u-justify-center u-s-195416" title="Baixar novamente"
+                          data-lm-action="curated-variant-download"
+                          data-repo="${escapeHtml(model.repo_id)}"
+                          data-url="${escapeHtml(variant.download_url || '')}"
+                          data-file="${escapeHtml(variant.file_name)}"
+                          data-size="${variant.size_bytes || 0}"
+                          data-sha="${escapeHtml(variant.sha256 || '')}"
+                          data-proj-file="${escapeHtml(variant.projector_file || '')}"
+                          data-proj-url="${escapeHtml(variant.projector_url || '')}"
+                          data-quant="${escapeHtml(variant.quant_tag)}">
                     ${uiIcon('refresh', 'icon-sm')}
                   </button>
                 </div>
               ` : `
-                <button class="btn btn-cyan u-w-full u-justify-center u-fw-600 u-s-40d5e9" onclick="requestCuratedVariantDownload('${escapeJsSingleQuote(model.repo_id)}', '${escapeJsSingleQuote(variant.download_url || '')}', '${escapeJsSingleQuote(variant.file_name)}', ${variant.size_bytes || 0}, '${escapeJsSingleQuote(variant.sha256 || '')}', '${escapeJsSingleQuote(variant.projector_file || '')}', '${escapeJsSingleQuote(variant.projector_url || '')}', '${escapeJsSingleQuote(variant.quant_tag)}')">
+                <button class="btn btn-cyan u-w-full u-justify-center u-fw-600 u-s-40d5e9"
+                        data-lm-action="curated-variant-download"
+                        data-repo="${escapeHtml(model.repo_id)}"
+                        data-url="${escapeHtml(variant.download_url || '')}"
+                        data-file="${escapeHtml(variant.file_name)}"
+                        data-size="${variant.size_bytes || 0}"
+                        data-sha="${escapeHtml(variant.sha256 || '')}"
+                        data-proj-file="${escapeHtml(variant.projector_file || '')}"
+                        data-proj-url="${escapeHtml(variant.projector_url || '')}"
+                        data-quant="${escapeHtml(variant.quant_tag)}">
                   ${uiIcon('download', 'icon-sm')} 1-Click Download (${sizeGb} GB)
                 </button>
               `}
@@ -3432,10 +3458,10 @@
                 <div class="u-d-flex u-items-center u-justify-between u-mb-2 u-gap-2">
                   <label class="u-text-muted u-s-dbc8d1">Quantização:</label>
                   <div class="u-d-flex u-items-center u-gap-1">
-                    <select id="curated-select-${idx}" class="setting-input u-s-41c5fe" onchange="onCuratedQuantChange(${idx})">
+                    <select id="curated-select-${idx}" class="setting-input u-s-41c5fe" data-lm-change="curated-quant" data-idx="${idx}">
                       ${quantOptions}
                     </select>
-                    <button class="btn u-s-918d92" title="Verificar arquivos GGUF ao vivo no Hugging Face" onclick="inspectRepoFiles('${escapeJsSingleQuote(m.repo_id)}')">
+                    <button class="btn u-s-918d92" title="Verificar arquivos GGUF ao vivo no Hugging Face" data-lm-action="inspect-repo-files" data-repo="${escapeHtml(m.repo_id)}">
                       ${uiIcon('folder', 'icon-xs')}
                     </button>
                   </div>
@@ -3443,25 +3469,25 @@
               ` : `
                 <div class="u-d-flex u-items-center u-justify-between u-mb-2 u-text-muted u-s-dbc8d1">
                   <span>Quants GGUF:</span>
-                  <span class="u-text-cyan u-pointer u-s-744734" onclick="inspectRepoFiles('${escapeJsSingleQuote(m.repo_id)}')">Inspecionar Arquivos</span>
+                  <span class="u-text-cyan u-pointer u-s-744734" data-lm-action="inspect-repo-files" data-repo="${escapeHtml(m.repo_id)}">Inspecionar Arquivos</span>
                 </div>
               `}
 
               <div id="curated-actions-${idx}">
                 ${isDown ? `
                   <div class="u-d-flex u-gap-6p u-flex-wrap">
-                    <button class="btn btn-green u-flex-1 u-justify-center u-s-6d9f18" onclick="openQuickApplyModal('${escapeJsSingleQuote(activeFile)}', 'local_silicon', true)" title="Definir no Hermes Agent">
+                    <button class="btn btn-green u-flex-1 u-justify-center u-s-6d9f18" data-lm-action="quick-apply" data-model-id="${escapeHtml(activeFile)}" title="Definir no Hermes Agent">
                       ${uiIcon('zap', 'icon-sm')} Usar no Hermes
                     </button>
-                    <button class="btn btn-cyan u-s-84fa0e" onclick="testModelInArena('${escapeJsSingleQuote(activeFile)}')" title="Testar na Local Silicon Arena">
+                    <button class="btn btn-cyan u-s-84fa0e" data-lm-action="test-arena" data-model-id="${escapeHtml(activeFile)}" title="Testar na Local Silicon Arena">
                       ${uiIcon('trophy', 'icon-sm')} Arena
                     </button>
-                    <button class="btn u-s-84fa0e" title="Baixar esta quantização novamente" onclick="triggerCuratedDownload(${idx}, '${escapeJsSingleQuote(m.repo_id)}')">
+                    <button class="btn u-s-84fa0e" title="Baixar esta quantização novamente" data-lm-action="curated-download" data-idx="${idx}" data-repo="${escapeHtml(m.repo_id)}">
                       ${uiIcon('refresh', 'icon-sm')}
                     </button>
                   </div>
                 ` : `
-                  <button class="btn btn-cyan u-w-full u-justify-center" onclick="triggerCuratedDownload(${idx}, '${escapeJsSingleQuote(m.repo_id)}')">
+                  <button class="btn btn-cyan u-w-full u-justify-center" data-lm-action="curated-download" data-idx="${idx}" data-repo="${escapeHtml(m.repo_id)}">
                     ${uiIcon('download', 'icon-sm')} ${downloadLabel}
                   </button>
                 `}
@@ -3523,13 +3549,13 @@
         if (isDown) {
           actionContainer.innerHTML = `
             <div class="u-d-flex u-gap-6p u-flex-wrap">
-              <button class="btn btn-green u-flex-1 u-justify-center u-s-6d9f18" onclick="openQuickApplyModal('${escapeJsSingleQuote(activeFile)}', 'local_silicon', true)" title="Definir no Hermes Agent">
+              <button class="btn btn-green u-flex-1 u-justify-center u-s-6d9f18" data-lm-action="quick-apply" data-model-id="${escapeHtml(activeFile)}" title="Definir no Hermes Agent">
                 ${uiIcon('zap', 'icon-sm')} Usar no Hermes
               </button>
-              <button class="btn btn-cyan u-s-84fa0e" onclick="testModelInArena('${escapeJsSingleQuote(activeFile)}')" title="Testar na Local Silicon Arena">
+              <button class="btn btn-cyan u-s-84fa0e" data-lm-action="test-arena" data-model-id="${escapeHtml(activeFile)}" title="Testar na Local Silicon Arena">
                 ${uiIcon('trophy', 'icon-sm')} Arena
               </button>
-              <button class="btn u-s-84fa0e" title="Baixar esta quantização novamente" onclick="triggerCuratedDownload(${idx}, '${escapeJsSingleQuote(repoId)}')">
+              <button class="btn u-s-84fa0e" title="Baixar esta quantização novamente" data-lm-action="curated-download" data-idx="${idx}" data-repo="${escapeHtml(repoId)}">
                 ${uiIcon('refresh', 'icon-sm')}
               </button>
             </div>
@@ -3539,7 +3565,7 @@
             ? `Baixar Bundle VLM ${quantTag} (${sizeGb} GB)`
             : `Baixar ${quantTag} (${sizeGb} GB)`;
           actionContainer.innerHTML = `
-            <button class="btn btn-cyan u-w-full u-justify-center" onclick="triggerCuratedDownload(${idx}, '${escapeJsSingleQuote(repoId)}')">
+            <button class="btn btn-cyan u-w-full u-justify-center" data-lm-action="curated-download" data-idx="${idx}" data-repo="${escapeHtml(repoId)}">
               ${uiIcon('download', 'icon-sm')} ${dlText}
             </button>
           `;
@@ -3718,10 +3744,10 @@
               </div>
               <div class="u-d-flex u-gap-2">
                 ${isPaused ? 
-                  `<button class="btn btn-green u-s-c07599" onclick="resumeActiveDownload('${active.id}')">${uiIcon('play', 'icon-xs')} Retomar</button>` :
-                  `<button class="btn u-s-c07599" onclick="pauseActiveDownload('${active.id}')">${uiIcon('pause', 'icon-xs')} Pausar</button>`
+                  `<button class="btn btn-green u-s-c07599" data-lm-action="resume-download" data-dl-id="${escapeHtml(active.id)}">${uiIcon('play', 'icon-xs')} Retomar</button>` :
+                  `<button class="btn u-s-c07599" data-lm-action="pause-download" data-dl-id="${escapeHtml(active.id)}">${uiIcon('pause', 'icon-xs')} Pausar</button>`
                 }
-                <button class="btn u-s-eaf987" onclick="cancelActiveDownload('${active.id}')">${uiIcon('x', 'icon-xs')} Cancelar</button>
+                <button class="btn u-s-eaf987" data-lm-action="cancel-download" data-dl-id="${escapeHtml(active.id)}">${uiIcon('x', 'icon-xs')} Cancelar</button>
               </div>
             </div>
 
@@ -3748,7 +3774,7 @@
                   <span class="mono u-text-slate-light">${q.filename}</span>
                   <div class="u-d-flex u-gap-2 u-items-center">
                     <span class="mono u-text-muted">${(q.total_bytes / (1024**3)).toFixed(2)} GB</span>
-                    <button class="btn u-s-c8911f" onclick="cancelActiveDownload('${q.id}')">${uiIcon('x', 'icon-xs')}</button>
+                    <button class="btn u-s-c8911f" data-lm-action="cancel-download" data-dl-id="${escapeHtml(q.id)}">${uiIcon('x', 'icon-xs')}</button>
                   </div>
                 </div>
               `).join('')}
@@ -3957,7 +3983,7 @@
       if (quickMatches.length > 0) {
         html += `<div class="hf-ac-section-title">Famílias &amp; Autores Recomendados</div>`;
         html += quickMatches.map(s => `
-          <div class="hf-ac-item" onclick="selectHfAutocomplete('${escapeJsSingleQuote(s.query)}', false)">
+          <div class="hf-ac-item" data-lm-action="hf-autocomplete" data-query="${escapeHtml(s.query)}" data-is-direct="false">
             <div class="u-d-flex u-items-center u-gap-2">
               <span class="u-text-cyan">${uiIcon('sparkles', 'icon-xs')}</span>
               <span class="u-text-white u-fw-600">${escapeHtml(s.label)}</span>
@@ -3981,7 +4007,7 @@
             const tpsTxt = r.estimated_tps ? `~${Number(r.estimated_tps).toFixed(0)} tps` : '';
             const paramB = r.parameter_count ? (r.parameter_count >= 1e9 ? `${(r.parameter_count / 1e9).toFixed(1).replace('.0', '')}B` : `${Math.round(r.parameter_count / 1e6)}M`) : 'GGUF';
             return `
-              <div class="hf-ac-item" onclick="selectHfAutocomplete('${escapeJsSingleQuote(r.repo_id)}', true)">
+              <div class="hf-ac-item" data-lm-action="hf-autocomplete" data-query="${escapeHtml(r.repo_id)}" data-is-direct="true">
                 <div class="u-overflow-hidden">
                   <div class="mono u-text-white u-fw-600" style="font-size:0.78rem; text-overflow:ellipsis; overflow:hidden; white-space:nowrap;">${escapeHtml(r.repo_id)}</div>
                   <div class="u-text-muted" style="font-size:0.7rem;">
@@ -4265,7 +4291,7 @@
               </div>
             </div>
             <div>
-              <button class="btn btn-cyan u-fw-600 u-s-205356" onclick="inspectHfRepo('${escapeJsSingleQuote(r.repo_id)}', ${i})">
+              <button class="btn btn-cyan u-fw-600 u-s-205356" data-lm-action="inspect-hf-repo" data-repo="${escapeHtml(r.repo_id)}" data-idx="${i}">
                 ${uiIcon('folder', 'icon-sm')} Ver Arquivos GGUF
               </button>
             </div>
@@ -4328,19 +4354,33 @@
                         ${isDown ? `
                           <div class="u-d-flex u-gap-1">
                             ${!isMmproj ? `
-                              <button class="btn btn-green u-s-513c8c" onclick="openQuickApplyModal('${escapeJsSingleQuote(activeFile)}', 'local_silicon', true)" title="Definir no Hermes Agent">
+                              <button class="btn btn-green u-s-513c8c" data-lm-action="quick-apply" data-model-id="${escapeHtml(activeFile)}" title="Definir no Hermes Agent">
                                 ${uiIcon('zap', 'icon-sm')} Usar
                               </button>
-                              <button class="btn btn-cyan u-s-44e27c" onclick="testModelInArena('${escapeJsSingleQuote(activeFile)}')" title="Testar na Local Silicon Arena">
+                              <button class="btn btn-cyan u-s-44e27c" data-lm-action="test-arena" data-model-id="${escapeHtml(activeFile)}" title="Testar na Local Silicon Arena">
                                 ${uiIcon('trophy', 'icon-sm')}
                               </button>
                             ` : ''}
-                            <button class="btn u-s-44e27c" title="Baixar novamente" onclick="requestModelDownload('${escapeJsSingleQuote(f.download_url)}', '${escapeJsSingleQuote(fileName)}', ${f.size_bytes}, '${escapeJsSingleQuote(f.sha256 || '')}', '${escapeJsSingleQuote(repoId)}')">
+                            <button class="btn u-s-44e27c" title="Baixar novamente"
+                                    data-lm-action="model-download"
+                                    data-url="${escapeHtml(f.download_url)}"
+                                    data-file="${escapeHtml(fileName)}"
+                                    data-size="${f.size_bytes}"
+                                    data-sha="${escapeHtml(f.sha256 || '')}"
+                                    data-repo="${escapeHtml(repoId)}">
                               ${uiIcon('refresh', 'icon-sm')}
                             </button>
                           </div>
                         ` : `
-                          <button class="btn btn-cyan u-s-a20e80" onclick="requestModelDownload('${escapeJsSingleQuote(f.download_url)}', '${escapeJsSingleQuote(fileName)}', ${f.size_bytes}, '${escapeJsSingleQuote(f.sha256 || '')}', '${escapeJsSingleQuote(repoId)}', '${escapeJsSingleQuote(!isMmproj && proj ? proj.file_name : '')}', '${escapeJsSingleQuote(!isMmproj && proj ? proj.download_url : '')}')">
+                          <button class="btn btn-cyan u-s-a20e80"
+                                  data-lm-action="model-download"
+                                  data-url="${escapeHtml(f.download_url)}"
+                                  data-file="${escapeHtml(fileName)}"
+                                  data-size="${f.size_bytes}"
+                                  data-sha="${escapeHtml(f.sha256 || '')}"
+                                  data-repo="${escapeHtml(repoId)}"
+                                  data-proj-file="${escapeHtml(!isMmproj && proj ? proj.file_name : '')}"
+                                  data-proj-url="${escapeHtml(!isMmproj && proj ? proj.download_url : '')}">
                             ${uiIcon('download', 'icon-sm')} Baixar${!isMmproj && proj ? ' + VLM' : ''}
                           </button>
                         `}
@@ -4357,5 +4397,93 @@
       } catch (e) {
         container.innerHTML = '<div class="u-text-red u-s-8d2332">Erro de conexão.</div>';
       }
+    }
+
+    if (!window.__localModelsDelegated) {
+      window.__localModelsDelegated = true;
+      document.addEventListener('click', (ev) => {
+        const target = ev.target && ev.target.closest ? ev.target.closest('[data-lm-action]') : null;
+        if (!target) return;
+        const action = target.getAttribute('data-lm-action');
+        if (action === 'select-gateway') {
+          selectQuickApplyGateway(target.getAttribute('data-gw-id') || '');
+        } else if (action === 'save-modal-api-key') {
+          saveModalInlineApiKey(target.getAttribute('data-env-key') || '');
+        } else if (action === 'test-arena') {
+          testModelInArena(target.getAttribute('data-model-id') || '');
+        } else if (action === 'quick-apply') {
+          openQuickApplyModal(target.getAttribute('data-model-id') || '', 'local_silicon', true);
+        } else if (action === 'delete-local') {
+          deletePhysicalLocalModel(
+            target.getAttribute('data-file-name') || '',
+            target.getAttribute('data-display-name') || ''
+          );
+        } else if (action === 'scroll-skill') {
+          scrollToSkillInCatalog(target.getAttribute('data-skill-name') || '');
+        } else if (action === 'curated-variant-download') {
+          requestCuratedVariantDownload(
+            target.getAttribute('data-repo') || '',
+            target.getAttribute('data-url') || '',
+            target.getAttribute('data-file') || '',
+            Number(target.getAttribute('data-size') || '0'),
+            target.getAttribute('data-sha') || '',
+            target.getAttribute('data-proj-file') || '',
+            target.getAttribute('data-proj-url') || '',
+            target.getAttribute('data-quant') || ''
+          );
+        } else if (action === 'inspect-repo-files') {
+          inspectRepoFiles(target.getAttribute('data-repo') || '');
+        } else if (action === 'curated-download') {
+          triggerCuratedDownload(
+            Number(target.getAttribute('data-idx') || '0'),
+            target.getAttribute('data-repo') || ''
+          );
+        } else if (action === 'resume-download') {
+          resumeActiveDownload(target.getAttribute('data-dl-id') || '');
+        } else if (action === 'pause-download') {
+          pauseActiveDownload(target.getAttribute('data-dl-id') || '');
+        } else if (action === 'cancel-download') {
+          cancelActiveDownload(target.getAttribute('data-dl-id') || '');
+        } else if (action === 'hf-autocomplete') {
+          selectHfAutocomplete(
+            target.getAttribute('data-query') || '',
+            target.getAttribute('data-is-direct') === 'true'
+          );
+        } else if (action === 'inspect-hf-repo') {
+          inspectHfRepo(
+            target.getAttribute('data-repo') || '',
+            Number(target.getAttribute('data-idx') || '0')
+          );
+        } else if (action === 'model-download') {
+          const pf = target.getAttribute('data-proj-file');
+          const pu = target.getAttribute('data-proj-url');
+          if (pf !== null || pu !== null) {
+            requestModelDownload(
+              target.getAttribute('data-url') || '',
+              target.getAttribute('data-file') || '',
+              Number(target.getAttribute('data-size') || '0'),
+              target.getAttribute('data-sha') || '',
+              target.getAttribute('data-repo') || '',
+              pf || '',
+              pu || ''
+            );
+          } else {
+            requestModelDownload(
+              target.getAttribute('data-url') || '',
+              target.getAttribute('data-file') || '',
+              Number(target.getAttribute('data-size') || '0'),
+              target.getAttribute('data-sha') || '',
+              target.getAttribute('data-repo') || ''
+            );
+          }
+        }
+      });
+      document.addEventListener('change', (ev) => {
+        const target = ev.target && ev.target.closest ? ev.target.closest('[data-lm-change]') : null;
+        if (!target) return;
+        if (target.getAttribute('data-lm-change') === 'curated-quant') {
+          onCuratedQuantChange(Number(target.getAttribute('data-idx') || '0'));
+        }
+      });
     }
 

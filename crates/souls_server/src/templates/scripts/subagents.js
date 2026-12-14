@@ -283,7 +283,7 @@
             <td class="mono u-text-cyan u-fw-600 u-nowrap u-s-d3bc8d">
               <div class="u-d-flex u-items-center u-gap-6p">
                 <span>${agentKey}</span>
-                <button class="btn u-s-705703" onclick="navigator.clipboard.writeText('${agentKey}')" title="Copiar Session ID">${uiIcon('list', 'icon-xs')}</button>
+                <button class="btn u-s-705703" data-subagent-action="copy-id" data-agent-id="${escapeHtml(agentKey)}" title="Copiar Session ID">${uiIcon('list', 'icon-xs')}</button>
               </div>
             </td>
             <td>
@@ -306,7 +306,7 @@
               </div>
             </td>
             <td class="text-center">
-              <button class="btn btn-purple u-s-245e2b" onclick="inspectSubAgentHistory('${agentKey}')">
+              <button class="btn btn-purple u-s-245e2b" data-subagent-action="inspect-history" data-agent-id="${escapeHtml(agentKey)}">
                 <span>${uiIcon('book', 'icon-xs')}</span> Diário &amp; Handoff
               </button>
             </td>
@@ -384,10 +384,10 @@
               </div>
             </div>
             <div class="u-d-flex u-gap-2">
-              <button class="btn btn-cyan u-s-71e49c" onclick="viewSubagentResult('${agentKey}')">
+              <button class="btn btn-cyan u-s-71e49c" data-subagent-action="view-result" data-agent-id="${escapeHtml(agentKey)}">
                 <span>${uiIcon('archive', 'icon-xs')}</span> Ver Resultado
               </button>
-              <button class="btn u-s-71e49c" onclick="viewSubagentDiary('${agentKey}')">
+              <button class="btn u-s-71e49c" data-subagent-action="view-diary" data-agent-id="${escapeHtml(agentKey)}">
                 <span>${uiIcon('book', 'icon-xs')}</span> Diário L3
               </button>
             </div>
@@ -1109,5 +1109,26 @@
       } catch (err) {
         resultBox.innerHTML = `<div class="u-text-red u-s-a768c1">Falha na consulta: ${escapeHtml(err.message)}</div>`;
       }
+    }
+
+    if (!window.__subagentsDelegated) {
+      window.__subagentsDelegated = true;
+      document.addEventListener('click', (ev) => {
+        const target = ev.target && ev.target.closest ? ev.target.closest('[data-subagent-action]') : null;
+        if (!target) return;
+        const action = target.getAttribute('data-subagent-action');
+        const agentId = target.getAttribute('data-agent-id') || '';
+        if (action === 'copy-id') {
+          if (agentId && navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(agentId);
+          }
+        } else if (action === 'inspect-history') {
+          inspectSubAgentHistory(agentId);
+        } else if (action === 'view-result') {
+          viewSubagentResult(agentId);
+        } else if (action === 'view-diary') {
+          viewSubagentDiary(agentId);
+        }
+      });
     }
 

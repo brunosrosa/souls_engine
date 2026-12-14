@@ -162,4 +162,80 @@ mod tests {
         assert!(html.contains("function switchSettingsSubtab("));
         assert!(html.contains("function fetchSubAgentSessions("));
     }
+
+    #[test]
+    fn test_zero_inline_onclick_template_interpolation() {
+        let scripts_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("src")
+            .join("templates")
+            .join("scripts");
+        let entries = std::fs::read_dir(&scripts_dir)
+            .expect("scripts directory must exist under templates/");
+
+        let mut violations: Vec<String> = Vec::new();
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.extension().and_then(|e| e.to_str()) != Some("js") {
+                continue;
+            }
+            let file_name = path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("unknown.js")
+                .to_string();
+            let content = std::fs::read_to_string(&path)
+                .unwrap_or_else(|e| panic!("failed to read {file_name}: {e}"));
+            let bytes = content.as_bytes();
+            let len = bytes.len();
+            let mut i = 0usize;
+
+            while i + 4 < len {
+                if bytes[i] == b'o'
+                    && bytes[i + 1] == b'n'
+                    && (i == 0 || bytes[i - 1].is_ascii_whitespace())
+                {
+                    let mut j = i + 2;
+                    while j < len && bytes[j].is_ascii_alphabetic() {
+                        j += 1;
+                    }
+                    if j > i + 2 {
+                        let mut k = j;
+                        while k < len && bytes[k].is_ascii_whitespace() {
+                            k += 1;
+                        }
+                        if k < len && bytes[k] == b'=' {
+                            k += 1;
+                            while k < len && bytes[k].is_ascii_whitespace() {
+                                k += 1;
+                            }
+                            if k < len && (bytes[k] == b'"' || bytes[k] == b'\'') {
+                                let quote = bytes[k];
+                                let val_start = k + 1;
+                                let mut m = val_start;
+                                while m < len && bytes[m] != quote {
+                                    m += 1;
+                                }
+                                let attr_val = &content[val_start..m.min(len)];
+                                if attr_val.contains("${") {
+                                    let line_num =
+                                        content[..i].bytes().filter(|&b| b == b'\n').count() + 1;
+                                    let ev_name = &content[i..j];
+                                    violations.push(format!("{file_name}:{line_num} ({ev_name})"));
+                                }
+                                i = m.saturating_add(1);
+                                continue;
+                            }
+                        }
+                    }
+                }
+                i += 1;
+            }
+        }
+
+        assert!(
+            violations.is_empty(),
+            "Found inline HTML event handler(s) using template interpolation `${{...}}` (migrate to delegated data-* attributes):\n{}",
+            violations.join("\n")
+        );
+    }
 }

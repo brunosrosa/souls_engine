@@ -1521,7 +1521,7 @@
             </div>
             <input type="range" min="0" max="100" value="0" class="gravity-lock-slider" data-proposal-id="${escapeHtml(p.id)}" aria-label="Gravity Lock para aprovar proposta" />
           </div>
-          <button type="button" class="btn btn-sm btn-danger" onclick="rejectInboxProposal('${escapeHtml(p.id)}')">
+          <button type="button" class="btn btn-sm btn-danger" data-gh-action="reject-inbox-proposal" data-proposal-id="${escapeHtml(p.id)}">
             ${icon('x-circle', 'icon-sm')} <span>Rejeitar</span>
           </button>
         </div>
@@ -1725,7 +1725,7 @@
               </div>
               <div class="gh-item-meta">${escapeHtml(a.email || a.account_id)} &bull; ${escapeHtml(kindLabel(a.kind))}</div>
             </div>
-            <button type="button" class="btn btn-xs btn-danger" onclick="deleteGoogleVaultAccount('${escapeHtml(a.account_id)}')" title="Remover conta Google">
+            <button type="button" class="btn btn-xs btn-danger" data-gh-action="delete-vault-account" data-account-id="${escapeHtml(a.account_id)}" title="Remover conta Google">
               ${icon('trash', 'icon-xs')}
             </button>
           </div>
@@ -1733,9 +1733,9 @@
             <span class="badge ${a.has_oauth ? 'badge-value' : 'badge-dominated'}">${a.has_oauth ? 'Login Google Ativo' : 'Aguardando Login'}</span>
             ${a.has_nlm_bridge ? '<span class="badge badge-champion">NotebookLM Web</span>' : ''}
             ${(Array.isArray(a.missing_recommended_scopes) && a.missing_recommended_scopes.length > 0)
-              ? `<button type="button" class="btn btn-xs btn-secondary" onclick="upgradeAccountOAuthScopes('${escapeHtml(a.account_id)}')" title="Adicionar permissões para Automações 24/7 e Formulários">${icon('key', 'icon-xs')} <span>Atualizar Permissões</span></button>`
+              ? `<button type="button" class="btn btn-xs btn-secondary" data-gh-action="upgrade-account-scopes" data-account-id="${escapeHtml(a.account_id)}" title="Adicionar permissões para Automações 24/7 e Formulários">${icon('key', 'icon-xs')} <span>Atualizar Permissões</span></button>`
               : ''}
-            <select class="form-control gh-select-xs" onchange="updateGoogleAccountPolicy('${escapeHtml(a.account_id)}', this.value)" aria-label="Nível de autonomia da conta">
+            <select class="form-control gh-select-xs" data-gh-change="update-account-policy" data-account-id="${escapeHtml(a.account_id)}" aria-label="Nível de autonomia da conta">
               <option value="read_only" ${a.policy === 'read_only' ? 'selected' : ''}>Somente Leitura</option>
               <option value="drafts_and_tasks_only" ${a.policy === 'drafts_and_tasks_only' ? 'selected' : ''}>Seguro (Rascunhos e Tarefas)</option>
               <option value="balanced_hotl_hitl" ${a.policy === 'balanced_hotl_hitl' ? 'selected' : ''}>Equilibrado (Pede Confirmação)</option>
@@ -2662,7 +2662,7 @@
             </div>
             <div class="gh-item-sub u-mb-2">${escapeHtml(t.tagline || t.description)}</div>
             <div class="u-d-flex u-gap-1 u-flex-wrap u-mb-3">${permPills}</div>
-            <button type="button" class="btn btn-sm btn-primary" onclick="prepareAppsScriptTemplate('${escapeHtml(t.id)}')">
+            <button type="button" class="btn btn-sm btn-primary" data-gh-action="prepare-apps-script" data-template-id="${escapeHtml(t.id)}">
               ${icon('shield', 'icon-sm')} <span>Preparar e Revisar</span>
             </button>
           </div>
@@ -3218,10 +3218,10 @@
             <div class="gh-item-meta u-mono">Status: ${escapeHtml(l.last_status || 'linked')} &bull; Drive: ${escapeHtml(l.drive_file_id)}</div>
           </div>
           <div class="gh-btn-row">
-            <button type="button" class="btn btn-xs ${l.auto_sync_enabled ? 'btn-primary' : 'btn-secondary'}" onclick="toggleDriveNotebookSyncLink('${escapeHtml(l.id)}', ${!l.auto_sync_enabled})">
+            <button type="button" class="btn btn-xs ${l.auto_sync_enabled ? 'btn-primary' : 'btn-secondary'}" data-gh-action="toggle-drive-sync" data-link-id="${escapeHtml(l.id)}" data-enable="${!l.auto_sync_enabled ? 'true' : 'false'}">
               ${icon('refresh', 'icon-xs')} <span>${l.auto_sync_enabled ? 'Auto-Sync Ativo' : 'Pausado'}</span>
             </button>
-            <button type="button" class="btn btn-xs btn-danger" onclick="deleteDriveNotebookSyncLink('${escapeHtml(l.id)}')" title="Remover vínculo">
+            <button type="button" class="btn btn-xs btn-danger" data-gh-action="delete-drive-sync" data-link-id="${escapeHtml(l.id)}" title="Remover vínculo">
               ${icon('trash', 'icon-xs')}
             </button>
           </div>
@@ -3333,6 +3333,29 @@
       if (g) selectGoogleGem(g.id, g.name, g.backend, g.system_instruction);
     } else if (action === 'select-chat-space') {
       selectGoogleChatSpace(target.getAttribute('data-space-name') || '');
+    } else if (action === 'reject-inbox-proposal') {
+      rejectInboxProposal(target.getAttribute('data-proposal-id') || '');
+    } else if (action === 'delete-vault-account') {
+      deleteGoogleVaultAccount(target.getAttribute('data-account-id') || '');
+    } else if (action === 'upgrade-account-scopes') {
+      upgradeAccountOAuthScopes(target.getAttribute('data-account-id') || '');
+    } else if (action === 'prepare-apps-script') {
+      prepareAppsScriptTemplate(target.getAttribute('data-template-id') || '');
+    } else if (action === 'toggle-drive-sync') {
+      toggleDriveNotebookSyncLink(
+        target.getAttribute('data-link-id') || '',
+        target.getAttribute('data-enable') === 'true'
+      );
+    } else if (action === 'delete-drive-sync') {
+      deleteDriveNotebookSyncLink(target.getAttribute('data-link-id') || '');
+    }
+  });
+
+  document.addEventListener('change', (ev) => {
+    const target = ev.target && ev.target.closest ? ev.target.closest('[data-gh-change]') : null;
+    if (!target) return;
+    if (target.getAttribute('data-gh-change') === 'update-account-policy') {
+      updateGoogleAccountPolicy(target.getAttribute('data-account-id') || '', target.value);
     }
   });
 })();

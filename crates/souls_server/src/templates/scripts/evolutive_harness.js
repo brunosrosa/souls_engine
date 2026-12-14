@@ -120,7 +120,7 @@ function renderHarnessTombstones(items) {
       const badgeClass = isSuperseded ? 'badge-champion' : 'badge-value';
       const badgeLabel = isSuperseded ? 'Substituída automaticamente' : 'Restaurada pelo operador';
       const actionHtml = isSuperseded
-        ? `<button type="button" class="btn btn-sm btn-secondary" onclick="restoreHarnessTombstone('${harnessEsc(t.tombstone_id)}')">Restaurar versão anterior</button>`
+        ? `<button type="button" class="btn btn-sm btn-secondary" data-harness-action="restore-tombstone" data-tombstone-id="${harnessEsc(t.tombstone_id)}">Restaurar versão anterior</button>`
         : `<span class="gh-text-xs u-text-green">Ativa novamente nas buscas</span>`;
 
       return `
@@ -161,8 +161,8 @@ function renderHarnessFibers(fibers) {
       }
 
       const actionBtn = f.active
-        ? `<button type="button" class="btn btn-sm btn-secondary" onclick="disposeHarnessFiber('${harnessEsc(f.fiber_id)}')">Desfazer otimização</button>`
-        : `<button type="button" class="btn btn-sm btn-primary" onclick="reactivateHarnessFiber('${harnessEsc(f.fiber_id)}')">Reativar otimização</button>`;
+        ? `<button type="button" class="btn btn-sm btn-secondary" data-harness-action="dispose-fiber" data-fiber-id="${harnessEsc(f.fiber_id)}">Desfazer otimização</button>`
+        : `<button type="button" class="btn btn-sm btn-primary" data-harness-action="reactivate-fiber" data-fiber-id="${harnessEsc(f.fiber_id)}">Reativar otimização</button>`;
 
       return `
         <div class="gh-subpanel">
@@ -202,10 +202,10 @@ function renderHarnessRalphCandidates(candidates) {
       const isApproved = c.status === 'approved';
       const approveBtn = isApproved
         ? '<span class="badge badge-value">Ativada no sistema</span>'
-        : `<button type="button" class="btn btn-sm btn-primary" onclick="approveHarnessRalphSkill('${harnessEsc(c.slug)}')">Aprovar e Ativar</button>`;
+        : `<button type="button" class="btn btn-sm btn-primary" data-harness-action="approve-ralph" data-slug="${harnessEsc(c.slug)}">Aprovar e Ativar</button>`;
       const reviewBtn = isApproved
         ? ''
-        : `<button type="button" class="btn btn-sm btn-secondary" onclick="openHarnessSkillInQuarantine('${harnessEsc(c.slug)}')">Revisar na Quarentena</button>`;
+        : `<button type="button" class="btn btn-sm btn-secondary" data-harness-action="review-quarantine" data-slug="${harnessEsc(c.slug)}">Revisar na Quarentena</button>`;
 
       return `
         <div class="gh-subpanel">
@@ -567,4 +567,24 @@ function openHarnessSkillInQuarantine(slug) {
       fetchQuarantineList(slug);
     }, 150);
   }
+}
+
+if (!window.__harnessDelegated) {
+  window.__harnessDelegated = true;
+  document.addEventListener('click', (ev) => {
+    const target = ev.target && ev.target.closest ? ev.target.closest('[data-harness-action]') : null;
+    if (!target) return;
+    const action = target.getAttribute('data-harness-action');
+    if (action === 'restore-tombstone') {
+      restoreHarnessTombstone(target.getAttribute('data-tombstone-id') || '');
+    } else if (action === 'dispose-fiber') {
+      disposeHarnessFiber(target.getAttribute('data-fiber-id') || '');
+    } else if (action === 'reactivate-fiber') {
+      reactivateHarnessFiber(target.getAttribute('data-fiber-id') || '');
+    } else if (action === 'approve-ralph') {
+      approveHarnessRalphSkill(target.getAttribute('data-slug') || '');
+    } else if (action === 'review-quarantine') {
+      openHarnessSkillInQuarantine(target.getAttribute('data-slug') || '');
+    }
+  });
 }

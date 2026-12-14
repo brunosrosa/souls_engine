@@ -371,9 +371,9 @@ function renderActiveMissions() {
             <h3 class="u-fw-600 u-m-0 u-s-c73cff">${escapeHtml(m.question)}</h3>
           </div>
           <div class="u-d-flex u-gap-6p">
-            <button class="btn btn-xs btn-outline" onclick="openMissionSteeringModal('${m.run_id}')">${uiIcon('compass', 'icon-xs')} Steering</button>
-            <button class="btn btn-xs btn-outline" onclick="inspectMissionDetail('${m.run_id}')">Inspecionar</button>
-            <button class="btn btn-xs btn-danger" onclick="cancelResearchMission('${m.run_id}')">Cancelar</button>
+            <button class="btn btn-xs btn-outline" data-rh-action="steering-mission" data-run-id="${escapeHtml(m.run_id)}">${uiIcon('compass', 'icon-xs')} Steering</button>
+            <button class="btn btn-xs btn-outline" data-rh-action="inspect-mission" data-run-id="${escapeHtml(m.run_id)}">Inspecionar</button>
+            <button class="btn btn-xs btn-danger" data-rh-action="cancel-mission" data-run-id="${escapeHtml(m.run_id)}">Cancelar</button>
           </div>
         </div>
 
@@ -603,7 +603,7 @@ async function loadResearchDoctorReport() {
         const metaParts = [catStr, pricingStr && pricingStr.toLowerCase() !== catStr.toLowerCase() ? pricingStr : ''].filter(Boolean);
         const metaLine = metaParts.length > 0 ? `<span class="u-text-dark" style="font-size:0.7rem;">&middot; ${metaParts.map(escapeHtml).join(' &middot; ')}</span>` : '';
         const dashBtn = c.dashboard_url ? `<a href="${safeHttpUrl(c.dashboard_url)}" target="_blank" rel="noopener noreferrer" class="btn u-d-inline-flex u-items-center u-s-01205c" title="Abrir painel para gerar a chave">Obter Chave</a>` : '';
-        const configBtn = hasEnv ? `<button class="btn u-d-inline-flex u-items-center u-s-321376" onclick="toggleDoctorKeyInput(${idx})">${uiIcon('key', 'icon-xs')} ${c.status === 'ok' ? 'Alterar' : 'Configurar'}</button>` : '';
+        const configBtn = hasEnv ? `<button class="btn u-d-inline-flex u-items-center u-s-321376" data-rh-action="toggle-doctor-key" data-idx="${idx}">${uiIcon('key', 'icon-xs')} ${c.status === 'ok' ? 'Alterar' : 'Configurar'}</button>` : '';
 
         return `
           <div class="u-mb-1 u-s-3779eb">
@@ -631,7 +631,7 @@ async function loadResearchDoctorReport() {
               <div class="u-mt-10p u-gap-6p u-items-center u-s-4eb8b1 is-hidden" id="doctor-key-row-${idx}">
                 <input type="password" id="doctor-key-val-${idx}" class="setting-input u-flex-1 u-s-87da7d" placeholder="Cole aqui sua chave (${escapeHtml(c.env_var)})...">
                 <button class="btn btn-green u-s-7f445b" data-rh-action="save-doctor-key" data-env-var="${escapeHtml(c.env_var)}" data-idx="${idx}">Salvar Chave</button>
-                <button class="btn u-s-4d5576" onclick="toggleDoctorKeyInput(${idx})">Cancelar</button>
+                <button class="btn u-s-4d5576" data-rh-action="toggle-doctor-key" data-idx="${idx}">Cancelar</button>
               </div>
             ` : ''}
           </div>
@@ -946,7 +946,7 @@ function renderProvisioningBox(result) {
       </div>
       <div class="u-d-flex u-gap-6p">
         ${result.dry_run ? `
-          <button class="btn btn-xs btn-success" onclick="triggerProvisioningFlow(false)">${uiIcon('rocket', 'icon-xs')} Aplicar Modificações Agora</button>
+          <button class="btn btn-xs btn-success" data-rh-action="apply-provisioning">${uiIcon('rocket', 'icon-xs')} Aplicar Modificações Agora</button>
         ` : ''}
         <button class="btn btn-xs btn-outline" onclick="document.getElementById('box-provisioning-diff').style.display='none'">Fechar</button>
       </div>
@@ -1361,6 +1361,8 @@ document.addEventListener('click', (ev) => {
   const action = target.getAttribute('data-rh-action');
   const runId = target.getAttribute('data-run-id') || '';
   if (action === 'inspect-mission') inspectMissionDetail(runId);
+  else if (action === 'steering-mission') openMissionSteeringModal(runId);
+  else if (action === 'cancel-mission') cancelResearchMission(runId);
   else if (action === 'inspect-epistemic') inspectEpistemicReport(runId);
   else if (action === 'refresh-delta') openRefreshDeltaModal(runId);
   else if (action === 'branch-section') openBranchSectionModal(runId);
@@ -1368,7 +1370,11 @@ document.addEventListener('click', (ev) => {
   else if (action === 'promote-report') promoteReportModal(runId);
   else if (action === 'archive-mission') archiveResearchMission(runId);
   else if (action === 'claim-feedback') openClaimFeedbackModal(runId);
-  else if (action === 'save-doctor-key') {
+  else if (action === 'toggle-doctor-key') {
+    toggleDoctorKeyInput(Number(target.getAttribute('data-idx')));
+  } else if (action === 'apply-provisioning') {
+    triggerProvisioningFlow(false);
+  } else if (action === 'save-doctor-key') {
     saveDoctorKey(target.getAttribute('data-env-var') || '', Number(target.getAttribute('data-idx')));
   } else if (action === 'domain-tier') {
     changeDomainTier(target.getAttribute('data-domain') || '', target.getAttribute('data-tier') || '');

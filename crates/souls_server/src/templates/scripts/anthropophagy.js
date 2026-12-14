@@ -482,6 +482,13 @@
         }
       });
 
+      root.addEventListener('input', ev => {
+        const target = ev.target.closest('[data-anthro-action="weight-slide"]');
+        if (!target) return;
+        const key = target.dataset.weightKey;
+        if (key) onAnthroWeightSlide(key, target.value);
+      });
+
       root.addEventListener('change', ev => {
         const target = ev.target.closest('[data-anthro-action]');
         if (!target) return;
@@ -1883,7 +1890,7 @@
             <span>${anthroEsc(f.label)}</span>
             <strong class="mono" id="anthro-wval-${anthroEsc(f.key)}">${v}</strong>
           </div>
-          <input type="range" min="0" max="${max}" step="0.01" value="${v}" aria-label="${anthroEsc(f.label)}" oninput="onAnthroWeightSlide('${anthroEsc(f.key)}', this.value)" />
+          <input type="range" min="0" max="${max}" step="0.01" value="${v}" aria-label="${anthroEsc(f.label)}" data-anthro-action="weight-slide" data-weight-key="${anthroEsc(f.key)}" />
         </div>`;
       }).join('');
       updateAnthroWeightsSum();

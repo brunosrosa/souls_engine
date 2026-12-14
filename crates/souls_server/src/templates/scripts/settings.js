@@ -1129,7 +1129,7 @@
         const roleLabel = isMaster ? `${uiIcon('crown', 'icon-xs')} Master Brain` : `${uiIcon('bot', 'icon-xs')} Subagente`;
 
         const deleteBtn = !p.is_builtin ? `
-          <button class="btn-delete-profile" title="Excluir Perfil de Trabalho" onclick="event.stopPropagation(); deleteCustomProfile('${p.id}')">
+          <button class="btn-delete-profile" title="Excluir Perfil de Trabalho" data-settings-action="delete-profile" data-profile-id="${escapeHtml(p.id)}">
             &times;
           </button>
         ` : '';
@@ -1143,7 +1143,7 @@
         ` : '';
 
         return `
-          <div class="preset-card ${isActive ? 'active' : ''} u-d-flex u-flex-col u-justify-between u-s-256369" id="preset-${p.id}" onclick="selectProfilePreset('${p.id}')">
+          <div class="preset-card ${isActive ? 'active' : ''} u-d-flex u-flex-col u-justify-between u-s-256369" id="preset-${escapeHtml(p.id)}" data-settings-action="select-preset" data-profile-id="${escapeHtml(p.id)}">
             <div class="u-min-w-0">
               ${deleteBtn}
               <div class="u-d-flex u-items-center u-justify-between u-flex-wrap u-gap-1 u-mb-2">
@@ -1360,10 +1360,6 @@
           </div>
         ` : '';
 
-        const primaryAction = isCurrentModel ? '' : (isOrchestrator 
-          ? `applyTriadModel('${role}')` 
-          : `saveSubagentProfilePreset('${activePreset}', '${item.canonical_id}', '${item.provider}')`);
-
         const primaryBtn = isCurrentModel ? `
           <button class="btn btn-green disabled u-w-full u-mt-10p u-justify-center u-s-6b2554" disabled>
             ${uiIcon('check', 'icon-xs')} Modelo Ativo / Definido
@@ -1371,13 +1367,17 @@
         ` : `
           <button class="btn ${isFeatured ? 'btn-cyan' : role === 'low' ? 'btn-green' : 'btn-cyan'} u-w-full u-mt-10p u-justify-center" 
                   style="${isFeatured ? 'background: rgba(6, 182, 212, 0.25); border-color: var(--cyan);' : ''};" 
-                  onclick="${primaryAction}">
+                  data-settings-action="${isOrchestrator ? 'apply-triad' : 'save-subagent-preset'}"
+                  data-role="${escapeHtml(role)}"
+                  data-preset="${escapeHtml(activePreset)}"
+                  data-canonical-id="${escapeHtml(item.canonical_id)}"
+                  data-provider="${escapeHtml(item.provider)}">
             ${isOrchestrator ? 'Ativar no Hermes Agent' : 'Definir para este Subagente'}
           </button>
         `;
 
         const promoteBtn = (!isOrchestrator && !isCurrentModel) ? `
-          <button class="btn u-w-full u-mt-2 u-d-flex u-items-center u-justify-center u-gap-2 u-text-center u-fw-600 u-text-amber u-s-4bd736" onclick="promoteToMaster('${item.canonical_id}', '${item.provider}')">
+          <button class="btn u-w-full u-mt-2 u-d-flex u-items-center u-justify-center u-gap-2 u-text-center u-fw-600 u-text-amber u-s-4bd736" data-settings-action="promote-master" data-canonical-id="${escapeHtml(item.canonical_id)}" data-provider="${escapeHtml(item.provider)}">
             <span>${uiIcon('crown', 'icon-xs')}</span> Promover a Mestre no Hermes
           </button>
         ` : '';
@@ -2879,4 +2879,32 @@ interval_minutes = ${getNum('cfg-obsidian-interval-min', 30)}
     window.runMemorySimulator = runMemorySimulator;
     window.runReasoningSimulator = runReasoningSimulator;
     window.runHardwareSimulation = runHardwareSimulation;
+
+    if (!window.__settingsDelegated) {
+      window.__settingsDelegated = true;
+      document.addEventListener('click', (ev) => {
+        const target = ev.target && ev.target.closest ? ev.target.closest('[data-settings-action]') : null;
+        if (!target) return;
+        const action = target.getAttribute('data-settings-action');
+        if (action === 'delete-profile') {
+          ev.stopPropagation();
+          deleteCustomProfile(target.getAttribute('data-profile-id') || '');
+        } else if (action === 'select-preset') {
+          selectProfilePreset(target.getAttribute('data-profile-id') || '');
+        } else if (action === 'apply-triad') {
+          applyTriadModel(target.getAttribute('data-role') || '');
+        } else if (action === 'save-subagent-preset') {
+          saveSubagentProfilePreset(
+            target.getAttribute('data-preset') || '',
+            target.getAttribute('data-canonical-id') || '',
+            target.getAttribute('data-provider') || ''
+          );
+        } else if (action === 'promote-master') {
+          promoteToMaster(
+            target.getAttribute('data-canonical-id') || '',
+            target.getAttribute('data-provider') || ''
+          );
+        }
+      });
+    }
 

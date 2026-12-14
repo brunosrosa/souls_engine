@@ -212,14 +212,14 @@ function renderProviders(providers) {
             ${p.console_url ? `<a class="conn-external-link" href="${connEsc(p.console_url)}" target="_blank" rel="noopener noreferrer">Obter chave &rarr;</a>` : `<span class="u-text-muted">${envKey}</span>`}
             <div class="u-d-flex u-items-center u-gap-2">
               <span class="gh-item-meta" id="ping-res-${slug}">Latência: --</span>
-              <button type="button" class="btn btn-xs btn-secondary" onclick="testProviderPing('${slug}', this)">
+              <button type="button" class="btn btn-xs btn-secondary" data-conn-action="ping-provider" data-slug="${connEsc(slug)}">
                 ${uiIcon('zap', 'icon-xs')} Testar
               </button>
             </div>
           </div>
           <div class="conn-key-inline">
             <input id="prov-key-${slug}" type="password" class="form-control conn-key-input" placeholder="${p.is_configured ? `Atualizar chave (${envKey})` : `Cole sua chave (${envKey})`}" />
-            <button type="button" class="btn btn-xs btn-primary" onclick="saveProviderInlineKey('${slug}', '${envKey}')">
+            <button type="button" class="btn btn-xs btn-primary" data-conn-action="save-inline-key" data-slug="${connEsc(slug)}" data-env-key="${connEsc(envKey)}">
               Salvar e Ativar
             </button>
           </div>
@@ -517,3 +517,19 @@ async function testJulesMigration() {
 document.addEventListener('DOMContentLoaded', () => {
   // Inicialização passiva
 });
+
+if (!window.__connectionsDelegated) {
+  window.__connectionsDelegated = true;
+  document.addEventListener('click', (ev) => {
+    const target = ev.target && ev.target.closest ? ev.target.closest('[data-conn-action]') : null;
+    if (!target) return;
+    const action = target.getAttribute('data-conn-action');
+    const slug = target.getAttribute('data-slug') || '';
+    if (action === 'ping-provider') {
+      testProviderPing(slug, target);
+    } else if (action === 'save-inline-key') {
+      const envKey = target.getAttribute('data-env-key') || '';
+      saveProviderInlineKey(slug, envKey);
+    }
+  });
+}

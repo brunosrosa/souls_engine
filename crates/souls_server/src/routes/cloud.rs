@@ -148,30 +148,40 @@ pub async fn cloud_ranked_models_handler(
     let query_str = r#"
         WITH max_dates AS (
             SELECT
-                MAX(CASE WHEN source = 'nous_portal' THEN recorded_at END) as max_nous_ts,
-                MAX(CASE WHEN source = 'openrouter_market' THEN recorded_at END) as max_or_ts
-            FROM pricing_telemetry_snapshots
+                (SELECT MAX(recorded_at) FROM pricing_telemetry_snapshots WHERE source = 'nous_portal') as max_nous_ts,
+                (SELECT MAX(recorded_at) FROM pricing_telemetry_snapshots WHERE source = 'openrouter_market') as max_or_ts
+        ),
+        nous_latest_ids AS (
+            SELECT pts.canonical_id, MAX(pts.id) AS max_id
+            FROM pricing_telemetry_snapshots pts
+            CROSS JOIN max_dates md
+            WHERE pts.source = 'nous_portal' AND pts.recorded_at = md.max_nous_ts
+            GROUP BY pts.canonical_id
         ),
         nous_latest AS (
-            SELECT canonical_id, recorded_at, prompt_price_per_m, completion_price_per_m,
-                   cache_read_price_per_m, original_prompt_price_per_m,
-                   original_completion_price_per_m, discount_pct, throughput_tps, ttft_ms
-            FROM (
-                SELECT *, ROW_NUMBER() OVER (PARTITION BY canonical_id ORDER BY recorded_at DESC, id DESC) as rn
-                FROM pricing_telemetry_snapshots
-                WHERE source = 'nous_portal'
-            )
-            WHERE rn = 1
+            SELECT pts.canonical_id, pts.recorded_at, pts.prompt_price_per_m, pts.completion_price_per_m,
+                   pts.cache_read_price_per_m, pts.original_prompt_price_per_m,
+                   pts.original_completion_price_per_m, pts.discount_pct, pts.throughput_tps, pts.ttft_ms
+            FROM pricing_telemetry_snapshots pts
+            JOIN nous_latest_ids nli ON nli.max_id = pts.id
+        ),
+        or_latest_ids AS (
+            SELECT pts.canonical_id, MAX(pts.id) AS max_id
+            FROM pricing_telemetry_snapshots pts
+            CROSS JOIN max_dates md
+            WHERE pts.source = 'openrouter_market' AND pts.recorded_at = md.max_or_ts
+            GROUP BY pts.canonical_id
         ),
         or_latest AS (
-            SELECT canonical_id, recorded_at, prompt_price_per_m, completion_price_per_m,
-                   cache_read_price_per_m, throughput_tps, ttft_ms
-            FROM (
-                SELECT *, ROW_NUMBER() OVER (PARTITION BY canonical_id ORDER BY recorded_at DESC, id DESC) as rn
-                FROM pricing_telemetry_snapshots
-                WHERE source = 'openrouter_market'
-            )
-            WHERE rn = 1
+            SELECT pts.canonical_id, pts.recorded_at, pts.prompt_price_per_m, pts.completion_price_per_m,
+                   pts.cache_read_price_per_m, pts.throughput_tps, pts.ttft_ms
+            FROM pricing_telemetry_snapshots pts
+            JOIN or_latest_ids oli ON oli.max_id = pts.id
+        ),
+        bs_latest AS (
+            SELECT canonical_id, MAX(id) AS max_id
+            FROM benchmark_snapshots
+            GROUP BY canonical_id
         )
         SELECT 
             de.canonical_id,
@@ -236,9 +246,8 @@ pub async fn cloud_ranked_models_handler(
         CROSS JOIN max_dates md
         LEFT JOIN nous_latest nl ON nl.canonical_id = de.canonical_id
         LEFT JOIN or_latest ol ON ol.canonical_id = de.canonical_id
-        LEFT JOIN benchmark_snapshots bs ON bs.id = (
-            SELECT MAX(b2.id) FROM benchmark_snapshots b2 WHERE b2.canonical_id = de.canonical_id
-        )
+        LEFT JOIN bs_latest bsl ON bsl.canonical_id = de.canonical_id
+        LEFT JOIN benchmark_snapshots bs ON bs.id = bsl.max_id
         LEFT JOIN (
             SELECT
                 canonical_id,

@@ -11998,7 +11998,7 @@
     /* v0.9.8+1: Vitrine compacta Cloud Arena, badges de uso real & toggle unauthed no Picker */
     .cloud-spotlight-strip {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(215px, 1fr));
       gap: 12px;
       margin: 10px 0 16px 0;
     }
