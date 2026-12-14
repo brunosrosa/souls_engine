@@ -135,7 +135,44 @@
 3. **Regra Permanente ("Documentação Oficial Primeiro") — CONCLUÍDO (`7632e5b`):** registrada em `.agents/skills/souls-product-craft/SKILL.md`.
 
 ### 6.3 Bloco C — Dívidas Técnicas Pré-`v1.0` Preservadas (Fora desta Rodada)
-- **`A6` (`souls_anthropophagy`):** auditoria cruzada dedicada e revisão profunda com o Arquiteto em sessão exclusiva.
-- **Atualização futura `llama.cpp > b12144`:** destravar `dspark-32K-Paretrix-Balanced.gguf` (tensor `blk.0.attn_q_norm.weight`, upstream `#31985`).
-- **Higiene contínua de `__pycache__/*.pyc`:** manter adaptadores limpos para empacotamento público `v0.9.9`.
-- **Exercício contínuo da Escada de 5 Degraus no Hermes (`FEEDBACK-001/002/016`)** e **Validação ao vivo de Google OAuth logado** + **Pesquisa Profunda completa** em sessão interativa com conta real do operador.
+- **`A6` (`souls_anthropophagy`):** auditoria verificada na `v0.9.8+1` (`clippy` 0 warnings, `31/31` testes verdes, fiação MCP/REST íntegra); manifestos higienizados (`19253ce`).
+- **Atualização futura `llama.cpp` além de `b12969`:** `b12969` foi qualificado em GPU ociosa (`4037,8 pp / 136,66 tg` em `LFM3-1.7B` e `2350,49 pp / 90,54 tg` em `Hermes-3-3B`); `b13269` foi rejeitado por travamento sob `-fa auto` na RTX 2060m `sm_75`. Modelos com tensor customizado/fork (`dspark-32K`, `aion`, `dory`) seguem aguardando suporte upstream/fork compatível.
+- **Google OAuth Plug-and-Play (Pós-validação real `v0.9.8+1`):** fluxo BYO `client_secret.json` validado com sucesso (Agenda, Gmail com Taint Guard e Tarefas ativos), porém identificado alto atrito para usuários comuns na etapa do Google Cloud Console — registrado para evolução em `v0.9.9` junto com deduplicação por e-mail e remoção do jargão `POST /api/v1/google/oauth/start` em `Minha Vida`.
+
+---
+
+## 7. Fechamento Alfândega Geral `v0.9.8+1` & Checklist Oficial das 23 Superfícies (`?studio=1`)
+
+- **Hardening & Performance entregues pré-revisão 1x1:**
+  - SQL do Cloud Arena (`/api/v1/cloud/models`) otimizado via CTEs indexados (`67,6 ms` warm / `114,9 ms` cold vs `2,33 s` anterior) com paridade exata (`396` modelos, `1` gratuito no Nous Portal, `14` no OpenRouter, `7` ofertas, `0` vazamentos de meta-routers).
+  - Vitrine `.cloud-spotlight-strip` corrigida para 3 colunas em 1 linha (`minmax(215px, 1fr)`, `v098_p1_04_cloud_3col_xss_clean.png`).
+  - `99/99` manipuladores inline com `${...}` em todos os 12 scripts JS migrados para delegação `data-*` segura contra XSS (`test_zero_inline_onclick_template_interpolation` ativo).
+  - Gate A/B determinístico `evaluate_runtime_ab_qualification` integrado em `souls_llm_inventory`.
+
+### Checklist para a Sessão Dedicada de Revisão Aba-a-Aba (`?studio=1` antes da `v0.9.9`)
+
+Marque cada superfície após inspeção visual + funcional + JSON de pinos/reordenação no Estúdio `?studio=1`:
+
+- [ ] **01.** Início (`#tab-overview`) — Revisão fina final & UX Command Deck
+- [ ] **02.** Minha Vida (`#tab-google-hub`) — Com conta Google real conectada + remoção de jargão no banner desconectado
+- [ ] **03.** Central de Aprovações (`#tab-agent-inbox`) — Gravity Lock & Myers Diff
+- [ ] **04.** Voz & Visão (`#tab-multimodal`) — Áudio PT-BR & AXTree/SoM
+- [ ] **05.** Pesquisa Profunda (`#tab-research`) — Nova Missão, Missões Ativas, Biblioteca & Qualidade
+- [ ] **06.** Meus Cadernos (`#tab-gemini-notebooks`) — Galeria & Player Range
+- [ ] **07.** Meus Modelos (`#tab-local`) — Local Silicon Arena, Starter Pack, Cloud Arena & FinOps
+- [ ] **08.** Configurações (`#tab-settings`) — Fluxo macro Simples (4) vs Avançado (9)
+- [ ] **09.** Referências (`#tab-anthropophagy`) — Super-Tabela & Dossiê 360° (Modo Avançado)
+- [ ] **10.** Personalidades (`#tab-personas`) — Galeria, Bancada & Guardião (Modo Avançado)
+- [ ] **11.** Habilidades & MCP (`#tab-skills`) — Catálogo, Quarentena, Forge (Modo Avançado)
+- [ ] **12.** Auto-Aprendizado (`#tab-evolutive-harness`) — Catnap, Cordis, Tombstones (Modo Avançado)
+- [ ] **13.** Subagentes (`#tab-subagents`) — Fila, Handoffs & Matriz (Modo Avançado)
+- [ ] **14.** Contas & Conexões (`#tab-connections`) — CLIs, Google OAuth & Chaves de Nuvem
+- [ ] **15.** Sub-aba Assistente & Identidade (`#subtab-brain`)
+- [ ] **16.** Sub-aba Roteador Inteligente (`#subtab-router`, Avançado)
+- [ ] **17.** Sub-aba Raciocínio & Modo Socrático (`#subtab-reasoning`, Avançado)
+- [ ] **18.** Sub-aba Memória de Longo Prazo (`#subtab-memory`)
+- [ ] **19.** Sub-aba Cofre de Conhecimentos (`#subtab-obsidian`)
+- [ ] **20.** Sub-aba Aceleração Local (`#subtab-finops`)
+- [ ] **21.** Sub-aba Segurança & Espaço de Trabalho (`#subtab-sandbox`, Avançado)
+- [ ] **22.** Sub-aba Ferramentas & Permissões MCP (`#subtab-tools`, Avançado)
+- [ ] **23.** Sub-aba Configuração Avançada TOML (`#subtab-raw`, Avançado)

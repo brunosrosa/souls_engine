@@ -1,0 +1,28 @@
+{
+  "qualified_build_tag": "b12969",
+  "llama_cpp_version": "1.1.0-dev (commit 74e7f4465)",
+  "backend": "cuda",
+  "gpu": "NVIDIA GeForce RTX 2060 Mobile (TU106 sm_75, 6144 MiB)",
+  "optimal_flags": ["-fa", "auto", "-ub", "512", "-ngl", "99"],
+  "baseline_build": "b12144",
+  "rejected_build": "b13269",
+  "rejection_reason": "Timeout/hang under default -fa auto on LFM3-1.7B and Hermes-3-3B, plus -44.4% prefill regression on LFM3-1.7B with -fa on",
+  "benchmarks": {
+    "LFM3-1.7B-Q4_K_M": {
+      "ctl_b12144_pp512_tps": 4064.01,
+      "ctl_b12144_tg128_tps": 134.01,
+      "winner_b12969_pp512_tps": 4037.8,
+      "winner_b12969_tg128_tps": 136.66,
+      "delta_pp_pct": -0.64,
+      "delta_tg_pct": 1.98
+    },
+    "Hermes-3-Llama-3.2-3B-Q4_K_M": {
+      "ctl_b12144_pp512_tps": 2334.86,
+      "ctl_b12144_tg128_tps": 90.41,
+      "winner_b12969_pp512_tps": 2350.49,
+      "winner_b12969_tg128_tps": 90.54,
+      "delta_pp_pct": 0.67,
+      "delta_tg_pct": 0.14
+    }
+  }
+}

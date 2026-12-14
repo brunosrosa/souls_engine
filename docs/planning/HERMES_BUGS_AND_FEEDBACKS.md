@@ -1043,6 +1043,36 @@ Auditoria e blindagem final de consumo em repouso (`idle`), governança de recur
   - Daemon `v0.9.8+1` validado em `http://127.0.0.1:9123/` (`GET /health`, `POST /api/v1/cloud/sync?force=true`, `GET /api/v1/google/doctor` HTTP 200, `GET /api/v1/research/missions` HTTP 200, escada `route_subtask` MCP exercitada entre `degrau_1_local_silicio` ➔ `degrau_2_cli_assinatura` ➔ `degrau_3_cloud_gratuito` + guarda de chunking `131072` tokens) e 3 PNGs auditados com `0` erros de console.
   - Plano formal de engenharia reversa & unificação dos 35 provedores do Hermes + `hermes model --refresh` registrado em [HERMES_GATEWAY_UNIFICATION_PLAN.md](file:///Z:/souls_engine/docs/planning/HERMES_GATEWAY_UNIFICATION_PLAN.md).
 
+---
+
+## ALFANDEGA GERAL v0.9.8+1 — Fechamento Técnico, Qualificação GPU `llama.cpp`, XSS-Free SPA & Google OAuth Real (2026-12-14)
+
+- **Qualificação Científica `llama.cpp` em GPU Ociosa (`40,9°C`, `15%` util, AC, sem vídeo):**
+  - Executado protocolo *bracketed* (`ctl_1 b12144 -> cand_A b12969 -> ctl_2 b12144 -> cand_B b13269 -> ctl_3`, `-p 512 -n 128 -r 6 -ngl 99`, mediana) com artefatos completos em `docs/telemetry/inference_opt_rtx2060/` (`THEORY.md`, `PLAN.md`, `ledger.jsonl`, `best-config.json`):
+
+| Modelo (`Q4_K_M`) | `ctl` `b12144` (`pp512` / `tg128`) | `cand_A` `b12969` (`pp512` / `tg128`) | `cand_B` `b13269` (`pp512` / `tg128`) | Veredito Objetivo |
+| --- | --- | --- | --- | --- |
+| `LFM3-1.7B-Q4_K_M` | `4.064,0` / `134,0` tok/s | **`4.037,8` (`-0,6%`) / `136,7` (`+2,0%`)** | `TIMEOUT >120s` (padrão `-fa auto`); com `-fa on`: `2.258,0` (`-44,4%`) | **`b12969` QUALIFICADO**; `b13269` rejeitado |
+| `Hermes-3-Llama-3.2-3B` | `2.334,9` / `90,4` tok/s | **`2.350,5` (`+0,7%`) / `90,5` (`+0,1%`)** | `TIMEOUT >60s` (padrão `-fa auto`) | **`b12969` QUALIFICADO**; `b13269` rejeitado |
+
+  - *Alavancas Turing `sm_75` (`Hermes-3-3B` em `b12969`):* padrão (`-fa auto -ub 512`) = `2.350,5 pp / 90,5 tg` supera `-fa off` (`2.038,0 / 82,3`), `-fa on` (`2.252,4 / 88,0`) e `-ub 1024` (`2.204,7 / 88,6`).
+  - *Sonda de novos modelos (`b13269` & `b12969`):* `dspark-32K-Paretrix-Balanced` (`tensor 'blk.0.attn_q_norm.weight' not found`), `Aion-1.0-Instruct-2.3B` (`unknown model architecture: 'aion'`) e `NVIDIA-Nemotron-Labs-Dory1.0-4B` (`unknown model architecture: 'dory'`) seguem incompatíveis inclusive no upstream `b13269` (dependem de *forks* customizados).
+  - *Retificação & Pinagem Permanente:* A aparente queda do `b12969` no ensaio anterior devia-se a ruído/carga simultânea na GPU (`video` / compositor); em GPU ociosa `b12969` iguala ou supera `b12144` e foi pinado em `active_runtime.json` (`source=managed_runtime`), além de protegido pelo novo gate `evaluate_runtime_ab_qualification` em `souls_llm_inventory` (`37/37` testes verdes).
+- **Performance SQL Cloud Arena (`routes/cloud.rs`) & Vitrine (`styles.css`) — `9214bf7`:**
+  - `GET /api/v1/cloud/models?limit=500` otimizado de `2,33 s` para **`67,6 ms`** (aquecido) / **`114,9 ms`** (frio) com CTEs indexados (`nous_latest_ids`, `or_latest_ids`, `bs_latest`), preservando paridade exata (`396` modelos, `1` gratuito Nous Portal, `14` OpenRouter, `7` ofertas, `0` meta-routers gratuitos).
+  - `.cloud-spotlight-strip` ajustado para `minmax(215px, 1fr)` (3 colunas na mesma linha a `1440×900`, `v098_p1_04_cloud_3col_xss_clean.png`).
+- **Migração XSS-Free Completa (`99/99`) & Gate em Rust (`templates/mod.rs`) — `9214bf7`:**
+  - Todos os `99` manipuladores inline com `${...}` distribuídos pelos 12 scripts JS migrados para delegação `data-*` com `node --check` verde e `0` erros de console no navegador; protegido por `test_zero_inline_onclick_template_interpolation`.
+- **Higiene `souls_anthropophagy` & Adaptadores — `19253ce`:**
+  - Removido `"Z:\\souls_mc"` de `crates/souls_anthropophagy/semgrep/rules/_manifest.json` (`"."`) e eliminado `__pycache__` local em `adapters/hermes_memory_souls/`.
+- **Validação Real Google OAuth & Refinamentos de Produto Capturados (`v0.9.9` / Próxima Iteração):**
+  - Fluxo `client_secret.json` ("App para computador" + flag *"agente com tecnologia de IA"*) conectado com sucesso ao vivo (`/api/v1/google/accounts` ativo; Agenda, Gmail com Taint Guard e Tarefas entregando dados reais em `/api/v1/google/briefing`).
+  - **3 achados de UX para simplificação antes da `v1.0.0`:**
+    1. **Onboarding Plug-and-Play (Zero Cloud Console para leigos):** pesquisar alternativa distribuída (cliente OAuth desktop oficial publicado + fluxo simplificado ou conector local sem exigir 6 passos no Google Cloud Console), mantendo BYO JSON apenas como opção avançada.
+    2. **Auto-preenchimento de e-mail & deduplicação no callback OAuth:** buscar e-mail real via endpoint `userinfo`/Gmail profile no callback quando o usuário não digita o campo opcional, evitando entradas sem e-mail ou duplicadas no cofre.
+    3. **Humanização de estados desconectados e avisos:** remover texto técnico `Use POST /api/v1/google/oauth/start` da superfície `Minha Vida` (detectado em screenshot) e ajustar o aviso estático `oauth_testing_mode_warning` quando o app já estiver publicado em produção.
+
+
 
 
 
