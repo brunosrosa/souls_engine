@@ -1005,6 +1005,10 @@ mod tests {
             tps_samples: vec![64.0, 65.0, 66.0],
             ceiling_tps: Some(80.0),
             ceiling_pct: Some(81.25),
+            gpu_util_before_pct: Some(4.0),
+            gpu_temp_before_c: Some(49.0),
+            gpu_temp_after_c: Some(55.0),
+            host_under_load: false,
         };
         vault.record_hardware_profile(&ok_hw).await.expect("record ok");
 
@@ -1032,6 +1036,10 @@ mod tests {
             tps_samples: Vec::new(),
             ceiling_tps: None,
             ceiling_pct: None,
+            gpu_util_before_pct: None,
+            gpu_temp_before_c: None,
+            gpu_temp_after_c: None,
+            host_under_load: false,
         };
         vault.record_hardware_profile(&fail_hw).await.expect("record fail");
 

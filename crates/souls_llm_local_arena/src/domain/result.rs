@@ -32,6 +32,14 @@ pub struct HardwareProfileResult {
     pub ceiling_tps: Option<f64>,
     #[serde(default)]
     pub ceiling_pct: Option<f64>,
+    #[serde(default)]
+    pub gpu_util_before_pct: Option<f64>,
+    #[serde(default)]
+    pub gpu_temp_before_c: Option<f64>,
+    #[serde(default)]
+    pub gpu_temp_after_c: Option<f64>,
+    #[serde(default)]
+    pub host_under_load: bool,
 }
 
 /// Type 2: CognitiveEval benchmark outcome report.

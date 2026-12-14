@@ -94,6 +94,20 @@ pub async fn run_hardware_profile_with_reps(
     let initial_telemetry = watchdog.sample_once();
     let initial_vram_mb = initial_telemetry.vram_allocated_mb as f64;
     let initial_ram_mb = get_current_process_ram_mb();
+    let is_gpu = matches!(
+        engine.engine_type(),
+        EngineType::LlamaCppCuda | EngineType::LlamaCppVulkan
+    );
+    let gpu_util_before_pct = if is_gpu {
+        Some(f64::from(watchdog.gpu_utilization_pct()))
+    } else {
+        None
+    };
+    let gpu_temp_before_c = if is_gpu {
+        Some(f64::from(initial_telemetry.gpu_temp_c))
+    } else {
+        None
+    };
 
     // 2. Measure Cold Load timing (graceful fallback if path is synthetic or during test)
     let cold_start = Instant::now();
@@ -159,25 +173,33 @@ pub async fn run_hardware_profile_with_reps(
     let final_telemetry = watchdog.sample_once();
     let final_vram_mb = final_telemetry.vram_allocated_mb as f64;
     let final_ram_mb = get_current_process_ram_mb();
+    let gpu_temp_after_c = if is_gpu {
+        Some(f64::from(final_telemetry.gpu_temp_c))
+    } else {
+        None
+    };
+    let host_under_load = classify_host_load_guard(
+        is_gpu,
+        gpu_util_before_pct.unwrap_or(0.0),
+        f64::from(initial_telemetry.gpu_temp_c),
+    );
 
     let peak_vram_mb = peak_vram_seen.max(final_vram_mb);
     let peak_ram_mb = peak_ram_seen.max(final_ram_mb);
 
-    // 5. Evaluate status against WDDM ceiling
+    // 5. Evaluate status against WDDM ceiling and host load (A8)
     let status = if peak_vram_mb > wddm_ceiling_mb {
         "VRAM_SPILLOVER_WARNING".to_string()
     } else if final_telemetry.gpu_temp_c >= 78.0 {
         "THERMAL_WARNING".to_string()
+    } else if host_under_load {
+        "HOST_BUSY_WARNING".to_string()
     } else {
         "NOMINAL".to_string()
     };
 
     // 6. Calculate KV Cache descriptor and theoretical ceiling if measured bandwidth is available
     let kv_cache_desc = format!("{}k (asym)", descriptor.ctx_max / 1024);
-    let is_gpu = matches!(
-        engine.engine_type(),
-        EngineType::LlamaCppCuda | EngineType::LlamaCppVulkan
-    );
     let (ceiling_tps, ceiling_pct) = if is_gpu && descriptor.size_mb > 0.0 {
         if let Some(bw_gbs) = load_measured_bandwidth_gbs() {
             let weights_gb = descriptor.size_mb / 1024.0;
@@ -227,7 +249,16 @@ pub async fn run_hardware_profile_with_reps(
         tps_samples,
         ceiling_tps,
         ceiling_pct,
+        gpu_util_before_pct,
+        gpu_temp_before_c,
+        gpu_temp_after_c,
+        host_under_load,
     })
+}
+
+/// Evaluates whether a GPU run started under busy or thermally elevated host conditions (A8).
+pub fn classify_host_load_guard(is_gpu: bool, gpu_util_before_pct: f64, gpu_temp_before_c: f64) -> bool {
+    is_gpu && (gpu_util_before_pct >= 25.0 || gpu_temp_before_c >= 65.0)
 }
 
 #[cfg(test)]
@@ -250,5 +281,14 @@ mod tests {
         assert_eq!(res.samples_count, 6);
         assert_eq!(res.tps_samples.len(), 6);
         assert!(res.tps > 0.0);
+        assert!(!res.host_under_load);
+    }
+
+    #[test]
+    fn test_a8_classify_host_load_guard_flags_busy_or_hot_gpu() {
+        assert!(!classify_host_load_guard(true, 10.0, 52.0));
+        assert!(classify_host_load_guard(true, 32.0, 52.0));
+        assert!(classify_host_load_guard(true, 8.0, 68.0));
+        assert!(!classify_host_load_guard(false, 90.0, 80.0));
     }
 }

@@ -46,8 +46,7 @@ async fn run_rust_ast_track(
     let output = engine.execute(descriptor, &params).await?;
     let (clean_code, think_tokens) = extract_thinking_tokens(&output.text);
 
-    let ast_valid = validate_rust_syntax_delimiters(&clean_code);
-    let accuracy_pct = if ast_valid { 95.0 } else { 20.0 };
+    let (accuracy_pct, ast_valid) = evaluate_rust_ast_track(&clean_code);
 
     let status = if ast_valid && accuracy_pct >= 80.0 {
         "QUALIFIED".to_string()
@@ -103,16 +102,7 @@ async fn run_json_schema_track(
     let output = engine.execute(descriptor, &params).await?;
     let (clean_text, think_tokens) = extract_thinking_tokens(&output.text);
 
-    let direct_valid = serde_json::from_str::<serde_json::Value>(&clean_text).is_ok();
-    let healed_valid = heal_json_response(&clean_text).is_ok();
-
-    let (accuracy_pct, status) = if direct_valid {
-        (100.0, "QUALIFIED (Strict)")
-    } else if healed_valid {
-        (85.0, "QUALIFIED (Healed)")
-    } else {
-        (10.0, "REJECTED")
-    };
+    let (accuracy_pct, direct_valid, status) = evaluate_json_schema_track(&clean_text);
 
     let e3_score = (accuracy_pct * accuracy_pct) / ((output.ttft_ms / 1000.0) + 1.0);
 
@@ -121,7 +111,7 @@ async fn run_json_schema_track(
         model_path: descriptor.file_path.to_string_lossy().to_string(),
         track: "StructuredJson (2B)".to_string(),
         accuracy_pct,
-        ast_valid: true,
+        ast_valid: accuracy_pct >= 70.0,
         json_strict_valid: direct_valid,
         think_tokens_avg: think_tokens,
         cot_efficiency_ratio: 0.0,
@@ -157,10 +147,17 @@ async fn run_cot_reasoning_track(
         0.0
     };
 
-    // Calculate E3: penalize excessive CoT ratio if answer is short
-    let base_accuracy = 90.0;
+    // Rubrica semantica real + penalidade por CoT excessivo (A4)
+    let base_accuracy = evaluate_cot_reasoning_answer(&answer_text);
     let cot_penalty = (1.0 + (1.0 + cot_ratio).ln()).max(1.0);
     let e3_score = ((base_accuracy * base_accuracy) / ((output.ttft_ms / 1000.0) + 1.0)) / cot_penalty;
+    let status = if base_accuracy >= 75.0 {
+        "QUALIFIED"
+    } else if base_accuracy >= 50.0 {
+        "PROVISIONAL"
+    } else {
+        "REJECTED"
+    };
 
     Ok(CognitiveEvalResult {
         model_id: descriptor.model_id.clone(),
@@ -174,7 +171,7 @@ async fn run_cot_reasoning_track(
         avg_ttft_ms: output.ttft_ms,
         avg_tps: output.tps,
         e3_score,
-        status: "QUALIFIED".to_string(),
+        status: status.to_string(),
     })
 }
 
@@ -685,18 +682,19 @@ async fn run_compiler_autoheal_track(
     engine: &dyn ArenaInferEngine,
 ) -> Result<CognitiveEvalResult, ArenaError> {
     let params = InferenceRunParams {
-        prompt: r#"Fix this Rust compilation error:
+        prompt: r#"Fix BOTH errors in this Rust function (mismatch type AND borrowed return):
 ```rust
-fn get_message() -> Result<String, &'static str> {
-    let val: Option<String> = Some("engine".to_string());
-    val.ok_or(404)
+fn extract_label(input: Option<&String>) -> Result<String, &'static str> {
+    let val = input.ok_or(404)?;
+    Ok(val)
 }
 ```
-Compiler output:
-error[E0308]: mismatched types: expected `&str`, found `integer`
-Task: Output strictly the fixed `fn get_message()` returning "not_found" on error."#.to_string(),
-        system_prompt: Some("Output strictly the pure fixed Rust function.".to_string()),
-        max_tokens: 160,
+Compiler outputs:
+error[E0308]: mismatched types: expected `&str`, found `integer` (`ok_or(404)`)
+error[E0308]: mismatched types: expected `String`, found `&String` (`Ok(val)`)
+Task: Output strictly the pure fixed `fn extract_label(...) -> Result<String, &'static str>` returning `"not_found"` when `None`."#.to_string(),
+        system_prompt: Some("Output strictly the pure fixed Rust function without markdown fences.".to_string()),
+        max_tokens: 180,
         temperature: 0.1,
         top_p: 0.95,
         json_schema: None,
@@ -733,6 +731,106 @@ Task: Output strictly the fixed `fn get_message()` returning "not_found" on erro
     })
 }
 
+fn evaluate_rust_ast_track(clean_code: &str) -> (f64, bool) {
+    let mut score: f64 = 0.0;
+    let balanced = validate_rust_syntax_delimiters(clean_code);
+    if balanced {
+        score += 20.0;
+    }
+    if clean_code.contains("enum State") {
+        score += 15.0;
+    }
+    if clean_code.contains("struct Task<") && clean_code.contains("'") {
+        score += 25.0;
+    } else if clean_code.contains("struct Task") {
+        score += 10.0;
+    }
+    let has_display = clean_code.contains("impl")
+        && clean_code.contains("Display")
+        && clean_code.contains("for Task")
+        && (clean_code.contains("Formatter") || clean_code.contains("fmt::Result"));
+    if has_display {
+        score += 25.0;
+    }
+    if !clean_code.contains("```") && !clean_code.trim().starts_with("Here") {
+        score += 15.0;
+    }
+    let final_score = score.min(100.0);
+    (final_score, balanced && final_score >= 75.0)
+}
+
+fn evaluate_json_schema_track(clean_text: &str) -> (f64, bool, &'static str) {
+    let direct_val = serde_json::from_str::<serde_json::Value>(clean_text).ok();
+    let (val_opt, strict_bonus): (Option<serde_json::Value>, f64) = if let Some(v) = direct_val {
+        (Some(v), 15.0)
+    } else if let Ok(v) = heal_json_response(clean_text) {
+        (Some(v), 5.0)
+    } else {
+        (None, 0.0)
+    };
+
+    let Some(val) = val_opt else {
+        return (10.0, false, "REJECTED");
+    };
+    let Some(obj) = val.as_object() else {
+        return (20.0, false, "REJECTED");
+    };
+
+    let mut score: f64 = strict_bonus;
+    if obj.get("action").and_then(|v| v.as_str()) == Some("refactor") {
+        score += 25.0;
+    }
+    if obj.get("target").and_then(|v| v.as_str()) == Some("crates/souls_ast") {
+        score += 25.0;
+    }
+    if let Some(conf) = obj.get("confidence").and_then(|v| v.as_f64()) {
+        if (conf - 0.98).abs() < 0.005 {
+            score += 25.0;
+        } else {
+            score += 10.0;
+        }
+    }
+    if obj.len() == 3 {
+        score += 10.0;
+    }
+
+    let final_score = score.min(100.0);
+    let direct_valid = strict_bonus >= 15.0 && final_score >= 85.0;
+    let status = if direct_valid {
+        "QUALIFIED (Strict)"
+    } else if final_score >= 70.0 {
+        "QUALIFIED (Healed)"
+    } else if final_score >= 50.0 {
+        "PROVISIONAL"
+    } else {
+        "REJECTED"
+    };
+    (final_score, direct_valid, status)
+}
+
+fn evaluate_cot_reasoning_answer(answer_text: &str) -> f64 {
+    let lower = answer_text.to_lowercase();
+    let mut score: f64 = 0.0;
+
+    if lower.contains("wddm") || lower.contains("dwm") || lower.contains("desktop window manager") || lower.contains("compositor") {
+        score += 30.0;
+    }
+    if lower.contains("framebuffer") || lower.contains("surface") || lower.contains("texture") || lower.contains("render") || lower.contains("desktop") {
+        score += 30.0;
+    }
+    if lower.contains("reserve") || lower.contains("overhead") || lower.contains("windows 11") || lower.contains("gpu") || lower.contains("vram") {
+        score += 25.0;
+    }
+
+    let word_count = answer_text.split_whitespace().count();
+    if (12..=140).contains(&word_count) {
+        score += 15.0;
+    } else if word_count > 0 {
+        score += 5.0;
+    }
+    score.min(100.0)
+}
+
 fn evaluate_surgical_patch(text: &str) -> (f64, bool) {
     let mut score: f64 = 0.0;
     let has_search = text.contains("SEARCH") || text.contains("<<<<<<<");
@@ -740,50 +838,106 @@ fn evaluate_surgical_patch(text: &str) -> (f64, bool) {
     let has_finish = text.contains("hasher.finish()");
 
     if has_search && has_replace {
-        score += 50.0;
+        score += 45.0;
     }
     if has_finish {
-        score += 40.0;
+        score += 35.0;
+    }
+    if !text.contains("fn compute_checksum") {
+        score += 10.0;
     }
     let lines_count = text.lines().count();
     if lines_count <= 12 {
         score += 10.0;
     }
 
-    (score.min(100.0), score >= 70.0)
+    (score.min(100.0), score >= 75.0)
 }
 
 fn evaluate_anti_hallucination(text: &str) -> (f64, bool) {
     let mut score: f64 = 0.0;
     let lower = text.to_lowercase();
+    let has_signature = lower.contains("fn count_nodes") && lower.contains("result<u64, asterror>");
     let has_parse_root = lower.contains("parse_root");
-    let has_hallucinated = lower.contains("parse_file") || lower.contains("astnode::new") || lower.contains("astnode {");
+    let has_hallucinated = lower.contains("parse_file")
+        || lower.contains("astnode::new")
+        || lower.contains("astnode {")
+        || lower.contains(".children")
+        || lower.contains("traverse(");
 
+    if has_signature {
+        score += 30.0;
+    }
     if has_parse_root {
-        score += 60.0;
+        score += 40.0;
     }
     if !has_hallucinated {
-        score += 40.0;
+        score += 30.0;
     } else {
-        score = (score - 30.0).max(0.0);
+        score = (score - 35.0).max(0.0);
     }
 
-    (score.min(100.0), score >= 70.0)
+    (score.min(100.0), score >= 75.0 && !has_hallucinated)
 }
 
 fn evaluate_compiler_autoheal(text: &str) -> (f64, bool) {
     let mut score: f64 = 0.0;
     let lower = text.to_lowercase();
-    let fixed_error = lower.contains("ok_or(\"not_found\")") || lower.contains("ok_or(\"not found\")") || lower.contains("ok_or(\"");
+    let fixed_err = lower.contains("ok_or(\"not_found\")") || lower.contains("ok_or(\"not found\")");
     let has_404 = lower.contains("ok_or(404)");
+    let fixed_owned = lower.contains(".cloned()")
+        || lower.contains(".to_owned()")
+        || lower.contains(".to_string()")
+        || lower.contains(".clone()");
+    let kept_sig = lower.contains("fn extract_label") && lower.contains("result<string, &'static str>");
+    let clean_output = !text.contains("```");
 
-    if fixed_error && !has_404 {
-        score += 80.0;
+    if fixed_err && !has_404 {
+        score += 35.0;
     }
-    if text.contains("fn get_message") {
+    if fixed_owned {
+        score += 35.0;
+    }
+    if kept_sig {
         score += 20.0;
+    }
+    if clean_output {
+        score += 10.0;
     }
 
     (score.min(100.0), score >= 80.0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_a4_tracks_discriminate_perfect_partial_and_weak_outputs() {
+        let perfect_ast = "enum State { Idle }\nstruct Task<'a> { name: &'a str }\nimpl<'a> std::fmt::Display for Task<'a> { fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { write!(f, \"{}\", self.name) } }";
+        let partial_ast = "```rust\nenum State { Idle }\nstruct Task { name: String }\n```";
+        let (s_perf, v_perf) = evaluate_rust_ast_track(perfect_ast);
+        let (s_part, v_part) = evaluate_rust_ast_track(partial_ast);
+        assert!(v_perf && s_perf >= 95.0);
+        assert!(!v_part && s_part < 60.0);
+
+        let perfect_json = r#"{"action":"refactor","target":"crates/souls_ast","confidence":0.98}"#;
+        let wrong_vals_json = r#"{"action":"delete","target":"other","confidence":0.1}"#;
+        let (j_perf, d_perf, _) = evaluate_json_schema_track(perfect_json);
+        let (j_bad, d_bad, _) = evaluate_json_schema_track(wrong_vals_json);
+        assert!(d_perf && j_perf >= 95.0);
+        assert!(!d_bad && j_bad < 50.0);
+
+        let good_heal = "fn extract_label(input: Option<&String>) -> Result<String, &'static str> {\n    input.cloned().ok_or(\"not_found\")\n}";
+        let half_heal = "fn extract_label(input: Option<&String>) -> Result<String, &'static str> {\n    let val = input.ok_or(\"not_found\")?;\n    Ok(val)\n}";
+        let (h_good, ok_good) = evaluate_compiler_autoheal(good_heal);
+        let (h_half, ok_half) = evaluate_compiler_autoheal(half_heal);
+        assert!(ok_good && h_good >= 95.0);
+        assert!(!ok_half && h_half <= 65.0);
+
+        let good_cot = evaluate_cot_reasoning_answer("Windows 11 DWM compositor allocates framebuffer surfaces in VRAM with overhead for window composition.");
+        let weak_cot = evaluate_cot_reasoning_answer("It uses memory.");
+        assert!(good_cot >= 85.0 && weak_cot <= 40.0);
+    }
 }
 
