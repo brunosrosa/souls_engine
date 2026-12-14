@@ -517,6 +517,7 @@ fn is_dynamic_meta_router(canonical_id: &str) -> bool {
     let id = canonical_id.trim().to_ascii_lowercase();
     id == "openrouter/auto"
         || id.starts_with("openrouter/auto:")
+        || id.starts_with("openrouter/auto-")
         || id.starts_with("openrouter/pareto-")
         || id == "openrouter/fusion"
         || id == "openrouter/bodybuilder"
@@ -1355,6 +1356,8 @@ mod tests {
     fn test_dynamic_meta_router_and_gateway_free_guards() {
         assert!(is_dynamic_meta_router("openrouter/auto"));
         assert!(is_dynamic_meta_router("openrouter/auto:free"));
+        assert!(is_dynamic_meta_router("openrouter/auto-beta"));
+        assert!(is_dynamic_meta_router("openrouter/auto-code"));
         assert!(is_dynamic_meta_router("openrouter/pareto-fast"));
         assert!(is_dynamic_meta_router("nvidia/switchyard"));
         assert!(is_dynamic_meta_router("typesafe/jev-router"));
