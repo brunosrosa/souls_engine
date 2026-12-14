@@ -147,6 +147,7 @@ pub async fn run_migrations(pool: &SqlitePool) -> Result<(), CloudArenaError> {
     ensure_column_exists(pool, "canonical_models", "is_open_weight", "INTEGER NOT NULL DEFAULT 0").await?;
     ensure_column_exists(pool, "canonical_models", "is_moderated", "INTEGER NOT NULL DEFAULT 0").await?;
     ensure_column_exists(pool, "canonical_models", "zdr_available", "INTEGER NOT NULL DEFAULT 0").await?;
+    ensure_column_exists(pool, "canonical_models", "released_at", "INTEGER").await?;
     ensure_column_exists(pool, "pricing_telemetry_snapshots", "original_prompt_price_per_m", "REAL").await?;
     ensure_column_exists(pool, "pricing_telemetry_snapshots", "original_completion_price_per_m", "REAL").await?;
     ensure_column_exists(pool, "pricing_telemetry_snapshots", "discount_pct", "REAL").await?;

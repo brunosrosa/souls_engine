@@ -25,6 +25,7 @@ pub fn get_initial_seed_models() -> Vec<ModelSeed> {
                 is_open_weight: false,
                 is_moderated: false,
                 zdr_available: false,
+                released_at: None,
                 created_at: "2026-10-14T00:00:00Z".to_string(),
             },
             aliases: vec![
@@ -46,6 +47,7 @@ pub fn get_initial_seed_models() -> Vec<ModelSeed> {
                 is_open_weight: false,
                 is_moderated: false,
                 zdr_available: false,
+                released_at: None,
                 created_at: "2026-10-14T00:00:00Z".to_string(),
             },
             aliases: vec![
@@ -67,6 +69,7 @@ pub fn get_initial_seed_models() -> Vec<ModelSeed> {
                 is_open_weight: false,
                 is_moderated: false,
                 zdr_available: false,
+                released_at: None,
                 created_at: "2026-10-14T00:00:00Z".to_string(),
             },
             aliases: vec![
@@ -88,6 +91,7 @@ pub fn get_initial_seed_models() -> Vec<ModelSeed> {
                 is_open_weight: false,
                 is_moderated: false,
                 zdr_available: false,
+                released_at: None,
                 created_at: "2026-10-14T00:00:00Z".to_string(),
             },
             aliases: vec![
@@ -109,6 +113,7 @@ pub fn get_initial_seed_models() -> Vec<ModelSeed> {
                 is_open_weight: false,
                 is_moderated: false,
                 zdr_available: false,
+                released_at: None,
                 created_at: "2026-10-14T00:00:00Z".to_string(),
             },
             aliases: vec![
@@ -129,6 +134,7 @@ pub fn get_initial_seed_models() -> Vec<ModelSeed> {
                 is_open_weight: false,
                 is_moderated: false,
                 zdr_available: false,
+                released_at: None,
                 created_at: "2026-10-14T00:00:00Z".to_string(),
             },
             aliases: vec![
@@ -150,6 +156,7 @@ pub fn get_initial_seed_models() -> Vec<ModelSeed> {
                 is_open_weight: false,
                 is_moderated: false,
                 zdr_available: false,
+                released_at: None,
                 created_at: "2026-10-14T00:00:00Z".to_string(),
             },
             aliases: vec![
@@ -171,6 +178,7 @@ pub fn get_initial_seed_models() -> Vec<ModelSeed> {
                 is_open_weight: false,
                 is_moderated: false,
                 zdr_available: false,
+                released_at: None,
                 created_at: "2026-10-14T00:00:00Z".to_string(),
             },
             aliases: vec![
@@ -192,6 +200,7 @@ pub fn get_initial_seed_models() -> Vec<ModelSeed> {
                 is_open_weight: false,
                 is_moderated: false,
                 zdr_available: false,
+                released_at: None,
                 created_at: "2026-10-14T00:00:00Z".to_string(),
             },
             aliases: vec![
@@ -212,6 +221,7 @@ pub fn get_initial_seed_models() -> Vec<ModelSeed> {
                 is_open_weight: false,
                 is_moderated: false,
                 zdr_available: false,
+                released_at: None,
                 created_at: "2026-10-14T00:00:00Z".to_string(),
             },
             aliases: vec![
@@ -233,6 +243,7 @@ pub fn get_initial_seed_models() -> Vec<ModelSeed> {
                 is_open_weight: false,
                 is_moderated: false,
                 zdr_available: false,
+                released_at: None,
                 created_at: "2026-11-01T00:00:00Z".to_string(),
             },
             aliases: vec![
@@ -257,6 +268,7 @@ pub fn get_initial_seed_models() -> Vec<ModelSeed> {
                 is_open_weight: false,
                 is_moderated: false,
                 zdr_available: false,
+                released_at: None,
                 created_at: "2026-11-01T00:00:00Z".to_string(),
             },
             aliases: vec![
@@ -281,6 +293,7 @@ pub fn get_initial_seed_models() -> Vec<ModelSeed> {
                 is_open_weight: false,
                 is_moderated: false,
                 zdr_available: false,
+                released_at: None,
                 created_at: "2026-11-01T00:00:00Z".to_string(),
             },
             aliases: vec![
@@ -306,6 +319,7 @@ pub fn get_initial_seed_models() -> Vec<ModelSeed> {
                 is_open_weight: false,
                 is_moderated: false,
                 zdr_available: false,
+                released_at: None,
                 created_at: "2026-11-01T00:00:00Z".to_string(),
             },
             aliases: vec![
@@ -329,6 +343,7 @@ pub fn get_initial_seed_models() -> Vec<ModelSeed> {
                 is_open_weight: false,
                 is_moderated: false,
                 zdr_available: false,
+                released_at: None,
                 created_at: "2026-11-01T00:00:00Z".to_string(),
             },
             aliases: vec![

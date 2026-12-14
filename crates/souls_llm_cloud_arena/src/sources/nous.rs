@@ -31,6 +31,7 @@ pub struct NousModelItem {
     pub id: String,
     pub name: Option<String>,
     pub description: Option<String>,
+    pub created: Option<i64>,
     pub context_length: Option<i64>,
     pub is_open_weight: Option<bool>,
     pub top_provider: Option<NousTopProvider>,
@@ -246,6 +247,7 @@ impl NousPortalClient {
                             is_open_weight,
                             is_moderated,
                             zdr_available: false,
+                            released_at: item.created.filter(|ts| *ts > 0),
                             created_at: recorded_at.to_string(),
                         });
 

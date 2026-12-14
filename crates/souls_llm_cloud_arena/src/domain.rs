@@ -110,6 +110,8 @@ pub struct CanonicalModel {
     pub is_open_weight: bool,
     pub is_moderated: bool,
     pub zdr_available: bool,
+    #[serde(default)]
+    pub released_at: Option<i64>,
     pub created_at: String,
 }
 

@@ -42,6 +42,7 @@ pub struct OpenRouterTopProvider {
 pub struct OpenRouterModelItem {
     pub id: String,
     pub name: Option<String>,
+    pub created: Option<i64>,
     pub context_length: Option<i64>,
     pub is_open_weight: Option<bool>,
     pub top_provider: Option<OpenRouterTopProvider>,
@@ -233,6 +234,7 @@ impl OpenRouterClient {
                     .and_then(|tp| tp.is_moderated)
                     .unwrap_or(false),
                 zdr_available: false,
+                released_at: item.created.filter(|ts| *ts > 0),
                 created_at: recorded_at.to_string(),
             };
 

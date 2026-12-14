@@ -30,8 +30,8 @@ impl CloudArenaRepository {
             INSERT INTO canonical_models (
                 id, display_name, family, developer, context_window,
                 supports_tools, supports_structured_outputs, supports_caching, is_multimodal,
-                is_open_weight, is_moderated, zdr_available, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                is_open_weight, is_moderated, zdr_available, released_at, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(id) DO UPDATE SET
                 display_name = excluded.display_name,
                 family = excluded.family,
@@ -43,7 +43,8 @@ impl CloudArenaRepository {
                 is_multimodal = excluded.is_multimodal,
                 is_open_weight = MAX(canonical_models.is_open_weight, excluded.is_open_weight),
                 is_moderated = excluded.is_moderated,
-                zdr_available = MAX(canonical_models.zdr_available, excluded.zdr_available);
+                zdr_available = MAX(canonical_models.zdr_available, excluded.zdr_available),
+                released_at = COALESCE(excluded.released_at, canonical_models.released_at);
             "#,
         )
         .bind(&m.id)
@@ -58,6 +59,7 @@ impl CloudArenaRepository {
         .bind(m.is_open_weight as i32)
         .bind(m.is_moderated as i32)
         .bind(m.zdr_available as i32)
+        .bind(m.released_at)
         .bind(&m.created_at)
         .execute(&self.pool)
         .await?;
@@ -418,6 +420,7 @@ mod tests {
             is_open_weight: true,
             is_moderated: false,
             zdr_available: false,
+            released_at: Some(1793766031),
             created_at: "2026-12-14".to_string(),
         })
         .await
@@ -446,7 +449,7 @@ mod tests {
         assert_eq!(updated, 1);
 
         let row = sqlx::query(
-            "SELECT cm.is_open_weight, cm.zdr_available, pts.discount_pct
+            "SELECT cm.is_open_weight, cm.zdr_available, cm.released_at, pts.discount_pct
              FROM canonical_models cm
              JOIN pricing_telemetry_snapshots pts ON pts.canonical_id = cm.id
              WHERE cm.id = 'tencent/hy4';",
@@ -456,6 +459,7 @@ mod tests {
         .expect("fetch persisted");
         assert_eq!(row.get::<i64, _>("is_open_weight"), 1);
         assert_eq!(row.get::<i64, _>("zdr_available"), 1);
+        assert_eq!(row.get::<Option<i64>, _>("released_at"), Some(1793766031));
         assert_eq!(row.get::<Option<f64>, _>("discount_pct"), Some(80.0));
     }
 }

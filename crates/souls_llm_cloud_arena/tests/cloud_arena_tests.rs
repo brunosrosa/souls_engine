@@ -42,6 +42,7 @@ async fn test_sqlite_strict_migrations_and_repository() {
         is_open_weight: false,
         is_moderated: false,
         zdr_available: false,
+        released_at: None,
         created_at: "2026-10-12T00:00:00Z".to_string(),
     };
 
@@ -236,6 +237,7 @@ fn test_profile_eligibility_and_nine_profiles() {
         is_open_weight: false,
         is_moderated: false,
         zdr_available: false,
+        released_at: None,
         created_at: "2026-11-17".to_string(),
     };
     assert!(!embed_model.is_generative_llm());
@@ -255,6 +257,7 @@ fn test_profile_eligibility_and_nine_profiles() {
         is_open_weight: false,
         is_moderated: false,
         zdr_available: false,
+        released_at: None,
         created_at: "2026-11-17".to_string(),
     };
     assert!(text_only.is_eligible_for_profile(TaskProfileKind::Executive));
@@ -415,6 +418,7 @@ async fn test_hermes_usage_ledger_ddl_daily_eval_idempotency_and_canonical_provi
         is_open_weight: false,
         is_moderated: false,
         zdr_available: false,
+        released_at: Some(1795132800),
         created_at: "2026-11-20T00:00:00Z".to_string(),
     };
     repo.upsert_canonical_model(&model).await.unwrap();
