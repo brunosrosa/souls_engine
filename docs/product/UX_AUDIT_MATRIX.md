@@ -8,14 +8,17 @@
 > - `948474d` — `feat(v0.9.8): harmonize Settings, Connections and Advanced Lab surfaces to Monolith Noir Vivo`
 > - `ed078df` — `fix(v0.9.8): paginate Cloud Arena table, guard disconnected Google tasks 401, and polish Settings identity pills`
 > - `29b255a` — `fix(v0.9.8): enforce tab-scoped and visibility-aware SSE lifecycle to prevent HTTP/1.1 pool exhaustion`
+> - `8a77a0a` — `docs(v0.9.8): record Architect UX polish laws (2-line stacking, alive badges, Studio browse mode)`
+> - `db2b4c8` — `feat(cloud-arena): ingest Nous dynamic discounts (pricing.original), OpenRouter ZDR/open-weight metadata, and expanded benchmarks/labs`
+> - `32ce4a6` — `feat(v0.9.8): resolve all 18 Home Studio pins, add Cloud Arena Deals/ZDR/labs, Command Tab autocomplete, and single animated mode toggle`
 
 ---
 
 ## 1. Resumo da Verificação Executada
 
 - **Suíte Rust & Linter (`crates/souls_server`):**
-  - `cargo test -p souls_server -- --test-threads=1` -> **137 passed, 0 failed, 0 ignored** (inclui `test_monthly_projection_avoids_sparse_7d_underestimation_and_aligns_tokens`, `test_monthly_projection_uses_7d_run_rate_when_week_has_active_sessions`, `test_extract_hermes_user_display_name_and_line_sanitization`, `test_soul_voice_handler_returns_clean_payload`, gates de integridade HTML/CSS e XSS).
-  - `cargo clippy -p souls_server --all-targets -- -D warnings` -> **0 warnings**.
+  - `cargo test -p souls_llm_cloud_arena` -> **18 passed, 0 failed** (`7` unitários + `11` integração, incluindo `test_extract_pricing_parses_nous_original_discount_pct` e `test_migrations_and_deals_zdr_persistence`) + `clippy -- -D warnings` **0 warnings**.
+  - `cargo test -p souls_server -- --test-threads=1` -> **137 passed, 0 failed, 0 ignored** + `cargo clippy -p souls_server --all-targets -- -D warnings` -> **0 warnings**.
   - `node --check` validado nos scripts editados (`core_nav.js`, `dashboard.js`, `telemetry.js`, `home.js`, `google_hub.js`, `research_hub.js`) + checagem de finais de linha `LF` sem BOM.
 - **Binário Release & Daemon Vivo:**
   - `cargo build --release -p souls_server --bin souls_server` (`target\x86_64-pc-windows-msvc\release\souls_server.exe`, `173.074.432` bytes), implantado em `%LOCALAPPDATA%\SoulsEngine\souls_server.exe` e `souls_engine.exe`.
@@ -30,9 +33,10 @@
     - **Exceções `pageerror`:** `0`
     - **Respostas HTTP `>= 400`:** `0` (eliminado o `401` em `/api/v1/google/tasks` quando desconectado)
   - **Observação honesta de escopo:**
-    - As 7 vistas principais do fluxo diário e chaveamento Simples/Avançado possuem evidência visual direta via screenshot em `1440×900` (`v098_live_01_inicio.png` a `v098_live_07_modo_avancado.png`).
+    - As vistas principais do fluxo diário, os 18 pinos do Arquiteto, o Estúdio `?studio=1` e o chaveamento Essencial/Avançado possuem evidência visual direta via screenshots em `1440×900` (`v098_live_01`..`07` e `v098_pin_01`..`05`).
     - Fluxo conectado autenticado do Google Workspace/OAuth (com conta real logada) e calibrações pesadas de longo curso (`A4`/`A8`) permanecem fora da execução automatizada desta auditoria e são registrados como pendentes de validação interativa pelo operador.
-    - Nota de detalhe observada no Model Picker (`v098_live_02`): quando o modelo ativo (`tencent/hy4`) não consta nos primeiros 40 itens retornados por `/api/v1/cloud/models?limit=40`, o grupo fixado `Padrão atual` não aparece no modal até ampliação da consulta do picker; fica registrado como melhoria menor de seguimento.
+    - No Model Picker (`v098_pin_03`), a busca em `limit=500` agora fixa sempre o modelo ativo atual (`tencent/hy4`), mostra o Top 3 mais usado real (`1675x`, `256x`, `209x`) e lista as `7` ofertas dinâmicas da Nous (`-80%` / `-90%`) com selos `ZDR`.
+    - Na Cloud Arena (`v098_pin_04`), o catálogo ao vivo validou `396` modelos (`7` Ofertas, `245` ZDR sem retenção de dados, `160` Pesos Abertos) com badges de laboratórios coloridos (`TENCENT`, `UPSTAGE`, `GOOGLE`, etc.).
 
 ---
 
@@ -91,3 +95,8 @@
 5. `v098_live_05_cloud_arena_fold1.png` — Cloud Arena Dobra 1 com FinOps corrigido (`$53.94 / mês`, base 30d), filtro `Favoritos (1)` sincronizado e tabela paginada em 40 linhas.
 6. `v098_live_06_configuracoes.png` — Configurações (Modo Simples: 4 sub-abas), badge `Preferências`, card `Identidade & Movimento do Soul` com pílulas estilizadas e único `(i)` alinhado.
 7. `v098_live_07_modo_avancado.png` — Modo Avançado com grupo `Laboratório` expandido na sidebar e subnav contextual no Início.
+8. `v098_pin_01_inicio_studio_nav.png` — Início com `?studio=1` em modo `Navegar` padrão (`Alt+Clique` p/ pinos), botão único `Essencial`, `0 pendências` espaçado e legenda `5 brutas`.
+9. `v098_pin_02_cmd_autocomplete.png` — Autocomplete por `Tab` + lista interativa em modo `Comandos`.
+10. `v098_pin_03_picker_ofertas_top3.png` — Model Picker com Top 3 mais usados reais, `tencent/hy4` fixado e aba `🔥 Ofertas (7)`.
+11. `v098_pin_04_cloud_arena_ofertas_zdr.png` — Cloud Arena filtrada em `Ofertas (7)` com `Sem Retenção (ZDR) (245)`, `Pesos Abertos (160)` e cores de laboratórios.
+12. `v098_pin_05_avancado_fold2_2lines.png` — Modo Avançado (`btn-ui-mode-toggle.is-advanced`) e Dobra 2 empilhada em 2 linhas sem quebra por `•`.
