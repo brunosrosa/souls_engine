@@ -100,3 +100,38 @@
 10. `v098_pin_03_picker_ofertas_top3.png` — Model Picker com Top 3 mais usados reais, `tencent/hy4` fixado e aba `🔥 Ofertas (7)`.
 11. `v098_pin_04_cloud_arena_ofertas_zdr.png` — Cloud Arena filtrada em `Ofertas (7)` com `Sem Retenção (ZDR) (245)`, `Pesos Abertos (160)` e cores de laboratórios.
 12. `v098_pin_05_avancado_fold2_2lines.png` — Modo Avançado (`btn-ui-mode-toggle.is-advanced`) e Dobra 2 empilhada em 2 linhas sem quebra por `•`.
+
+---
+
+## 6. Backlog Consolidado de Fechamento `v0.9.8` & Trilha `v0.9.8+1/+2`
+
+> **Registro Permanente Entre Sessões (Aprovado no `/grill-me` em 2026-12-13):**
+> Este inventário garante que nenhuma melhoria solicitada pelo Arquiteto ou dívida técnica mapeada se perca após compactações ou transições entre milestones.
+
+### 6.1 Bloco A — Fechamento Estrutural da Milestone `v0.9.8`
+1. **Modularização JS de `dashboard.js` (`ADR-012`):** fatiar o monólito de ~11.583 linhas (`567 KB`) em módulos de domínio (`cloud_arena.js`, `local_models.js`, `settings.js`, `subagents.js`) via `include_str!`, mantendo o núcleo compartilhado enxuto.
+2. **Base Estrutural `i18n` (`pt-BR` ➔ `en`):** expandir `scripts/i18n.js` para cobrir Shell/Sidebar, Topbar, Modo Essencial/Avançado, Card do Assistente, Model Picker, Cloud Arena, Saúde do PC e cabeçalhos principais de Configurações (`applySoulsI18n()`).
+3. **Hermes Desktop Embarcado (`adapters/hermes_dashboard_souls/plugin.js` + CSS):**
+   - Corrigir a faixa invisível `-webkit-app-region: drag` (`portal-page-drag.css` / `--window-controls-right` em `rem` vs `px`) que bloqueava cliques no topo do iframe;
+   - Trocar o ícone da sidebar de gráfico (`pulse`) para o **Fantasminha Soul** alinhado à identidade visual;
+   - Validar área segura `?embed=hermes&wcoRight=<px>` em `1280×800` e `1440×900`.
+4. **Visão de Superfícies & Passe Uniforme UX:** aplicar a Lei das 2 Linhas (zero `" • "` quebrando em caixas estreitas), espaçamento explícito número+rótulo, badges vivos `.has-pending`, estados vazios acolhedores e popovers `(i)` humanos nas abas secundárias (`Voz & Visão`, `Meus Cadernos`, `Aprovações`, `Arena Local`, `Model Hub` e `Laboratório`) + visibilidade clara do `HostResourceGovernor`.
+5. **Fix `last_task_at` em `routes/dashboard.rs`:** normalizar timestamps legados armazenados como inteiro Unix (`i64`) além de strings ISO-8601 em `sub_agent_sessions`.
+6. **Calibrações `A4` & `A8` (`souls_llm_local_arena`):**
+   - `A4`: recalibrar trilhas `Type 2` (HardEval) para eliminar empates artificiais de modelos `4B` (`96,3/96,1/96,3`) e validar piloto físico em 2 modelos `4B`.
+   - `A8`: registrar carga de GPU (`gpu_util_before_pct`, temperaturas e flag `HOST_BUSY_WARNING`) no `Type 1` e re-executar benchmark ocioso em `Aion` e `Dory`.
+7. **Bump Formal `0.9.8` & Build Release Duplo:** atualizar `Cargo.toml`, validar `CARGO_INCREMENTAL=0 cargo test --workspace` + `--test-threads=1` + `clippy -- -D warnings` e implantar em `%LOCALAPPDATA%\SoulsEngine\`.
+
+### 6.2 Bloco B — Refinamentos de Produto & Estúdio v2 (`v0.9.8` + Trilha `+1/+2`)
+1. **Estúdio UI v2 (`?studio=1` / `studio_overlay.js`):** captura de `tab` + `subtab` + `modal` + `ui_mode` por pino, `MutationObserver` para esconder/mostrar pinos instantaneamente na troca de aba/sub-aba, auto-save em `localStorage` resistente a `F5` e navegação direta ao clicar no pino no dock. Base oficial para as rodadas iterativas **`v0.9.8+1`, `+2`, ...** aba-a-aba guiadas pelo Arquiteto.
+2. **Filtro Fácil `Gratuitos ($0)` + Chip Vivo + Transparência `Raio-X do Score`:**
+   - Aba dedicada **`🎁 Gratuitos`** no Model Picker do Início e atalho no Command Deck;
+   - Chip vivo e clicável no card do Assistente mostrando `Ofertas` e `Gratuitos ($0)`;
+   - Filtros combináveis (`Gratuitos ($0)` / `Ofertas` + `Sem Retenção ZDR` + `Pesos Abertos`) e popover **"Raio-X do Score"** na Cloud Arena exibindo composição exata dos sub-benchmarks, preço normal vs. desconto, gateways e política de retenção/moderação.
+3. **Regra Permanente ("Documentação Oficial Primeiro"):** sempre consultar as documentações oficiais mais recentes e/ou código-fonte real das plataformas integradas antes de assumir comportamento externo.
+
+### 6.3 Bloco C — Dívidas Técnicas Pré-`v1.0` Preservadas (Fora desta Rodada)
+- **`A6` (`souls_anthropophagy`):** auditoria cruzada dedicada e revisão profunda com o Arquiteto em sessão exclusiva.
+- **Atualização futura `llama.cpp > b12144`:** destravar `dspark-32K-Paretrix-Balanced.gguf` (tensor `blk.0.attn_q_norm.weight`, upstream `#31985`).
+- **Higiene contínua de `__pycache__/*.pyc`:** manter adaptadores limpos para empacotamento público `v0.9.9`.
+- **Exercício contínuo da Escada de 5 Degraus no Hermes (`FEEDBACK-001/002/016`)** e **Validação ao vivo de Google OAuth logado** + **Pesquisa Profunda completa** em sessão interativa com conta real do operador.

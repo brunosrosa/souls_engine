@@ -1,7 +1,7 @@
 # SOULS_ENGINE_ROADMAP_NEXT_DELIVERIES.md — Roadmap Canônico de Entregas & Evolução Rumo à v1.0
 
 > **STATUS DO DOCUMENTO:** CANÔNICO & VINCULANTE (DOCS-AS-GUARDRAILS)
-> **VERSÃO CONSOLIDADA:** v0.9.6 (Dezembro/2026) ➔ Meta Final: v1.0.0 Real
+> **VERSÃO CONSOLIDADA:** v0.9.7+1 (Dezembro/2026) ➔ Em fechamento: **v0.9.8** (Base Estrutural + Trilha `+1/+2`) ➔ Meta Final: v1.0.0 Real
 > **ARQUITETURA:** 11 Crates Canônicas Bare-Metal (Rust/Tokio) • Loopback HTTP/SSE `127.0.0.1:9123`  
 > **SIMBIOSE:** Hermes Agent Desktop (Python 3.11) + Antigravity CLI + Web Dashboard SPA  
 > **SSOT DE DADOS:** `Z:\souls_engine\.souls_data\db\souls_memory.db` + `souls_anthropophagy.db` (FrankenSQLite STRICT WAL)
@@ -747,6 +747,9 @@ flowchart LR
 5. **Indicador Visual do `HostResourceGovernor` & Calibrações Pendentes (`A4` / `A8`):**
    * Exibição discreta em linguagem humana (sem jargão interno) do estado do governador de recursos do computador (`Quiet` / `Active` / `HeavyLoad` ➔ livre / ativo / ocupado), CPU/GPU/RAM em tempo real e tarefas em segundo plano represadas, consumindo os campos já entregues na `v0.9.7+1` via `/api/v1/telemetry`, `/api/v1/telemetry/stream` e `/api/v1/harness/overview`.
    * Fechamento das pendências analíticas registradas em `docs/planning/HERMES_BUGS_AND_FEEDBACKS.md`: calibração `A4` (`Type 2` HardEval) e re-execução ociosa de `A8` na Arena Local.
+6. **Cadência `v0.9.8` (Base Estrutural) ➔ `v0.9.8+1/+2` (Refinamentos Iterativos via `?studio=1`):**
+   * A entrega **`v0.9.8`** fecha toda a base estrutural: Estúdio UI v2 (multi-sub-aba + auto-save anti-`F5`), fatiamento `dashboard.js`, filtro `Gratuitos ($0)` + Raio-X do Score, correção da faixa *drag* e ícone Fantasminha no Hermes Desktop, passe uniforme de UX nas abas secundárias e calibrações `A4`/`A8`.
+   * Rodadas incrementais **`v0.9.8+1`, `v0.9.8+2`, ...** ficam reservadas para os polimentos aba-a-aba com os novos pacotes de pinos enviados pelo Arquiteto via `?studio=1` antes de iniciar a `v0.9.9` (excluindo `A6`, tratado em foco dedicado).
 
 ---
 

@@ -64,6 +64,7 @@ Antes de publicar qualquer título, subtítulo, tooltip ou estado vazio no Modo 
 - **Empilhamento em 2 Linhas (Zero `" • "` quebrando):** em boxes de estatística e subtítulos curtos, empilhar linha principal + linha secundária em vez de juntar duas métricas com `•` ou `/`.
 - **Respiro Numérico e Estado Vivo:** aplicar `gap` explícito entre número e rótulo; dar destaque cromático + pulso discreto em badges quando `count > 0` (`.has-pending`); reservar `3px` de folga vertical em containers com `hover: translateY(-1px)` para evitar corte da borda superior.
 - **Popovers `(i)` Úteis & Verdade Financeira:** todo `(i)` deve responder *o que é*, *para que serve* e *como age no dia a dia*; distinguir estimativa local heurística de gasto real de API.
+- **Documentação Oficial Primeiro (Imperativo Padrão):** antes de assumir comportamento de SDKs, navegadores, Electron, APIs ou extensões externas (ex.: Hermes Desktop `@hermes/plugin-sdk`, Chrome/Electron drag-regions, APIs cloud), consultar obrigatoriamente a documentação oficial mais recente e/ou o código-fonte real instalado no host.
 
 ### 5. Ciclo de Auditoria em 4 Dimensões (`docs/product/UX_AUDIT_MATRIX.md`)
 Nenhuma tela pode ser marcada como concluída sem passar pelas 4 dimensões:
