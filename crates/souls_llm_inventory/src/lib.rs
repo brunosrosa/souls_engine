@@ -43,8 +43,10 @@ pub use registry::{
     HuggingFaceModelItem, ModelRoleCategory, QuantizationVariant, RecommendedTriad,
 };
 pub use runtime_manager::{
-    check_latest_runtime_release, extract_zip_safe, get_runtime_status,
-    install_runtime_with_fallback, run_runtime_smoke_test, select_release_assets_for_backend,
-    GitHubReleaseAsset, GitHubReleaseEntry, LlamaCppReleasePlan, SelectedRuntimeAsset,
+    check_latest_runtime_release, evaluate_runtime_ab_qualification, extract_zip_safe,
+    get_runtime_status, install_runtime_with_fallback, run_runtime_smoke_test,
+    select_release_assets_for_backend, GitHubReleaseAsset, GitHubReleaseEntry,
+    LlamaCppReleasePlan, RuntimeAbMeasurement, RuntimeAbQualificationConfig, RuntimeAbVerdict,
+    SelectedRuntimeAsset,
 };
 pub use starter_packs::build_starter_pack;

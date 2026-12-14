@@ -729,6 +729,87 @@ async fn install_single_backend(
     Ok(get_runtime_status(runtime_dir, backend))
 }
 
+/// Throughput measurement captured during a bracketed `llama-bench` A/B run.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct RuntimeAbMeasurement {
+    /// Median prompt-processing throughput in tokens/sec.
+    pub prefill_tps: f64,
+    /// Median token-generation throughput in tokens/sec.
+    pub decode_tps: f64,
+}
+
+/// Thresholds governing deterministic A/B qualification of a candidate `llama.cpp` runtime.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct RuntimeAbQualificationConfig {
+    /// Maximum allowed drift (%) between control runs before/after the candidate run.
+    pub max_control_drift_pct: f64,
+    /// Maximum allowed decode (`tg`) regression (%) against the mean control baseline.
+    pub max_decode_regression_pct: f64,
+    /// Maximum allowed prefill (`pp`) regression (%) against the mean control baseline.
+    pub max_prefill_regression_pct: f64,
+}
+
+impl Default for RuntimeAbQualificationConfig {
+    fn default() -> Self {
+        Self {
+            max_control_drift_pct: 5.0,
+            max_decode_regression_pct: 3.0,
+            max_prefill_regression_pct: 3.0,
+        }
+    }
+}
+
+/// Deterministic qualification verdict for a candidate `llama.cpp` build.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum RuntimeAbVerdict {
+    Qualified,
+    RejectedPrefillRegression,
+    RejectedDecodeRegression,
+    InvalidControlDrift,
+    InvalidMeasurement,
+}
+
+/// Evaluates a bracketed (`ctl_before -> candidate -> ctl_after`) `llama.cpp` runtime A/B run.
+#[must_use]
+pub fn evaluate_runtime_ab_qualification(
+    ctl_before: &RuntimeAbMeasurement,
+    candidate: &RuntimeAbMeasurement,
+    ctl_after: &RuntimeAbMeasurement,
+    cfg: &RuntimeAbQualificationConfig,
+) -> RuntimeAbVerdict {
+    let valid = |m: &RuntimeAbMeasurement| {
+        m.prefill_tps.is_finite()
+            && m.decode_tps.is_finite()
+            && m.prefill_tps > 0.0
+            && m.decode_tps > 0.0
+    };
+    if !valid(ctl_before) || !valid(candidate) || !valid(ctl_after) {
+        return RuntimeAbVerdict::InvalidMeasurement;
+    }
+
+    let pp_drift_pct =
+        ((ctl_after.prefill_tps - ctl_before.prefill_tps).abs() / ctl_before.prefill_tps) * 100.0;
+    let tg_drift_pct =
+        ((ctl_after.decode_tps - ctl_before.decode_tps).abs() / ctl_before.decode_tps) * 100.0;
+    if pp_drift_pct > cfg.max_control_drift_pct || tg_drift_pct > cfg.max_control_drift_pct {
+        return RuntimeAbVerdict::InvalidControlDrift;
+    }
+
+    let mean_pp = (ctl_before.prefill_tps + ctl_after.prefill_tps) * 0.5;
+    let mean_tg = (ctl_before.decode_tps + ctl_after.decode_tps) * 0.5;
+    let pp_regression_pct = ((mean_pp - candidate.prefill_tps) / mean_pp) * 100.0;
+    let tg_regression_pct = ((mean_tg - candidate.decode_tps) / mean_tg) * 100.0;
+
+    if tg_regression_pct > cfg.max_decode_regression_pct {
+        return RuntimeAbVerdict::RejectedDecodeRegression;
+    }
+    if pp_regression_pct > cfg.max_prefill_regression_pct {
+        return RuntimeAbVerdict::RejectedPrefillRegression;
+    }
+
+    RuntimeAbVerdict::Qualified
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -825,5 +906,66 @@ mod tests {
         let out_evil = dir.path().join("out_evil");
         assert!(extract_zip_safe(&evil_zip_path, &out_evil).is_err());
         assert!(!dir.path().join("escape.txt").exists());
+    }
+
+    #[test]
+    fn test_runtime_ab_qualification_verdicts() {
+        let cfg = RuntimeAbQualificationConfig::default();
+        let ctl_before = RuntimeAbMeasurement {
+            prefill_tps: 4042.58,
+            decode_tps: 135.33,
+        };
+        let ctl_after = RuntimeAbMeasurement {
+            prefill_tps: 4085.44,
+            decode_tps: 132.68,
+        };
+
+        // 1. Qualified b12969 build
+        let cand_ok = RuntimeAbMeasurement {
+            prefill_tps: 4037.80,
+            decode_tps: 136.66,
+        };
+        assert_eq!(
+            evaluate_runtime_ab_qualification(&ctl_before, &cand_ok, &ctl_after, &cfg),
+            RuntimeAbVerdict::Qualified
+        );
+
+        // 2. Rejected decode regression (> 3%)
+        let cand_slow_decode = RuntimeAbMeasurement {
+            prefill_tps: 4050.0,
+            decode_tps: 120.0,
+        };
+        assert_eq!(
+            evaluate_runtime_ab_qualification(&ctl_before, &cand_slow_decode, &ctl_after, &cfg),
+            RuntimeAbVerdict::RejectedDecodeRegression
+        );
+
+        // 3. Rejected prefill regression (> 3%, e.g. b13269 -44% LFM3 prefill)
+        let cand_slow_prefill = RuntimeAbMeasurement {
+            prefill_tps: 2257.99,
+            decode_tps: 132.12,
+        };
+        assert_eq!(
+            evaluate_runtime_ab_qualification(&ctl_before, &cand_slow_prefill, &ctl_after, &cfg),
+            RuntimeAbVerdict::RejectedPrefillRegression
+        );
+
+        // 4. Invalid control drift (> 5%) and invalid measurement
+        let noisy_after = RuntimeAbMeasurement {
+            prefill_tps: 3500.0,
+            decode_tps: 110.0,
+        };
+        assert_eq!(
+            evaluate_runtime_ab_qualification(&ctl_before, &cand_ok, &noisy_after, &cfg),
+            RuntimeAbVerdict::InvalidControlDrift
+        );
+        let invalid = RuntimeAbMeasurement {
+            prefill_tps: 0.0,
+            decode_tps: 130.0,
+        };
+        assert_eq!(
+            evaluate_runtime_ab_qualification(&ctl_before, &invalid, &ctl_after, &cfg),
+            RuntimeAbVerdict::InvalidMeasurement
+        );
     }
 }
