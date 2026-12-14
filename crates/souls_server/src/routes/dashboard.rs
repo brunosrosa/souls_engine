@@ -831,7 +831,9 @@ async fn compute_telemetry_slow_payload(state: &AppState, vault_path: &str) -> V
         let task: String = row.get("task_description");
         let agent_id: String = row.get("agent_id");
         let tier: String = row.get("assigned_tier");
-        let created_at: Option<String> = row.try_get("created_at").ok();
+        let raw_str: Option<String> = row.try_get("created_at").ok();
+        let raw_int: Option<i64> = row.try_get("created_at").ok();
+        let created_at = normalize_sqlite_timestamp(raw_str, raw_int);
         (
             format!("{} ({})", task, agent_id),
             format!(
@@ -5591,6 +5593,35 @@ pub async fn soul_voice_handler(
     }))
 }
 
+/// Normalizes SQLite `created_at` values stored either as ISO/RFC3339 strings or legacy Unix epochs (s or ms).
+pub(crate) fn normalize_sqlite_timestamp(
+    raw_str: Option<String>,
+    raw_int: Option<i64>,
+) -> Option<String> {
+    if let Some(s) = raw_str {
+        let trimmed = s.trim();
+        if !trimmed.is_empty() {
+            if let Ok(epoch) = trimmed.parse::<i64>() {
+                return unix_epoch_to_rfc3339(epoch);
+            }
+            return Some(trimmed.to_string());
+        }
+    }
+    raw_int.and_then(unix_epoch_to_rfc3339)
+}
+
+fn unix_epoch_to_rfc3339(epoch: i64) -> Option<String> {
+    if epoch <= 0 {
+        return None;
+    }
+    let secs = if epoch > 10_000_000_000 {
+        epoch / 1000
+    } else {
+        epoch
+    };
+    chrono::DateTime::from_timestamp(secs, 0).map(|dt| dt.to_rfc3339())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -5744,6 +5775,20 @@ mod tests {
         assert_eq!(resp["voice"]["tone"], "calmo");
         assert_eq!(resp["voice"]["source"], "deterministic");
         assert!(!resp["voice"]["active_line"].as_str().unwrap_or("").is_empty());
+    }
+
+    #[test]
+    fn test_normalize_sqlite_timestamp_handles_iso_legacy_seconds_ms_and_none() {
+        assert_eq!(
+            normalize_sqlite_timestamp(Some("2026-12-13T18:00:00Z".to_string()), None).as_deref(),
+            Some("2026-12-13T18:00:00Z")
+        );
+        let from_sec = normalize_sqlite_timestamp(None, Some(1795465932)).unwrap();
+        assert!(from_sec.starts_with("2026-11-"));
+        let from_ms = normalize_sqlite_timestamp(Some("1795465932000".to_string()), None).unwrap();
+        assert_eq!(from_sec, from_ms);
+        assert_eq!(normalize_sqlite_timestamp(None, None), None);
+        assert_eq!(normalize_sqlite_timestamp(Some("   ".to_string()), Some(0)), None);
     }
 }
 

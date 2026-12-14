@@ -50,6 +50,14 @@ pub const DASHBOARD_HTML: &str = concat!(
     "\n",
     include_str!("scripts/dashboard.js"),
     "\n",
+    include_str!("scripts/local_models.js"),
+    "\n",
+    include_str!("scripts/cloud_arena.js"),
+    "\n",
+    include_str!("scripts/settings.js"),
+    "\n",
+    include_str!("scripts/subagents.js"),
+    "\n",
     include_str!("scripts/skills_hub.js"),
     "\n",
     include_str!("scripts/personas_hub.js"),
@@ -142,5 +150,11 @@ mod tests {
         let studio_js = include_str!("scripts/studio_overlay.js");
         assert!(studio_js.contains("souls-studio-copy-btn"));
         assert!(studio_js.contains("rel_x"));
+        assert!(studio_js.contains("resolveStudioContext"));
+        assert!(studio_js.contains("souls.studio_draft_v2"));
+        assert!(html.contains("function renderCloudRankedTable("));
+        assert!(html.contains("function fetchLocalModels("));
+        assert!(html.contains("function switchSettingsSubtab("));
+        assert!(html.contains("function fetchSubAgentSessions("));
     }
 }

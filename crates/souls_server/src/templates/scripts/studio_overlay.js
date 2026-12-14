@@ -21,6 +21,152 @@
     return (pane && pane.id) || (window.location.hash ? window.location.hash.replace('#', '') : 'tab-overview');
   }
 
+  function resolveOpenModalId() {
+    const backdrops = Array.from(document.querySelectorAll('.modal-backdrop, .modal-overlay'));
+    for (let i = backdrops.length - 1; i >= 0; i--) {
+      const el = backdrops[i];
+      if (!el.id || el.id.startsWith('souls-studio-')) continue;
+      if (el.classList.contains('active') || el.classList.contains('show') || el.classList.contains('is-open')) {
+        return el.id;
+      }
+      try {
+        const disp = getComputedStyle(el).display;
+        if (disp && disp !== 'none') return el.id;
+      } catch (_) {}
+    }
+    return null;
+  }
+
+  function resolveActiveSubtab(tabId) {
+    const tabEl = document.getElementById(tabId);
+    if (!tabEl) return null;
+    if (tabId === 'tab-settings') {
+      const pane = tabEl.querySelector('.settings-pane.active');
+      if (pane && pane.id) return pane.id;
+    }
+    if (tabId === 'tab-local') {
+      const btn = tabEl.querySelector('.subtabs-bar .subtab-btn.active');
+      if (btn && btn.id) return btn.id.replace(/^btn-subtab-/, '');
+    }
+    const dataSelectors = [
+      ['.subtab-btn.active[data-gh-view]', 'data-gh-view'],
+      ['.anthro-subnav-btn.active[data-anthro-subtab]', 'data-anthro-subtab'],
+      ['.subtab-btn.active[data-status]', 'data-status']
+    ];
+    for (let i = 0; i < dataSelectors.length; i++) {
+      const [sel, attr] = dataSelectors[i];
+      const match = tabEl.querySelector(sel);
+      if (match) return match.getAttribute(attr);
+    }
+    const activeSubBtn = tabEl.querySelector('.subtabs-bar .subtab-btn.active');
+    if (activeSubBtn) {
+      return activeSubBtn.id || (activeSubBtn.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 32) || null;
+    }
+    return null;
+  }
+
+  function resolveStudioContext() {
+    const tab = activeTabId();
+    return {
+      tab,
+      subtab: resolveActiveSubtab(tab),
+      modal: resolveOpenModalId(),
+      ui_mode: typeof window.getSoulsUiMode === 'function' ? window.getSoulsUiMode() : 'simple'
+    };
+  }
+
+  const STUDIO_DRAFT_KEY = 'souls.studio_draft_v2';
+
+  function saveDraftToStorage() {
+    try {
+      const notesEl = document.getElementById('souls-studio-notes');
+      const draft = {
+        pinSeq: state.pinSeq,
+        pins: state.pins.map((p) => ({
+          id: p.id,
+          tab: p.tab,
+          subtab: p.subtab || null,
+          modal: p.modal || null,
+          ui_mode: p.ui_mode || 'simple',
+          selector: p.selector,
+          text_preview: p.text_preview,
+          note: p.note,
+          rect: p.rect || null,
+          anchor: p.anchor || null
+        })),
+        reorders: state.reorders,
+        text_edits: Array.from(state.textEdits.entries()),
+        notes: notesEl ? notesEl.value : '',
+        saved_at_utc: new Date().toISOString()
+      };
+      localStorage.setItem(STUDIO_DRAFT_KEY, JSON.stringify(draft));
+    } catch (_) {}
+  }
+
+  function restoreDraftFromStorage() {
+    try {
+      const raw = localStorage.getItem(STUDIO_DRAFT_KEY);
+      if (!raw) return;
+      const draft = JSON.parse(raw);
+      if (!draft || typeof draft !== 'object') return;
+      if (Array.isArray(draft.pins)) {
+        state.pins = draft.pins.map((p) => Object.assign({}, p, { element: null }));
+      }
+      if (typeof draft.pinSeq === 'number' && draft.pinSeq >= 1) {
+        state.pinSeq = draft.pinSeq;
+      }
+      if (Array.isArray(draft.reorders)) {
+        state.reorders = draft.reorders;
+      }
+      if (Array.isArray(draft.text_edits)) {
+        state.textEdits = new Map(draft.text_edits);
+      }
+      const notesEl = document.getElementById('souls-studio-notes');
+      if (notesEl && typeof draft.notes === 'string') {
+        notesEl.value = draft.notes;
+      }
+    } catch (_) {}
+  }
+
+  function formatPinContextBadge(p) {
+    const tabShort = String(p.tab || '').replace(/^tab-/, '');
+    const parts = [tabShort];
+    if (p.subtab) parts.push(String(p.subtab).replace(/^subtab-/, ''));
+    if (p.modal) parts.push('modal');
+    return parts.filter(Boolean).join(' › ');
+  }
+
+  function navigateToPinContext(pin) {
+    if (!pin) return;
+    const ctx = resolveStudioContext();
+    if (pin.tab && pin.tab !== ctx.tab && typeof window.switchTab === 'function') {
+      window.switchTab(pin.tab);
+    }
+    if (pin.subtab) {
+      if (pin.tab === 'tab-settings' && typeof window.switchSettingsSubtab === 'function') {
+        window.switchSettingsSubtab(pin.subtab);
+      } else if (pin.tab === 'tab-local' && typeof window.switchLocalSubtab === 'function') {
+        window.switchLocalSubtab(pin.subtab);
+      } else {
+        const subBtn = document.getElementById(pin.subtab)
+          || document.querySelector(`#${CSS.escape(pin.tab)} [data-gh-view="${CSS.escape(pin.subtab)}"]`)
+          || document.querySelector(`#${CSS.escape(pin.tab)} [data-anthro-subtab="${CSS.escape(pin.subtab)}"]`)
+          || document.querySelector(`#${CSS.escape(pin.tab)} [data-status="${CSS.escape(pin.subtab)}"]`);
+        if (subBtn && typeof subBtn.click === 'function') subBtn.click();
+      }
+    }
+    setTimeout(() => {
+      const target = (pin.element && document.body.contains(pin.element))
+        ? pin.element
+        : document.querySelector(pin.selector);
+      if (target) {
+        pin.element = target;
+        target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+      renderPins();
+    }, 80);
+  }
+
   function computeSelector(el) {
     if (!el || el.nodeType !== 1) return '';
     if (el.id) return '#' + el.id;
@@ -397,6 +543,11 @@
       saveBtn.addEventListener('click', saveSnapshot);
     }
 
+    const notesEl = document.getElementById('souls-studio-notes');
+    if (notesEl) {
+      notesEl.addEventListener('input', saveDraftToStorage);
+    }
+
     const pinList = document.getElementById('souls-studio-pin-list');
     if (pinList) {
       pinList.addEventListener('click', (e) => {
@@ -404,6 +555,7 @@
         if (rmBtn) {
           const pid = Number(rmBtn.getAttribute('data-pin-remove'));
           state.pins = state.pins.filter(p => p.id !== pid);
+          saveDraftToStorage();
           renderPins();
           renderDock();
           return;
@@ -412,8 +564,8 @@
         if (goBtn) {
           const pid = Number(goBtn.getAttribute('data-pin-focus'));
           const pin = state.pins.find(p => p.id === pid);
-          if (pin && pin.element && document.body.contains(pin.element)) {
-            pin.element.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          if (pin) {
+            navigateToPinContext(pin);
           }
         }
       });
@@ -489,8 +641,11 @@
         listEl.innerHTML = state.pins.map((p) => `
           <div class="souls-studio-list-item">
             <button type="button" data-pin-focus="${p.id}" style="background:none;border:none;color:inherit;text-align:left;cursor:pointer;flex:1;min-width:0;padding:0;">
-              <strong style="color:#d89b52;">#${p.id}</strong>
-              <span style="color:#f3f1ec;"> ${esc(p.note || p.text_preview || p.selector)}</span>
+              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:2px;">
+                <strong style="color:#d89b52;">#${p.id}</strong>
+                <span style="font-size:10px;padding:1px 5px;border-radius:4px;background:rgba(103,184,205,0.14);color:#67b8cd;">${esc(formatPinContextBadge(p))}</span>
+              </div>
+              <div style="color:#f3f1ec;">${esc(p.note || p.text_preview || p.selector)}</div>
               <div style="font-size:10px;color:#8a867f;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(p.selector)}</div>
             </button>
             <button type="button" class="souls-studio-icon-btn" data-pin-remove="${p.id}" title="Remover pino">×</button>
@@ -508,15 +663,26 @@
     const layer = document.getElementById('souls-studio-pin-layer');
     if (!layer) return;
     layer.innerHTML = '';
-    const currentTab = activeTabId();
+    const ctx = resolveStudioContext();
     state.pins.forEach((pin) => {
-      if (pin.tab !== currentTab) return;
+      if (pin.tab !== ctx.tab) return;
+      if (pin.subtab && ctx.subtab && pin.subtab !== ctx.subtab) return;
+      if (ctx.modal) {
+        if (pin.modal !== ctx.modal) return;
+      } else if (pin.modal) {
+        return;
+      }
       const target = (pin.element && document.body.contains(pin.element))
         ? pin.element
         : document.querySelector(pin.selector);
       if (!target) return;
+      pin.element = target;
       const r = target.getBoundingClientRect();
       if (r.width === 0 && r.height === 0) return;
+      try {
+        const st = getComputedStyle(target);
+        if (st.visibility === 'hidden' || st.display === 'none') return;
+      } catch (_) {}
 
       const anchor = pin.anchor && typeof pin.anchor.rel_x === 'number' && typeof pin.anchor.rel_y === 'number'
         ? pin.anchor
@@ -567,6 +733,7 @@
               w: Math.round(tr.width),
               h: Math.round(tr.height)
             };
+            saveDraftToStorage();
             setTimeout(() => { dragged = false; }, 0);
           }
         };
@@ -667,9 +834,13 @@
         existingPin.rect = rect;
         if (!existingPin.anchor) existingPin.anchor = pendingAnchor;
       } else {
+        const ctxNow = resolveStudioContext();
         state.pins.push({
           id: state.pinSeq++,
-          tab: activeTabId(),
+          tab: ctxNow.tab,
+          subtab: ctxNow.subtab,
+          modal: ctxNow.modal,
+          ui_mode: ctxNow.ui_mode,
           selector,
           text_preview: previewText,
           note,
@@ -678,6 +849,7 @@
           element: targetEl
         });
       }
+      saveDraftToStorage();
       closeModal();
       renderPins();
       renderDock();
@@ -737,13 +909,16 @@
       parent.insertBefore(children[toIdx], block);
     }
 
+    const ctxNow = resolveStudioContext();
     state.reorders.push({
-      tab: activeTabId(),
+      tab: ctxNow.tab,
+      subtab: ctxNow.subtab,
       selector: computeSelector(block),
       from_index: fromIdx,
       to_index: toIdx,
       label: (block.innerText || '').trim().replace(/\s+/g, ' ').slice(0, 60)
     });
+    saveDraftToStorage();
     positionMoveBar(block);
     renderPins();
     renderDock();
@@ -794,8 +969,10 @@
       target.removeAttribute('contenteditable');
       const after = (target.textContent || '').trim();
       if (after !== originalBefore) {
+        const ctxNow = resolveStudioContext();
         state.textEdits.set(selector, {
-          tab: activeTabId(),
+          tab: ctxNow.tab,
+          subtab: ctxNow.subtab,
           selector,
           before: originalBefore,
           after
@@ -804,6 +981,7 @@
         target.classList.remove('souls-studio-edited-text');
         state.textEdits.delete(selector);
       }
+      saveDraftToStorage();
       renderDock();
       target.removeEventListener('blur', commitEdit);
       target.removeEventListener('keydown', onKey);
@@ -857,13 +1035,16 @@
       parent.insertBefore(src, target);
     }
 
+    const ctxNow = resolveStudioContext();
     state.reorders.push({
-      tab: activeTabId(),
+      tab: ctxNow.tab,
+      subtab: ctxNow.subtab,
       selector: computeSelector(src),
       from_index: fromIdx,
       to_index: toIdx,
       label: (src.innerText || '').trim().replace(/\s+/g, ' ').slice(0, 60)
     });
+    saveDraftToStorage();
     selectMoveBlock(src);
     renderPins();
     renderDock();
@@ -878,9 +1059,13 @@
 
   function buildSnapshotPayload() {
     const notesEl = document.getElementById('souls-studio-notes');
+    const ctxNow = resolveStudioContext();
     return {
-      active_tab: activeTabId(),
-      ui_mode: typeof window.getSoulsUiMode === 'function' ? window.getSoulsUiMode() : 'simple',
+      schema_version: 2,
+      active_tab: ctxNow.tab,
+      active_subtab: ctxNow.subtab,
+      active_modal: ctxNow.modal,
+      ui_mode: ctxNow.ui_mode,
       viewport: {
         width: window.innerWidth,
         height: window.innerHeight
@@ -890,6 +1075,9 @@
       pins: state.pins.map((p) => ({
         id: p.id,
         tab: p.tab,
+        subtab: p.subtab || null,
+        modal: p.modal || null,
+        ui_mode: p.ui_mode || 'simple',
         selector: p.selector,
         text_preview: p.text_preview,
         note: p.note,
@@ -976,10 +1164,24 @@
     state.pinSeq = 1;
     state.reorders = [];
     state.textEdits.clear();
+    const notesEl = document.getElementById('souls-studio-notes');
+    if (notesEl) notesEl.value = '';
+    try { localStorage.removeItem(STUDIO_DRAFT_KEY); } catch (_) {}
     document.querySelectorAll('.souls-studio-edited-text').forEach((el) => el.classList.remove('souls-studio-edited-text'));
     clearMoveSelection();
     renderPins();
     renderDock();
+  }
+
+  let studioDomObserver = null;
+  let studioRenderRafPending = false;
+  function schedulePinsRefresh() {
+    if (studioRenderRafPending || !state.isOpen) return;
+    studioRenderRafPending = true;
+    requestAnimationFrame(() => {
+      studioRenderRafPending = false;
+      renderPins();
+    });
   }
 
   function openStudio() {
@@ -993,6 +1195,7 @@
     }
     injectStyles();
     createDom();
+    restoreDraftFromStorage();
     state.isOpen = true;
     document.addEventListener('click', handleDocumentClick, true);
     document.addEventListener('dblclick', handleDocumentDblClick, true);
@@ -1000,8 +1203,24 @@
     document.addEventListener('dragover', handleDragOver, true);
     document.addEventListener('drop', handleDrop, true);
     document.addEventListener('keydown', handleGlobalEscape, false);
-    window.addEventListener('scroll', renderPins, true);
-    window.addEventListener('resize', renderPins, true);
+    window.addEventListener('scroll', schedulePinsRefresh, true);
+    window.addEventListener('resize', schedulePinsRefresh, true);
+    window.addEventListener('hashchange', schedulePinsRefresh);
+    if (typeof MutationObserver !== 'undefined' && !studioDomObserver) {
+      studioDomObserver = new MutationObserver((mutations) => {
+        for (let i = 0; i < mutations.length; i++) {
+          const m = mutations[i];
+          if (m.target && isStudioEl(m.target)) continue;
+          schedulePinsRefresh();
+          break;
+        }
+      });
+      studioDomObserver.observe(document.body, {
+        attributes: true,
+        attributeFilter: ['class', 'style', 'hidden'],
+        subtree: true
+      });
+    }
     renderPins();
     renderDock();
   }
@@ -1010,14 +1229,19 @@
     if (!state.isOpen) return;
     state.isOpen = false;
     clearMoveSelection();
+    if (studioDomObserver) {
+      studioDomObserver.disconnect();
+      studioDomObserver = null;
+    }
     document.removeEventListener('click', handleDocumentClick, true);
     document.removeEventListener('dblclick', handleDocumentDblClick, true);
     document.removeEventListener('dragstart', handleDragStart, true);
     document.removeEventListener('dragover', handleDragOver, true);
     document.removeEventListener('drop', handleDrop, true);
     document.removeEventListener('keydown', handleGlobalEscape, false);
-    window.removeEventListener('scroll', renderPins, true);
-    window.removeEventListener('resize', renderPins, true);
+    window.removeEventListener('scroll', schedulePinsRefresh, true);
+    window.removeEventListener('resize', schedulePinsRefresh, true);
+    window.removeEventListener('hashchange', schedulePinsRefresh);
     document.getElementById('souls-studio-dock')?.remove();
     document.getElementById('souls-studio-pin-layer')?.remove();
     document.getElementById('souls-studio-move-bar')?.remove();
