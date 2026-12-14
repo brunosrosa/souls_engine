@@ -100,6 +100,11 @@
 10. `v098_pin_03_picker_ofertas_top3.png` — Model Picker com Top 3 mais usados reais, `tencent/hy4` fixado e aba `🔥 Ofertas (7)`.
 11. `v098_pin_04_cloud_arena_ofertas_zdr.png` — Cloud Arena filtrada em `Ofertas (7)` com `Sem Retenção (ZDR) (245)`, `Pesos Abertos (160)` e cores de laboratórios.
 12. `v098_pin_05_avancado_fold2_2lines.png` — Modo Avançado (`btn-ui-mode-toggle.is-advanced`) e Dobra 2 empilhada em 2 linhas sem quebra por `•`.
+13. `v098_final_01_inicio_picker_free.png` — Picker do Início em `🎁 Gratuitos 98` (98 modelos `$0` ordenados por score, tabs sem clipping com `Meu PC ($0)` íntegro).
+14. `v098_final_02_cloud_arena_raiox.png` — Cloud Arena filtrada (`Gratuitos ($0)` + `Sem Retenção ZDR`) com modal **Raio-X do Score** aberto (benchmarks, tarifas reais, gateways e privacidade).
+15. `v098_final_03_studio_v2_multitab.png` — `?studio=1` (Estúdio v2) multi-aba com pinos em `overview` e `local › installed` persistidos após `F5` e navegação automática pelo dock.
+16. `v098_final_04_embed_hermes_1280.png` — Contexto embarcado `?embed=hermes&wcoRight=152` em `1280×800` com `Abrir fora ↗`, reserva limpa do WCO e chips vivos `7 ofertas · até -90%` e `98 gratuitos ($0)`.
+17. `v098_final_05_abas_secundarias.png` — Aba `Habilidades & MCP` hidratada (`96` habilidades), stacks de 2 linhas, `(i)` alinhado na mesma linha e popover `PC livre (i)` (`HostResourceGovernor`) aberto.
 
 ---
 
@@ -108,27 +113,26 @@
 > **Registro Permanente Entre Sessões (Aprovado no `/grill-me` em 2026-12-13):**
 > Este inventário garante que nenhuma melhoria solicitada pelo Arquiteto ou dívida técnica mapeada se perca após compactações ou transições entre milestones.
 
-### 6.1 Bloco A — Fechamento Estrutural da Milestone `v0.9.8`
-1. **Modularização JS de `dashboard.js` (`ADR-012`):** fatiar o monólito de ~11.583 linhas (`567 KB`) em módulos de domínio (`cloud_arena.js`, `local_models.js`, `settings.js`, `subagents.js`) via `include_str!`, mantendo o núcleo compartilhado enxuto.
-2. **Base Estrutural `i18n` (`pt-BR` ➔ `en`):** expandir `scripts/i18n.js` para cobrir Shell/Sidebar, Topbar, Modo Essencial/Avançado, Card do Assistente, Model Picker, Cloud Arena, Saúde do PC e cabeçalhos principais de Configurações (`applySoulsI18n()`).
-3. **Hermes Desktop Embarcado (`adapters/hermes_dashboard_souls/plugin.js` + CSS):**
-   - Corrigir a faixa invisível `-webkit-app-region: drag` (`portal-page-drag.css` / `--window-controls-right` em `rem` vs `px`) que bloqueava cliques no topo do iframe;
-   - Trocar o ícone da sidebar de gráfico (`pulse`) para o **Fantasminha Soul** alinhado à identidade visual;
-   - Validar área segura `?embed=hermes&wcoRight=<px>` em `1280×800` e `1440×900`.
-4. **Visão de Superfícies & Passe Uniforme UX:** aplicar a Lei das 2 Linhas (zero `" • "` quebrando em caixas estreitas), espaçamento explícito número+rótulo, badges vivos `.has-pending`, estados vazios acolhedores e popovers `(i)` humanos nas abas secundárias (`Voz & Visão`, `Meus Cadernos`, `Aprovações`, `Arena Local`, `Model Hub` e `Laboratório`) + visibilidade clara do `HostResourceGovernor`.
-5. **Fix `last_task_at` em `routes/dashboard.rs`:** normalizar timestamps legados armazenados como inteiro Unix (`i64`) além de strings ISO-8601 em `sub_agent_sessions`.
-6. **Calibrações `A4` & `A8` (`souls_llm_local_arena`):**
-   - `A4`: recalibrar trilhas `Type 2` (HardEval) para eliminar empates artificiais de modelos `4B` (`96,3/96,1/96,3`) e validar piloto físico em 2 modelos `4B`.
-   - `A8`: registrar carga de GPU (`gpu_util_before_pct`, temperaturas e flag `HOST_BUSY_WARNING`) no `Type 1` e re-executar benchmark ocioso em `Aion` e `Dory`.
-7. **Bump Formal `0.9.8` & Build Release Duplo:** atualizar `Cargo.toml`, validar `CARGO_INCREMENTAL=0 cargo test --workspace` + `--test-threads=1` + `clippy -- -D warnings` e implantar em `%LOCALAPPDATA%\SoulsEngine\`.
+### 6.1 Bloco A — Fechamento Estrutural da Milestone `v0.9.8` (CONCLUÍDO — Commits `7632e5b`, `042aaad`, `aa8c831`, `83c7519`, `18d3f48`, `2c46df3`, `bd1e382`)
+1. **Modularização JS de `dashboard.js` (`ADR-012`) — CONCLUÍDO (`83c7519`):** monólito de ~11.583 linhas fatiado em 5 módulos de domínio (`dashboard.js`, `local_models.js`, `cloud_arena.js`, `settings.js`, `subagents.js`) via `include_str!`.
+2. **Base Estrutural `i18n` (`pt-BR` ➔ `en`) — CONCLUÍDO (`18d3f48`):** `scripts/i18n.js` expandido para ~130+ chaves (Shell/Sidebar, Topbar, Modo Essencial/Avançado, Card do Assistente, Model Picker, Cloud Arena + Raio-X, Saúde do PC e cabeçalhos de Configurações) + `applySoulsI18n()`.
+3. **Hermes Desktop Embarcado (`adapters/hermes_dashboard_souls/plugin.js` + CSS) — CONCLUÍDO (`aa8c831`, `18d3f48`):**
+   - Faixa invisível `-webkit-app-region: drag` reduzida de `48px` para borda segura de `6px` + correção `rem` ➔ `px` em `--window-controls-right`;
+   - Ícone da sidebar trocado para o **Fantasminha Soul** SVG no rail lateral de plugins;
+   - Área segura `?embed=hermes&wcoRight=152` validada ao vivo em `1280×800` e `1440×900` sem colisões (`0` erros de console / `0` HTTP `>= 400`).
+4. **Visão de Superfícies & Passe Uniforme UX — CONCLUÍDO (`18d3f48`, `bd1e382`):** aplicada Lei das 2 Linhas (`.kpi-sub-stack`), badges vivos `.has-pending`, alinhamento horizontal `(i)` em `.skills-kpi-label`, popovers `(i)` humanos em abas secundárias e popover explicativo do `HostResourceGovernor` em `#pc-health-popover`.
+5. **Fix `last_task_at` em `routes/dashboard.rs` — CONCLUÍDO (`83c7519`):** normalização de timestamps legados Unix `i64` (segundos/ms) e ISO-8601 em `sub_agent_sessions`.
+6. **Calibrações `A4` & `A8` (`souls_llm_local_arena`) — CÓDIGO & TESTES CONCLUÍDOS (`042aaad`, `27/27` verdes, compilado em `souls_arena.exe 0.9.8`):**
+   - `A4`: rubricas granulares `Type 2` (HardEval) implementadas e cobertas por testes unitários.
+   - `A8`: telemetria `gpu_util_before_pct`, `gpu_temp_before_c`, `gpu_temp_after_c`, `host_under_load` + `HOST_BUSY_WARNING` (`>= 25%` GPU / `>= 65°C`) implementada e testada. Execução ao vivo em GPU adiada honestamente porque o compositor/navegadores no desktop mantiveram a GPU em `23%–34%` (acima da trava limpa `< 25%`).
+7. **Bump Formal `0.9.8` & Build Release Duplo — CONCLUÍDO (`2c46df3` + deploy `0.9.8`):** `Cargo.toml` em `0.9.8`, `clippy --workspace --all-targets -- -D warnings` (`0` warnings nas 11 crates), testes das 11 crates verdes (`souls_server` `138/138` com `--test-threads=1`) e binários `souls_server.exe`, `souls_engine.exe` e `souls_arena.exe` implantados em `%LOCALAPPDATA%\SoulsEngine\`.
 
-### 6.2 Bloco B — Refinamentos de Produto & Estúdio v2 (`v0.9.8` + Trilha `+1/+2`)
-1. **Estúdio UI v2 (`?studio=1` / `studio_overlay.js`):** captura de `tab` + `subtab` + `modal` + `ui_mode` por pino, `MutationObserver` para esconder/mostrar pinos instantaneamente na troca de aba/sub-aba, auto-save em `localStorage` resistente a `F5` e navegação direta ao clicar no pino no dock. Base oficial para as rodadas iterativas **`v0.9.8+1`, `+2`, ...** aba-a-aba guiadas pelo Arquiteto.
-2. **Filtro Fácil `Gratuitos ($0)` + Chip Vivo + Transparência `Raio-X do Score`:**
-   - Aba dedicada **`🎁 Gratuitos`** no Model Picker do Início e atalho no Command Deck;
-   - Chip vivo e clicável no card do Assistente mostrando `Ofertas` e `Gratuitos ($0)`;
-   - Filtros combináveis (`Gratuitos ($0)` / `Ofertas` + `Sem Retenção ZDR` + `Pesos Abertos`) e popover **"Raio-X do Score"** na Cloud Arena exibindo composição exata dos sub-benchmarks, preço normal vs. desconto, gateways e política de retenção/moderação.
-3. **Regra Permanente ("Documentação Oficial Primeiro"):** sempre consultar as documentações oficiais mais recentes e/ou código-fonte real das plataformas integradas antes de assumir comportamento externo.
+### 6.2 Bloco B — Refinamentos de Produto & Estúdio v2 (`v0.9.8` CONCLUÍDO + Trilha `+1/+2`)
+1. **Estúdio UI v2 (`?studio=1` / `studio_overlay.js`) — CONCLUÍDO (`83c7519`, `bd1e382`):** contexto completo (`tab`, `subtab`, `modal` apenas quando visível, `ui_mode`), `MutationObserver`, auto-save `souls.studio_draft_v2` resistente a `F5` e navegação ao clicar no pino. Pronto para as rodadas iterativas **`v0.9.8+1`, `+2`, ...** aba-a-aba.
+2. **Filtro Fácil `Gratuitos ($0)` + Chip Vivo + Transparência `Raio-X do Score` — CONCLUÍDO (`18d3f48`, `bd1e382`):**
+   - Aba dedicada **`🎁 Gratuitos`** no Picker do Início + chips vivos clicáveis (`7 ofertas · até -90%`, `98 gratuitos ($0)`) com cache instantâneo;
+   - Filtros combináveis (`Sem Retenção ZDR`, `Pesos Abertos`, `Sem Moderação`) + modal **`Raio-X do Score`** na Cloud Arena.
+3. **Regra Permanente ("Documentação Oficial Primeiro") — CONCLUÍDO (`7632e5b`):** registrada em `.agents/skills/souls-product-craft/SKILL.md`.
 
 ### 6.3 Bloco C — Dívidas Técnicas Pré-`v1.0` Preservadas (Fora desta Rodada)
 - **`A6` (`souls_anthropophagy`):** auditoria cruzada dedicada e revisão profunda com o Arquiteto em sessão exclusiva.

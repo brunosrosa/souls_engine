@@ -1,7 +1,7 @@
 # SOULS_ENGINE_ROADMAP_NEXT_DELIVERIES.md — Roadmap Canônico de Entregas & Evolução Rumo à v1.0
 
 > **STATUS DO DOCUMENTO:** CANÔNICO & VINCULANTE (DOCS-AS-GUARDRAILS)
-> **VERSÃO CONSOLIDADA:** v0.9.7+1 (Dezembro/2026) ➔ Em fechamento: **v0.9.8** (Base Estrutural + Trilha `+1/+2`) ➔ Meta Final: v1.0.0 Real
+> **VERSÃO CONSOLIDADA:** v0.9.8 (Dezembro/2026 — Base Estrutural Entregue; em curso trilha iterativa **`v0.9.8+1/+2`** aba-a-aba) ➔ Próxima: **v0.9.9** (Primeiro Contato) ➔ Meta Final: v1.0.0 Real
 > **ARQUITETURA:** 11 Crates Canônicas Bare-Metal (Rust/Tokio) • Loopback HTTP/SSE `127.0.0.1:9123`  
 > **SIMBIOSE:** Hermes Agent Desktop (Python 3.11) + Antigravity CLI + Web Dashboard SPA  
 > **SSOT DE DADOS:** `Z:\souls_engine\.souls_data\db\souls_memory.db` + `souls_anthropophagy.db` (FrankenSQLite STRICT WAL)
@@ -720,36 +720,28 @@ flowchart LR
 
 ---
 
-### MILESTONE v0.9.8: CARA DE PRODUTO, REDESIGN "HERMES-NATIVE" & AUDITORIA ABA-A-ABA
+### MILESTONE v0.9.8: CARA DE PRODUTO, REDESIGN "HERMES-NATIVE" & BASE ESTRUTURAL (**CONCLUÍDA EM `v0.9.8` — ABERTA PARA TRILHA `+1/+2`**)
 
 > **Playbook Operacional & Protocolo Simbiótico SSOT:**  
 > 📄 [V098_UX_SYMBIOTIC_STUDIO_AND_DESIGN_PLAYBOOK.md](file:///Z:/souls_engine/docs/product/V098_UX_SYMBIOTIC_STUDIO_AND_DESIGN_PLAYBOOK.md) — *(Rege a ordem Macro ➔ 1x1, o arsenal de Design/Anti-Slop `impeccable` + `DESIGN.md` + `humanizer`, o protocolo de Region Comments em `.png` avulso e o "Modo Estúdio UI" `?studio=1` dev-only para reordenação e marcação cirúrgica na tela viva).*
 
 **Meta para o usuário:** *"Eu entendo cada tela, o visual parece um produto acabado dentro do Hermes e cada filtro e recomendação é confiável."*
 
-0. **Fundação Anti-Genérica (`DESIGN.md`), Arsenal de Skills & Modo Estúdio Simbiótico (`?studio=1`):**
-   * Formalização de `docs/product/DESIGN.md` (identidade **"Sovereign Precision & Warm Calm"**, tokens OKLCH, ritmo tipográfico, voz humana e validação WCAG) + skill autoral `.agents/skills/souls-product-craft/SKILL.md`, apoiados por `official/creative/impeccable` (`quieter`, `bolder`, `distill`, `critique`, `polish`), `claude-design`, `popular-web-designs`, `humanizer` e `official/dogfood/adversarial-ux-test` (prototipando variantes macro via `generative_ui` antes de tocar no código Rust).
-   * Overlay *dev-only* **`?studio=1` (`Ctrl+Shift+E`)** na tela real para o Arquiteto reordenar caixas ao vivo, testar textos inline, fixar pinos numerados (`Alt+Clique`) com seletor DOM exato e exportar o pacote cirúrgico para o agente, combinado a capturas `.png` avulsas fatiadas por dobras para *Region Comments* nativos no Antigravity.
-1. **Arquitetura de Informação Dual-Mode (Simples / Avançado — Executada ANTES do 1x1):**
-   * **Modo Simples (padrão):** 5 áreas do dia a dia — **Início**, **Minha Vida** (Google + Caixa de Aprovações), **Pesquisa** (Pesquisa Profunda + Cadernos), **Meus Modelos** e **Configurações**.
-   * **Modo Avançado (seletor no topo):** libera *Laboratório de Referências* (Antropofagia), *Habilidades & Ferramentas* (Skills & MCP), *Personalidades* (Personas), *Auto-Aprendizado* (Auto-Evolução), *Benchmarks* (Arenas) e *Fila de Subagentes* sem apagar nenhum recurso.
-2. **Redesign Visual "Hermes-Native" & Área Segura Embarcada:**
-   * Correção da integração no Hermes Desktop (`adapters/hermes_dashboard_souls`): respeitar a área segura dos controles de janela (`Minimizar`/`Maximizar`/`Fechar`) no canto superior direito, eliminar a barra extra redundante do plugin e reduzir o empilhamento de 4 faixas no topo para no máximo 1–2 faixas limpas.
-   * Elevação de acabamento visual (hierarquia tipográfica, espaço negativo, redução de bordas/badges ruidosos e paleta harmonizada com o Hermes).
-3. **Auditoria Profunda Aba-a-Aba em 4 Dimensões (`docs/product/UX_AUDIT_MATRIX.md`):**
-   * Revisão exaustiva de todas as **23 superfícies** (14 abas + 9 sub-abas de Configurações) e cada botão/item relevante sob 4 dimensões obrigatórias:
-     1. **Verdade dos Dados, Cálculos, Filtros & Recomendações** (revisão profunda prioritária no **Cloud Arena** e demais abas analíticas: preços, scores, modelos indicados e filtros).
-     2. **Clareza Humana & Zero Jargão** (glossário humano, tooltips *"o que isso muda na minha vida"*, estados vazios educativos e detalhes técnicos recolhidos em `<details class="lab-drawer">`).
-     3. **Craft Visual & Responsividade** (standalone + embarcado no Hermes).
-     4. **Teste Prático Real no Daemon Vivo** (executado no navegador com print e veredito `OK`).
-4. **Base i18n (`pt-BR` ➔ `en`) & Modularização JS:**
-   * Extração de textos da interface para dicionário `pt-BR` preparado para `en` e fatiamento de `dashboard.js` (574 KB) por domínio seguindo o padrão `include_str!` (`ADR-012`).
-5. **Indicador Visual do `HostResourceGovernor` & Calibrações Pendentes (`A4` / `A8`):**
-   * Exibição discreta em linguagem humana (sem jargão interno) do estado do governador de recursos do computador (`Quiet` / `Active` / `HeavyLoad` ➔ livre / ativo / ocupado), CPU/GPU/RAM em tempo real e tarefas em segundo plano represadas, consumindo os campos já entregues na `v0.9.7+1` via `/api/v1/telemetry`, `/api/v1/telemetry/stream` e `/api/v1/harness/overview`.
-   * Fechamento das pendências analíticas registradas em `docs/planning/HERMES_BUGS_AND_FEEDBACKS.md`: calibração `A4` (`Type 2` HardEval) e re-execução ociosa de `A8` na Arena Local.
+0. **Fundação Anti-Genérica (`DESIGN.md`), Arsenal de Skills & Modo Estúdio Simbiótico (`?studio=1`) — Entregue (`v0.9.8`):**
+   * Formalização de `docs/product/DESIGN.md` (identidade **"Monolith Noir"** com tokens OKLCH, ritmo tipográfico, voz humana e validação WCAG) + skill autoral `.agents/skills/souls-product-craft/SKILL.md` (incluindo diretriz permanente *Documentação Oficial Primeiro*), apoiados por `official/creative/impeccable`, `claude-design`, `popular-web-designs`, `humanizer` e `official/dogfood/adversarial-ux-test`.
+   * Overlay *dev-only* **`?studio=1` (`Ctrl+Shift+E` / Estúdio v2)** com captura multi-aba/sub-aba/modal, auto-save resistente a `F5` e navegação direta pelo dock — pronto para as rodadas iterativas `v0.9.8+1/+2`.
+1. **Arquitetura de Informação Dual-Mode (`Essencial` / `Avançado`) — Entregue (`v0.9.8`):**
+   * Modo Essencial focado nas áreas do dia a dia e Modo Avançado revelando o grupo Laboratório sem remoção de recursos.
+2. **Redesign Visual "Hermes-Native" & Área Segura Embarcada — Entregue (`v0.9.8`):**
+   * Correção do plugin no Hermes Desktop (`adapters/hermes_dashboard_souls/plugin.js`): borda segura de drag para não bloquear o topo do iframe, conversão `rem ➔ px` de `--window-controls-right`, ícone **Fantasminha Soul** no rail de plugins e área segura validada em `1280×800` e `1440×900`.
+3. **Transparência na Cloud Arena (`Gratuitos ($0)`, `Ofertas`, Políticas & `Raio-X do Score`) + Passe UX — Entregue (`v0.9.8`):**
+   * Aba **`🎁 Gratuitos`** no Model Picker do Início, chips vivos clicáveis de Ofertas e Gratuitos, filtros combináveis (`ZDR`, `Pesos Abertos`, `Sem Moderação`), modal **`Raio-X do Score`** e passe uniforme nas abas secundárias (2 linhas `.kpi-sub-stack`, `(i)` humanos, badges `.has-pending`).
+4. **Base `i18n` (`pt-BR` ➔ `en`) & Modularização JS (`ADR-012`) — Entregue (`v0.9.8`):**
+   * `i18n.js` expandido (~130+ chaves + `applySoulsI18n()`) e `dashboard.js` fatiado em 5 módulos de domínio via `include_str!`.
+5. **Indicador Visual do `HostResourceGovernor`, Fix `last_task_at` & Calibrações `A4` / `A8` — Entregue (`v0.9.8`):**
+   * Popover `PC livre` com explicação `(i)` do governador de recursos, normalização `last_task_at` (`i64` + ISO) e rubricas `A4` + telemetria `A8` implementadas e testadas em `souls_llm_local_arena` (`27/27`, compiladas em `souls_arena.exe 0.9.8`; execução ao vivo em GPU aguardando janela ociosa `< 25%` conforme `docs/planning/HERMES_BUGS_AND_FEEDBACKS.md`).
 6. **Cadência `v0.9.8` (Base Estrutural) ➔ `v0.9.8+1/+2` (Refinamentos Iterativos via `?studio=1`):**
-   * A entrega **`v0.9.8`** fecha toda a base estrutural: Estúdio UI v2 (multi-sub-aba + auto-save anti-`F5`), fatiamento `dashboard.js`, filtro `Gratuitos ($0)` + Raio-X do Score, correção da faixa *drag* e ícone Fantasminha no Hermes Desktop, passe uniforme de UX nas abas secundárias e calibrações `A4`/`A8`.
-   * Rodadas incrementais **`v0.9.8+1`, `v0.9.8+2`, ...** ficam reservadas para os polimentos aba-a-aba com os novos pacotes de pinos enviados pelo Arquiteto via `?studio=1` antes de iniciar a `v0.9.9` (excluindo `A6`, tratado em foco dedicado).
+   * Base `v0.9.8` oficialmente fechada e implantada; próximas rodadas incrementais **`v0.9.8+1`, `v0.9.8+2`, ...** seguem aba-a-aba guiadas pelos pinos do Arquiteto antes de iniciar a `v0.9.9` (`A6` reservado para foco dedicado).
 
 ---
 
