@@ -11994,3 +11994,137 @@
       html[data-embed="hermes"] header.topbar .cmd-trigger-btn { padding: 0 7px; }
       html[data-embed="hermes"] .ui-mode-toggle-btn { padding: 0 9px; }
     }
+
+    /* v0.9.8+1: Vitrine compacta Cloud Arena, badges de uso real & toggle unauthed no Picker */
+    .cloud-spotlight-strip {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 12px;
+      margin: 10px 0 16px 0;
+    }
+    .cloud-spotlight-group {
+      background: rgba(15, 23, 42, 0.72);
+      border: 1px solid rgba(148, 163, 184, 0.16);
+      border-radius: 12px;
+      padding: 10px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .cloud-spotlight-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .cloud-spotlight-title {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.78rem;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+      color: #f8fafc;
+    }
+    .cloud-spotlight-badge {
+      font-size: 0.7rem;
+      font-weight: 600;
+      color: #94a3b8;
+      background: rgba(30, 41, 59, 0.85);
+      border: 1px solid rgba(148, 163, 184, 0.18);
+      border-radius: 999px;
+      padding: 2px 8px;
+    }
+    .cloud-spotlight-cards {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .cloud-spotlight-card {
+      width: 100%;
+      text-align: left;
+      background: rgba(9, 13, 22, 0.78);
+      border: 1px solid rgba(148, 163, 184, 0.14);
+      border-radius: 8px;
+      padding: 7px 10px;
+      color: #e2e8f0;
+      cursor: pointer;
+      transition: border-color 0.16s ease, background 0.16s ease, transform 0.14s ease;
+    }
+    .cloud-spotlight-card:hover {
+      border-color: rgba(34, 211, 238, 0.45);
+      background: rgba(15, 23, 42, 0.95);
+      transform: translateY(-1px);
+    }
+    .cloud-spotlight-card.is-free:hover {
+      border-color: rgba(16, 185, 129, 0.5);
+    }
+    .cloud-spotlight-card.is-promo:hover {
+      border-color: rgba(245, 158, 11, 0.5);
+    }
+    .cloud-spotlight-card-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 2px;
+    }
+    .cloud-spotlight-name {
+      font-size: 0.8rem;
+      font-weight: 600;
+      color: #f8fafc;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .cloud-spotlight-meta {
+      font-size: 0.7rem;
+      color: #94a3b8;
+      flex-shrink: 0;
+    }
+    .cloud-spotlight-card-sub {
+      font-size: 0.72rem;
+      color: #94a3b8;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .badge-usage-hot {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      font-size: 0.68rem;
+      font-weight: 700;
+      padding: 1px 6px;
+      border-radius: 999px;
+      background: rgba(249, 115, 22, 0.16);
+      color: #fdba74;
+      border: 1px solid rgba(251, 146, 60, 0.35);
+    }
+    .badge-unauthed-gw {
+      display: inline-flex;
+      align-items: center;
+      font-size: 0.68rem;
+      font-weight: 600;
+      padding: 1px 7px;
+      border-radius: 999px;
+      background: rgba(100, 116, 139, 0.18);
+      color: #94a3b8;
+      border: 1px dashed rgba(148, 163, 184, 0.35);
+    }
+    .home-free-unauthed-wrap {
+      margin: 6px 0 10px 0;
+      padding: 7px 10px;
+      border-radius: 8px;
+      background: rgba(30, 41, 59, 0.55);
+      border: 1px solid rgba(148, 163, 184, 0.16);
+    }
+    .home-free-unauthed-toggle {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.78rem;
+      color: #cbd5e1;
+      cursor: pointer;
+      user-select: none;
+    }

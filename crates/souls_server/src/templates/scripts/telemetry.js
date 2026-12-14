@@ -631,6 +631,9 @@
         if (typeof applyCustomsBannerData === 'function') {
           applyCustomsBannerData(data.hermes_customs);
         }
+        if (typeof window.hydrateHomeDealsAndFreeStrip === 'function') {
+          window.hydrateHomeDealsAndFreeStrip(window._homeLastCloudModels || window.cachedCloudRankedModels || null);
+        }
       }
       if (data.hermes_finops) {
         window.cachedHermesFinops = data.hermes_finops;

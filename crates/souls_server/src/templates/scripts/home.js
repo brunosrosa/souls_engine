@@ -7,6 +7,7 @@
     let homeModelPickerCatalog = { cloud: [], local: [], authedSlugs: new Set() };
     let homeModelActiveTab = 'all';
     let homeModelKbdIdx = 0;
+    let homeFreeIncludeUnauthed = false;
     let homeCmdMatches = [];
     let homeCmdAcIdx = 0;
 
@@ -884,6 +885,30 @@
       }).join('');
     }
 
+    function getHomeAuthedGatewaysSet() {
+      const authed = new Set();
+      const gateways = window.cachedHermesCustoms && Array.isArray(window.cachedHermesCustoms.gateways)
+        ? window.cachedHermesCustoms.gateways
+        : [];
+      gateways.forEach((g) => {
+        if (g.authenticated && g.id && g.id !== 'custom') {
+          authed.add(String(g.id).toLowerCase());
+        }
+      });
+      return authed;
+    }
+
+    function classifyHomeFreeModel(m, authedSet) {
+      const freeNous = Boolean(m && m.is_free_nous);
+      const freeOr = Boolean(m && m.is_free_openrouter);
+      const anyFree = freeNous || freeOr || Boolean(m && m.is_free);
+      const authed = authedSet instanceof Set ? authedSet : getHomeAuthedGatewaysSet();
+      const isFreeConnected = authed.size === 0
+        ? anyFree
+        : Boolean((freeNous && authed.has('nous')) || (freeOr && authed.has('openrouter')));
+      return { anyFree, isFreeConnected, freeNous, freeOr };
+    }
+
     function renderHomeModelPickerList(filterQuery = '') {
       const listEl = document.getElementById('home-model-picker-list');
       if (!listEl) return;
@@ -896,15 +921,25 @@
       if (favCountEl) favCountEl.textContent = String(favorites.size);
       renderHomeModelRecentsStrip();
 
-      const authed = homeModelPickerCatalog.authedSlugs;
+      const authed = (homeModelPickerCatalog.authedSlugs instanceof Set && homeModelPickerCatalog.authedSlugs.size > 0)
+        ? homeModelPickerCatalog.authedSlugs
+        : getHomeAuthedGatewaysSet();
       const cloudItems = (homeModelPickerCatalog.cloud || []).map((m) => {
         const cid = m.canonical_id || '';
-        const cidLower = cid.toLowerCase();
         const gws = Array.isArray(m.available_gateways) ? m.available_gateways : [m.provider || 'nous'];
-        const preferredProv = gws.find((g) => authed.has(String(g).toLowerCase())) || m.provider || 'nous';
-        const isFree = Boolean(
-          m.is_free || cidLower.endsWith(':free') || m.nous_blended === 0 || m.or_blended === 0 || m.blended_cost === 0
-        );
+        const freeInfo = classifyHomeFreeModel(m, authed);
+        let preferredProv = gws.find((g) => authed.has(String(g).toLowerCase())) || m.provider || 'nous';
+        let needsKeyBadge = '';
+        if (freeInfo.anyFree && !freeInfo.isFreeConnected) {
+          if (freeInfo.freeOr) {
+            preferredProv = 'openrouter';
+            needsKeyBadge = 'OpenRouter · sem chave';
+          } else if (freeInfo.freeNous) {
+            preferredProv = 'nous';
+            needsKeyBadge = 'Nous · sem chave';
+          }
+        }
+        const isFree = freeInfo.anyFree;
         const compositeScore = Number(m.composite_score || 0);
         const blendedNum = Number(m.blended_cost);
         const cost = isFree
@@ -931,20 +966,37 @@
           compositeScore,
           isDeal,
           isFree,
+          isFreeConnected: freeInfo.isFreeConnected,
+          needsKeyBadge,
           isZdr: Boolean(m.zdr_available),
           isOpenWeight: Boolean(m.is_open_weight),
           isLocal: false,
           isCur: cid === currentModel,
           isFav: favorites.has(cid),
-          searchable: `${cid} ${m.display_name || ''} ${m.developer || ''} ${m.provider || ''} ${preferredProv} ${isDeal ? 'oferta desconto deal' : ''} ${isFree ? 'gratuito free $0' : ''} ${m.zdr_available ? 'zdr privacidade' : ''} ${m.is_open_weight ? 'aberto open-weight' : ''}`.toLowerCase(),
+          searchable: `${cid} ${m.display_name || ''} ${m.developer || ''} ${m.provider || ''} ${preferredProv} ${needsKeyBadge} ${isDeal ? 'oferta desconto deal' : ''} ${isFree ? 'gratuito free $0' : ''} ${m.zdr_available ? 'zdr privacidade' : ''} ${m.is_open_weight ? 'aberto open-weight' : ''}`.toLowerCase(),
           matchesAuthed: authed.size === 0 || favorites.has(cid) || isDeal || isFree || gws.some((g) => authed.has(String(g).toLowerCase())) || cid === currentModel
         };
       }).filter((m) => m.matchesAuthed);
 
       const dealsCountEl = document.getElementById('home-deals-tab-count');
       if (dealsCountEl) dealsCountEl.textContent = String(cloudItems.filter((m) => m.isDeal).length);
+      const freeConnectedList = cloudItems.filter((m) => m.isFreeConnected);
+      const freeOtherList = cloudItems.filter((m) => m.isFree && !m.isFreeConnected);
       const freeCountEl = document.getElementById('home-free-tab-count');
-      if (freeCountEl) freeCountEl.textContent = String(cloudItems.filter((m) => m.isFree).length);
+      if (freeCountEl) {
+        freeCountEl.textContent = String(homeFreeIncludeUnauthed ? (freeConnectedList.length + freeOtherList.length) : freeConnectedList.length);
+      }
+      const unauthedWrap = document.getElementById('home-free-unauthed-wrap');
+      const unauthedLbl = document.getElementById('home-free-unauthed-label');
+      const unauthedChk = document.getElementById('home-free-include-unauthed');
+      if (unauthedChk) unauthedChk.checked = homeFreeIncludeUnauthed;
+      if (unauthedWrap) {
+        const showToggle = homeModelActiveTab === 'free' && freeOtherList.length > 0;
+        unauthedWrap.classList.toggle('is-hidden', !showToggle);
+        if (showToggle && unauthedLbl) {
+          unauthedLbl.textContent = `Mostrar também ${freeOtherList.length} gratuitos em gateways sem chave (ex.: OpenRouter)`;
+        }
+      }
 
       const localItems = (homeModelPickerCatalog.local || []).map((m) => {
         const id = m.name || m.model || '';
@@ -963,6 +1015,8 @@
           compositeScore: 0,
           isDeal: false,
           isFree: true,
+          isFreeConnected: true,
+          needsKeyBadge: '',
           isZdr: true,
           isOpenWeight: true,
           isLocal: true,
@@ -987,6 +1041,8 @@
           compositeScore: 0,
           isDeal: false,
           isFree: false,
+          isFreeConnected: false,
+          needsKeyBadge: '',
           isZdr: false,
           isOpenWeight: false,
           isLocal: false,
@@ -999,10 +1055,13 @@
       const byTab = allCombined.filter((m) => {
         if (homeModelActiveTab === 'favorites') return m.isFav;
         if (homeModelActiveTab === 'deals') return m.isDeal;
-        if (homeModelActiveTab === 'free') return m.kind === 'cloud' && m.isFree;
-        if (homeModelActiveTab === 'cloud') return m.kind === 'cloud';
+        if (homeModelActiveTab === 'free') {
+          if (m.kind !== 'cloud' || !m.isFree) return false;
+          return homeFreeIncludeUnauthed ? true : m.isFreeConnected;
+        }
+        if (homeModelActiveTab === 'cloud') return m.kind === 'cloud' && (!m.isFree || m.isFreeConnected || m.isFav || m.isCur);
         if (homeModelActiveTab === 'local') return m.kind === 'local';
-        return true;
+        return !m.isFree || m.isFreeConnected || m.isFav || m.isCur;
       }).filter((m) => !q || m.searchable.includes(q));
 
       // Pin active model at top, then favorites; on Free tab sort by quality score; otherwise prioritize deals
@@ -1039,6 +1098,9 @@
           ? `<span class="deal-discount-badge">-${Math.round(m.discountPct)}%</span>${m.origCost ? `<span class="deal-orig-price">${escHome(m.origCost)}</span>` : ''}`
           : '';
         const zdrHtml = (m.isZdr && !m.isLocal) ? '<span class="cap-tag cap-zdr" title="Zero Data Retention">ZDR</span>' : '';
+        const unauthedHtml = m.needsKeyBadge
+          ? `<span class="badge-unauthed-gw" title="Configure a chave deste gateway em Conexões & CLIs para usar">${escHome(m.needsKeyBadge)}</span>`
+          : '';
         const badgeCls = m.isCur ? 'is-cur' : ((m.isLocal || m.isFree) ? 'is-local' : '');
         return `
         <div class="home-model-opt-row ${m.isCur ? 'is-selected' : ''} ${idx === homeModelKbdIdx ? 'is-kbd-focus' : ''}" data-model-row-idx="${idx}">
@@ -1049,7 +1111,7 @@
               <div class="home-model-opt-sub">${escHome(m.providerLabel)} &bull; ${escHome(m.tag)}</div>
             </div>
             <div class="home-model-opt-right">
-              ${dealHtml}${zdrHtml}
+              ${unauthedHtml}${dealHtml}${zdrHtml}
               <span class="home-model-opt-badge ${badgeCls}">${m.isCur ? 'Padrão atual' : escHome(m.tag)}</span>
               <span class="home-model-opt-cost ${(m.isLocal || m.isFree) ? 'u-text-green' : ''}">${escHome(m.cost)}</span>
             </div>
@@ -1093,6 +1155,7 @@
       const dealsCount = Number(summary.dealsCount || 0);
       const maxDiscount = Number(summary.maxDiscount || 0);
       const freeCount = Number(summary.freeCount || 0);
+      const freeOtherCount = Number(summary.freeOtherCount || 0);
 
       if (dealsBtn && dealsLbl) {
         dealsBtn.classList.toggle('is-hidden', dealsCount === 0);
@@ -1101,31 +1164,42 @@
           : `${dealsCount} oferta${dealsCount === 1 ? '' : 's'}`;
       }
       if (freeBtn && freeLbl) {
-        freeBtn.classList.toggle('is-hidden', freeCount === 0);
-        freeLbl.textContent = `${freeCount} gratuito${freeCount === 1 ? '' : 's'} ($0)`;
+        freeBtn.classList.toggle('is-hidden', freeCount === 0 && freeOtherCount === 0);
+        if (freeCount > 0) {
+          freeLbl.textContent = `${freeCount} gratuito${freeCount === 1 ? '' : 's'} ($0)`;
+        } else {
+          freeLbl.textContent = `${freeOtherCount} gratuito${freeOtherCount === 1 ? '' : 's'} (outros gateways)`;
+        }
+        freeBtn.title = freeOtherCount > 0
+          ? `Modelos gratuitos prontos no seu gateway conectado (+${freeOtherCount} em outros gateways sem chave, ex.: OpenRouter)`
+          : 'Modelos gratuitos ($0) prontos no seu gateway conectado';
       }
-      strip.classList.toggle('is-hidden', dealsCount === 0 && freeCount === 0);
+      strip.classList.toggle('is-hidden', dealsCount === 0 && freeCount === 0 && freeOtherCount === 0);
     }
 
     function renderHomeDealsAndFreeStripFromModels(models) {
       if (!Array.isArray(models)) return;
 
+      const authed = getHomeAuthedGatewaysSet();
       let dealsCount = 0;
       let maxDiscount = 0;
       let freeCount = 0;
+      let freeOtherCount = 0;
       models.forEach((m) => {
-        const cidLower = String(m.canonical_id || '').toLowerCase();
         const disc = Number(m.discount_pct || 0);
         if (m.is_deal && disc >= 5) {
           dealsCount++;
           if (disc > maxDiscount) maxDiscount = Math.round(disc);
         }
-        if (m.is_free || cidLower.endsWith(':free') || m.nous_blended === 0 || m.or_blended === 0 || m.blended_cost === 0) {
+        const freeInfo = classifyHomeFreeModel(m, authed);
+        if (freeInfo.isFreeConnected) {
           freeCount++;
+        } else if (freeInfo.anyFree) {
+          freeOtherCount++;
         }
       });
 
-      const summary = { dealsCount, maxDiscount, freeCount };
+      const summary = { v: 2, dealsCount, maxDiscount, freeCount, freeOtherCount };
       try {
         localStorage.setItem('souls.home_deals_free_summary', JSON.stringify(summary));
       } catch (_) {}
@@ -1134,15 +1208,22 @@
 
     async function hydrateHomeDealsAndFreeStrip(preloadedModels = null) {
       if (Array.isArray(preloadedModels) && preloadedModels.length > 0) {
+        window._homeLastCloudModels = preloadedModels;
         renderHomeDealsAndFreeStripFromModels(preloadedModels);
         return;
       }
       try {
         const cachedRaw = localStorage.getItem('souls.home_deals_free_summary');
-        if (cachedRaw) applyHomeDealsAndFreeSummary(JSON.parse(cachedRaw));
+        if (cachedRaw) {
+          const parsed = JSON.parse(cachedRaw);
+          if (parsed && parsed.v === 2) applyHomeDealsAndFreeSummary(parsed);
+        }
       } catch (_) {}
-      if (Array.isArray(window.cachedCloudRankedModels) && window.cachedCloudRankedModels.length > 0) {
-        renderHomeDealsAndFreeStripFromModels(window.cachedCloudRankedModels);
+      const cachedMem = Array.isArray(window._homeLastCloudModels) && window._homeLastCloudModels.length > 0
+        ? window._homeLastCloudModels
+        : (Array.isArray(window.cachedCloudRankedModels) && window.cachedCloudRankedModels.length > 0 ? window.cachedCloudRankedModels : null);
+      if (cachedMem) {
+        renderHomeDealsAndFreeStripFromModels(cachedMem);
         return;
       }
       try {
@@ -1150,7 +1231,10 @@
         if (!res.ok) return;
         const data = await res.json();
         const list = Array.isArray(data.models) ? data.models : [];
-        if (list.length > 0) renderHomeDealsAndFreeStripFromModels(list);
+        if (list.length > 0) {
+          window._homeLastCloudModels = list;
+          renderHomeDealsAndFreeStripFromModels(list);
+        }
       } catch (_) {}
     }
     window.hydrateHomeDealsAndFreeStrip = hydrateHomeDealsAndFreeStrip;
@@ -1734,6 +1818,16 @@
             chip.getAttribute('data-pick-home-model'),
             chip.getAttribute('data-pick-home-provider')
           );
+        });
+      }
+
+      const unauthedChk = document.getElementById('home-free-include-unauthed');
+      if (unauthedChk) {
+        unauthedChk.addEventListener('change', (e) => {
+          homeFreeIncludeUnauthed = Boolean(e.target.checked);
+          homeModelKbdIdx = 0;
+          const sEl = document.getElementById('home-model-search');
+          renderHomeModelPickerList(sEl ? sEl.value : '');
         });
       }
 

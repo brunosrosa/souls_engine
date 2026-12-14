@@ -645,6 +645,9 @@
           <svg class="ui-icon icon-xs" aria-hidden="true"><use href="#icon-crown"></use></svg> <strong>Master Brain / Maestro:</strong> O modelo de fronteira all-around que orquestra o diálogo mestre, planeja cadeias agênticas e toma decisões executivas com raciocínio balanceado.
         </div>
 
+        <!-- VITRINE COMPACTA DA CLOUD ARENA (NOVOS / GRATUITOS / PROMOÇÕES) -->
+        <div id="cloud-spotlight-strip" class="cloud-spotlight-strip is-hidden" aria-label="Destaques da Cloud Arena"></div>
+
         <!-- SEÇÃO 1: OS 3 CAMPEÕES DE PARETO (PÓDIO EM CARDS) -->
         <div class="u-mt-10p u-mb-10p u-d-flex u-items-center u-justify-between u-flex-wrap u-gap-6p">
           <h4 class="u-text-white u-fw-700 u-d-flex u-items-center u-gap-6p u-m-0 u-s-63dea9">
@@ -712,6 +715,8 @@
 
             <select class="u-text-slate u-s-b88634" id="cloud-sort-select" onchange="handleCloudSort(this.value)">
               <option value="score_desc">Maior Score Geral</option>
+              <option value="usage_desc">Mais utilizados (Uso + Destaque)</option>
+              <option value="newest_desc">Mais recentes (Lançamentos)</option>
               <option value="status_asc">Status Pareto</option>
               <option value="roi_desc">Maior Custo-Benefício (ROI)</option>
               <option value="nous_asc">Menor Tarifa Nous ($/1M)</option>

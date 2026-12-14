@@ -1199,6 +1199,8 @@
       if (!sel) return;
       const map = {
         'score:false': 'score_desc',
+        'usage:false': 'usage_desc',
+        'newest:false': 'newest_desc',
         'status:true': 'status_asc',
         'roi:false': 'roi_desc',
         'nous_cost:true': 'nous_asc',
@@ -1222,6 +1224,8 @@
       cloudSortOrder = val || 'score_desc';
       cloudTableVisibleLimit = 40;
       if (val === 'score_desc') { currentSortCol = 'score'; currentSortAsc = false; }
+      else if (val === 'usage_desc') { currentSortCol = 'usage'; currentSortAsc = false; }
+      else if (val === 'newest_desc') { currentSortCol = 'newest'; currentSortAsc = false; }
       else if (val === 'status_asc') { currentSortCol = 'status'; currentSortAsc = true; }
       else if (val === 'roi_desc') { currentSortCol = 'roi'; currentSortAsc = false; }
       else if (val === 'nous_asc') { currentSortCol = 'nous_cost'; currentSortAsc = true; }
@@ -1391,8 +1395,7 @@
       if (provFilter === 'nous') return Boolean(m.has_nous);
       if (provFilter === 'openrouter') return Boolean(m.has_openrouter);
       if (provFilter === 'free') {
-        const cid = (m.canonical_id || '').toLowerCase();
-        return Boolean(m.is_free || cid.endsWith(':free') || m.nous_blended === 0 || m.or_blended === 0 || m.blended_cost === 0);
+        return Boolean(m.is_free || m.is_free_nous || m.is_free_openrouter);
       }
       if (Array.isArray(m.available_gateways)) {
         return m.available_gateways.includes(provFilter);
@@ -1433,25 +1436,19 @@
     }
 
     function getEffectiveCloudModelMetrics(m, provFilter = currentCloudProviderFilter) {
-      const cidLower = (m.canonical_id || '').toLowerCase();
-      const nousVal = (m.nous_blended !== null && m.nous_blended !== undefined)
+      const nousVal = (m.has_nous && m.nous_blended !== null && m.nous_blended !== undefined)
         ? Number(m.nous_blended)
-        : ((m.nous_prompt_price !== null && m.nous_prompt_price !== undefined)
-            ? (cidLower.endsWith(':free') ? 0.0 : (0.25 * (m.nous_prompt_price || 0) + 0.75 * (m.nous_completion_price || 0)))
-            : null);
-      const orVal = (m.or_blended !== null && m.or_blended !== undefined)
+        : null;
+      const orVal = (m.has_openrouter && m.or_blended !== null && m.or_blended !== undefined)
         ? Number(m.or_blended)
-        : ((m.or_prompt_price !== null && m.or_prompt_price !== undefined)
-            ? (cidLower.endsWith(':free') ? 0.0 : (0.25 * (m.or_prompt_price || 0) + 0.75 * (m.or_completion_price || 0)))
-            : null);
+        : null;
 
       const effScore = Number(m.composite_score || 0);
-      const isFree = Boolean(
-        m.is_free || cidLower.endsWith(':free')
-        || (provFilter === 'nous' && nousVal === 0)
-        || (provFilter === 'openrouter' && orVal === 0)
-        || m.blended_cost === 0
-      );
+      const isFree = provFilter === 'nous'
+        ? Boolean(m.is_free_nous)
+        : (provFilter === 'openrouter'
+            ? Boolean(m.is_free_openrouter)
+            : Boolean(m.is_free || m.is_free_nous || m.is_free_openrouter));
 
       let effCost = Number(m.blended_cost ?? nousVal ?? orVal ?? 0);
       if (isFree || provFilter === 'free') {
@@ -1488,6 +1485,11 @@
       const ttftVal = (m.ttft_ms && m.ttft_ms > 0) ? Number(m.ttft_ms) : null;
       const tpsVal = (m.throughput_tps && m.throughput_tps > 0) ? Number(m.throughput_tps) : null;
       const ctxVal = Number(m.context_window || 0);
+      const usageCalls = Number(m.usage_calls || 0);
+      const usageTokens = Number(m.usage_tokens || 0);
+      const releasedAt = (m.released_at !== null && m.released_at !== undefined && Number(m.released_at) > 0)
+        ? Number(m.released_at)
+        : null;
       const isActive = Boolean(
         window.currentHermesMasterModel
         && (m.canonical_id === window.currentHermesMasterModel || window.currentHermesMasterModel.includes(m.canonical_id))
@@ -1511,6 +1513,9 @@
         ttftVal,
         tpsVal,
         ctxVal,
+        usageCalls,
+        usageTokens,
+        releasedAt,
         isActive,
         provLabel: humanizeProviderName(effProvider)
       };
@@ -1634,7 +1639,153 @@
       return list;
     }
 
+    function formatSpotlightShortDate(epochSec) {
+      if (!epochSec || Number(epochSec) <= 0) return '';
+      try {
+        const d = new Date(Number(epochSec) * 1000);
+        if (Number.isNaN(d.getTime())) return '';
+        return d.toLocaleDateString('pt-BR', { day: '2-digit', month: 'short' }).replace('.', '');
+      } catch (_) {
+        return '';
+      }
+    }
+
+    function formatSpotlightPairCost(m) {
+      if (m.is_free_nous || m.is_free_openrouter || m.is_free) return '<span class="badge-free-tier">Grátis ($0)</span>';
+      const p = m.has_nous && m.nous_prompt_price !== null && m.nous_prompt_price !== undefined
+        ? Number(m.nous_prompt_price)
+        : (m.has_openrouter && m.or_prompt_price !== null && m.or_prompt_price !== undefined ? Number(m.or_prompt_price) : null);
+      const c = m.has_nous && m.nous_completion_price !== null && m.nous_completion_price !== undefined
+        ? Number(m.nous_completion_price)
+        : (m.has_openrouter && m.or_completion_price !== null && m.or_completion_price !== undefined ? Number(m.or_completion_price) : null);
+      if (p === null || c === null) {
+        const b = Number(m.blended_cost || 0);
+        return b > 0 ? `$${b < 0.01 ? b.toFixed(4) : b.toFixed(2)}/1M` : '--';
+      }
+      const fp = p < 0.01 && p > 0 ? p.toFixed(3) : p.toFixed(2);
+      const fc = c < 0.01 && c > 0 ? c.toFixed(3) : c.toFixed(2);
+      return `in $${fp} · out $${fc}/1M`;
+    }
+
+    function renderCloudSpotlightStrip() {
+      const el = document.getElementById('cloud-spotlight-strip');
+      if (!el) return;
+      const list = Array.isArray(cachedCloudRankedModels) ? cachedCloudRankedModels : [];
+      if (list.length === 0) {
+        el.classList.add('is-hidden');
+        el.innerHTML = '';
+        return;
+      }
+
+      const newest = list
+        .filter(m => m.released_at && Number(m.released_at) > 0)
+        .sort((a, b) => Number(b.released_at) - Number(a.released_at))
+        .slice(0, 3);
+
+      const freeNous = list.filter(m => Boolean(m.is_free_nous));
+      const freeOther = list.filter(m => !m.is_free_nous && Boolean(m.is_free_openrouter));
+      const freeModels = (freeNous.length > 0 ? freeNous : freeOther)
+        .sort((a, b) => Number(b.composite_score || 0) - Number(a.composite_score || 0))
+        .slice(0, 3);
+
+      const promos = list
+        .filter(m => m.is_deal && Number(m.discount_pct || 0) >= 5)
+        .sort((a, b) => Number(b.discount_pct || 0) - Number(a.discount_pct || 0))
+        .slice(0, 3);
+
+      const groups = [];
+      if (newest.length > 0) {
+        groups.push({
+          title: 'Novos Lançamentos',
+          icon: 'sparkles',
+          badge: `${newest.length} recentes`,
+          cardsHtml: newest.map((m) => {
+            const cid = m.canonical_id || '';
+            const fname = humanizeModelName(cid, m.display_name);
+            const dt = formatSpotlightShortDate(m.released_at);
+            return `
+              <button type="button" class="cloud-spotlight-card" data-score-xray-id="${escapeHtml(cid)}" title="${escapeHtml(cid)}">
+                <div class="cloud-spotlight-card-top">
+                  <span class="cloud-spotlight-name">${escapeHtml(fname)}</span>
+                  ${dt ? `<span class="cloud-spotlight-meta">${escapeHtml(dt)}</span>` : ''}
+                </div>
+                <div class="cloud-spotlight-card-sub">${formatSpotlightPairCost(m)}</div>
+              </button>
+            `;
+          }).join('')
+        });
+      }
+
+      if (freeModels.length > 0) {
+        const freeTotal = freeNous.length > 0 ? freeNous.length : freeOther.length;
+        const freeSub = freeNous.length > 0 ? 'Nous Portal' : 'OpenRouter';
+        groups.push({
+          title: `Gratuitos ($0) · ${freeTotal}`,
+          icon: 'zap',
+          badge: freeSub,
+          cardsHtml: freeModels.map((m) => {
+            const cid = m.canonical_id || '';
+            const fname = humanizeModelName(cid, m.display_name);
+            const gwLbl = m.is_free_nous ? 'Nous Portal' : 'OpenRouter';
+            return `
+              <button type="button" class="cloud-spotlight-card is-free" data-score-xray-id="${escapeHtml(cid)}" title="${escapeHtml(cid)}">
+                <div class="cloud-spotlight-card-top">
+                  <span class="cloud-spotlight-name">${escapeHtml(fname)}</span>
+                  <span class="badge-free-tier">FREE</span>
+                </div>
+                <div class="cloud-spotlight-card-sub">${escapeHtml(gwLbl)} · Score ${Number(m.composite_score || 0).toFixed(1)}</div>
+              </button>
+            `;
+          }).join('')
+        });
+      }
+
+      if (promos.length > 0) {
+        groups.push({
+          title: 'Promoções Ativas',
+          icon: 'crown',
+          badge: `${list.filter(m => m.is_deal && Number(m.discount_pct || 0) >= 5).length} ofertas`,
+          cardsHtml: promos.map((m) => {
+            const cid = m.canonical_id || '';
+            const fname = humanizeModelName(cid, m.display_name);
+            const disc = Math.round(Number(m.discount_pct || 0));
+            const origB = Number(m.nous_original_blended || 0);
+            const curB = Number(m.nous_blended || m.blended_cost || 0);
+            const origTxt = origB > 0 ? `<span class="deal-orig-price">$${origB < 0.01 ? origB.toFixed(4) : origB.toFixed(2)}</span>` : '';
+            const curTxt = `$${curB < 0.01 ? curB.toFixed(4) : curB.toFixed(2)}/1M`;
+            return `
+              <button type="button" class="cloud-spotlight-card is-promo" data-score-xray-id="${escapeHtml(cid)}" title="${escapeHtml(cid)}">
+                <div class="cloud-spotlight-card-top">
+                  <span class="cloud-spotlight-name">${escapeHtml(fname)}</span>
+                  <span class="deal-discount-badge">-${disc}%</span>
+                </div>
+                <div class="cloud-spotlight-card-sub">${origTxt} <strong>${curTxt}</strong></div>
+              </button>
+            `;
+          }).join('')
+        });
+      }
+
+      if (groups.length === 0) {
+        el.classList.add('is-hidden');
+        el.innerHTML = '';
+        return;
+      }
+
+      el.innerHTML = groups.map((g) => `
+        <div class="cloud-spotlight-group">
+          <div class="cloud-spotlight-head">
+            <span class="cloud-spotlight-title">${uiIcon(g.icon, 'icon-xs')} ${escapeHtml(g.title)}</span>
+            <span class="cloud-spotlight-badge">${escapeHtml(g.badge)}</span>
+          </div>
+          <div class="cloud-spotlight-cards">${g.cardsHtml}</div>
+        </div>
+      `).join('');
+      el.classList.remove('is-hidden');
+    }
+
     function renderCloudTable() {
+      renderCloudSpotlightStrip();
       const container = document.getElementById('cloud-podium-cards');
       if (!container) return;
       const targetProf = (currentProfile === 'orchestrator') ? 'executive' : currentProfile;
@@ -1835,6 +1986,8 @@
       if (col === 'rank') return d.rank || 0;
       if (col === 'status') return d._statusRank;
       if (col === 'score') return e.effScore;
+      if (col === 'usage') return (e.usageCalls > 0 || e.usageTokens > 0) ? (e.usageCalls * 1e9 + e.usageTokens) : -1;
+      if (col === 'newest') return e.releasedAt;
       if (col === 'roi') return e.effRoi;
       if (col === 'intel') return e.intelVal;
       if (col === 'coding') return e.codingVal;
@@ -1969,13 +2122,13 @@
           const star = isCheaper ? '<span class="badge-cheaper" title="Menor tarifa entre gateways">*</span>' : '';
           return `<span class="u-fw-700 u-nowrap ${cls}" title="${titlePrefix}: ${s} / 1M blended">${s}</span>${star}`;
         };
-        const baseNousStr = formatCost(nousVal, eff.isFree, bothValid && nousVal < orVal, 'u-s-59b283', 'Nous Portal');
+        const baseNousStr = formatCost(nousVal, Boolean(m.is_free_nous), bothValid && nousVal < orVal, 'u-s-59b283', 'Nous Portal');
         const nousOrigNum = Number(m.nous_original_blended || 0);
-        const dealSuffix = (m.is_deal && Number(m.discount_pct || 0) >= 5 && !eff.isFree)
+        const dealSuffix = (m.is_deal && Number(m.discount_pct || 0) >= 5 && !m.is_free_nous)
           ? `<div class="u-d-flex u-items-center u-justify-end u-gap-1 u-mt-1">${nousOrigNum > 0 ? `<span class="deal-orig-price">$${nousOrigNum < 0.01 ? nousOrigNum.toFixed(4) : nousOrigNum.toFixed(2)}</span>` : ''}<span class="deal-discount-badge">-${Math.round(Number(m.discount_pct))}%</span></div>`
           : '';
         const nousCostStr = `<div class="u-d-flex u-flex-col u-items-end">${baseNousStr}${dealSuffix}</div>`;
-        const orCostStr = formatCost(orVal, eff.isFree, bothValid && orVal < nousVal, 'u-s-dd4993', 'OpenRouter');
+        const orCostStr = formatCost(orVal, Boolean(m.is_free_openrouter), bothValid && orVal < nousVal, 'u-s-dd4993', 'OpenRouter');
 
         let provBadges = [];
         if (m.has_nous) provBadges.push('<span class="badge badge-nous">' + uiIcon('brain', 'icon-xs') + ' Nous</span>');
@@ -1989,6 +2142,7 @@
 
         let capTags = [];
         const cidLower = (m.canonical_id || '').toLowerCase();
+        if (eff.usageCalls > 0) capTags.push(`<span class="badge-usage-hot" title="${eff.usageCalls} chamadas registradas no seu Hermes">🔥 ${eff.usageCalls}x usado</span>`);
         if (m.is_deal && Number(m.discount_pct || 0) >= 5) capTags.push(`<span class="deal-discount-badge">-${Math.round(Number(m.discount_pct))}%</span>`);
         if (m.zdr_available) capTags.push('<span class="cap-tag cap-zdr" title="Zero Data Retention">ZDR</span>');
         if (m.is_open_weight) capTags.push('<span class="cap-tag cap-openweight" title="Modelo Open-Weight">Aberto</span>');

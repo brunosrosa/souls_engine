@@ -123,7 +123,56 @@ pub async fn cloud_ranked_models_handler(
     let canonical_profile = profile_kind.as_str();
     let (_, cost_weights) = get_profile_weights(profile_kind);
 
+    let mut usage_map: std::collections::HashMap<String, (i64, i64)> =
+        std::collections::HashMap::new();
+    if let Ok(urows) = sqlx::query(
+        r#"
+        SELECT LOWER(COALESCE(NULLIF(TRIM(canonical_id), ''), model_id)) as mid,
+               COALESCE(SUM(api_call_count), 0) as calls,
+               COALESCE(SUM(input_tokens + output_tokens + cache_read_tokens), 0) as tokens
+        FROM hermes_usage_ledger
+        GROUP BY LOWER(COALESCE(NULLIF(TRIM(canonical_id), ''), model_id))
+        "#,
+    )
+    .fetch_all(&pool)
+    .await
+    {
+        for ur in urows {
+            let mid: String = ur.get("mid");
+            let calls: i64 = ur.get("calls");
+            let tokens: i64 = ur.get("tokens");
+            usage_map.insert(mid, (calls, tokens));
+        }
+    }
+
     let query_str = r#"
+        WITH max_dates AS (
+            SELECT
+                MAX(CASE WHEN source = 'nous_portal' THEN recorded_at END) as max_nous_ts,
+                MAX(CASE WHEN source = 'openrouter_market' THEN recorded_at END) as max_or_ts
+            FROM pricing_telemetry_snapshots
+        ),
+        nous_latest AS (
+            SELECT canonical_id, recorded_at, prompt_price_per_m, completion_price_per_m,
+                   cache_read_price_per_m, original_prompt_price_per_m,
+                   original_completion_price_per_m, discount_pct, throughput_tps, ttft_ms
+            FROM (
+                SELECT *, ROW_NUMBER() OVER (PARTITION BY canonical_id ORDER BY recorded_at DESC, id DESC) as rn
+                FROM pricing_telemetry_snapshots
+                WHERE source = 'nous_portal'
+            )
+            WHERE rn = 1
+        ),
+        or_latest AS (
+            SELECT canonical_id, recorded_at, prompt_price_per_m, completion_price_per_m,
+                   cache_read_price_per_m, throughput_tps, ttft_ms
+            FROM (
+                SELECT *, ROW_NUMBER() OVER (PARTITION BY canonical_id ORDER BY recorded_at DESC, id DESC) as rn
+                FROM pricing_telemetry_snapshots
+                WHERE source = 'openrouter_market'
+            )
+            WHERE rn = 1
+        )
         SELECT 
             de.canonical_id,
             cm.display_name,
@@ -135,34 +184,31 @@ pub async fn cloud_ranked_models_handler(
             cm.is_open_weight,
             cm.is_moderated,
             cm.zdr_available,
+            cm.released_at,
             de.composite_score as score,
             de.task_blended_cost,
             de.roi_index,
             de.pareto_tag,
             cm.context_window,
-            (SELECT COUNT(*) FROM pricing_telemetry_snapshots pts
-             WHERE pts.canonical_id = de.canonical_id
-               AND pts.source = 'nous_portal'
-               AND pts.recorded_at = COALESCE(
-                   (SELECT MAX(p2.recorded_at) FROM pricing_telemetry_snapshots p2 WHERE p2.source = 'nous_portal'),
-                   pts.recorded_at
-               )) as has_nous,
-            (SELECT COUNT(*) FROM pricing_telemetry_snapshots pts
-             WHERE pts.canonical_id = de.canonical_id
-               AND pts.source = 'openrouter_market'
-               AND pts.recorded_at = COALESCE(
-                   (SELECT MAX(p2.recorded_at) FROM pricing_telemetry_snapshots p2 WHERE p2.source = 'openrouter_market'),
-                   pts.recorded_at
-               )) as has_openrouter,
-            (SELECT prompt_price_per_m FROM pricing_telemetry_snapshots pts WHERE pts.canonical_id = de.canonical_id AND pts.source = 'nous_portal' ORDER BY pts.recorded_at DESC, pts.id DESC LIMIT 1) as nous_prompt_price,
-            (SELECT completion_price_per_m FROM pricing_telemetry_snapshots pts WHERE pts.canonical_id = de.canonical_id AND pts.source = 'nous_portal' ORDER BY pts.recorded_at DESC, pts.id DESC LIMIT 1) as nous_completion_price,
-            (SELECT cache_read_price_per_m FROM pricing_telemetry_snapshots pts WHERE pts.canonical_id = de.canonical_id AND pts.source = 'nous_portal' ORDER BY pts.recorded_at DESC, pts.id DESC LIMIT 1) as nous_cache_price,
-            (SELECT original_prompt_price_per_m FROM pricing_telemetry_snapshots pts WHERE pts.canonical_id = de.canonical_id AND pts.source = 'nous_portal' ORDER BY pts.recorded_at DESC, pts.id DESC LIMIT 1) as nous_original_prompt_price,
-            (SELECT original_completion_price_per_m FROM pricing_telemetry_snapshots pts WHERE pts.canonical_id = de.canonical_id AND pts.source = 'nous_portal' ORDER BY pts.recorded_at DESC, pts.id DESC LIMIT 1) as nous_original_completion_price,
-            (SELECT discount_pct FROM pricing_telemetry_snapshots pts WHERE pts.canonical_id = de.canonical_id AND pts.source = 'nous_portal' ORDER BY pts.recorded_at DESC, pts.id DESC LIMIT 1) as nous_discount_pct,
-            (SELECT prompt_price_per_m FROM pricing_telemetry_snapshots pts WHERE pts.canonical_id = de.canonical_id AND pts.source = 'openrouter_market' ORDER BY pts.recorded_at DESC, pts.id DESC LIMIT 1) as or_prompt_price,
-            (SELECT completion_price_per_m FROM pricing_telemetry_snapshots pts WHERE pts.canonical_id = de.canonical_id AND pts.source = 'openrouter_market' ORDER BY pts.recorded_at DESC, pts.id DESC LIMIT 1) as or_completion_price,
-            (SELECT cache_read_price_per_m FROM pricing_telemetry_snapshots pts WHERE pts.canonical_id = de.canonical_id AND pts.source = 'openrouter_market' ORDER BY pts.recorded_at DESC, pts.id DESC LIMIT 1) as or_cache_price,
+            CASE
+                WHEN nl.recorded_at IS NOT NULL
+                 AND (md.max_nous_ts IS NULL OR nl.recorded_at = md.max_nous_ts)
+                THEN 1 ELSE 0
+            END as has_nous,
+            CASE
+                WHEN ol.recorded_at IS NOT NULL
+                 AND (md.max_or_ts IS NULL OR ol.recorded_at = md.max_or_ts)
+                THEN 1 ELSE 0
+            END as has_openrouter,
+            nl.prompt_price_per_m as nous_prompt_price,
+            nl.completion_price_per_m as nous_completion_price,
+            nl.cache_read_price_per_m as nous_cache_price,
+            nl.original_prompt_price_per_m as nous_original_prompt_price,
+            nl.original_completion_price_per_m as nous_original_completion_price,
+            nl.discount_pct as nous_discount_pct,
+            ol.prompt_price_per_m as or_prompt_price,
+            ol.completion_price_per_m as or_completion_price,
+            ol.cache_read_price_per_m as or_cache_price,
             ev.eval_executive,
             ev.eval_coding,
             ev.eval_agentic,
@@ -179,10 +225,17 @@ pub async fn cloud_ranked_models_handler(
             bs.gpqa_score,
             bs.hard_prompts_elo,
             bs.vqa_multimodal_score,
-            (SELECT throughput_tps FROM pricing_telemetry_snapshots pts WHERE pts.canonical_id = de.canonical_id AND pts.source != 'nous_portal_batch' ORDER BY CASE WHEN pts.source = 'nous_portal' THEN 0 ELSE 1 END, pts.recorded_at DESC, pts.id DESC LIMIT 1) as tps,
-            (SELECT ttft_ms FROM pricing_telemetry_snapshots pts WHERE pts.canonical_id = de.canonical_id AND pts.source != 'nous_portal_batch' AND pts.ttft_ms > 0 ORDER BY CASE WHEN pts.source = 'nous_portal' THEN 0 ELSE 1 END, pts.recorded_at DESC, pts.id DESC LIMIT 1) as ttft_ms
+            COALESCE(nl.throughput_tps, ol.throughput_tps) as tps,
+            CASE
+                WHEN nl.ttft_ms > 0 THEN nl.ttft_ms
+                WHEN ol.ttft_ms > 0 THEN ol.ttft_ms
+                ELSE NULL
+            END as ttft_ms
         FROM daily_evaluations de
         JOIN canonical_models cm ON cm.id = de.canonical_id
+        CROSS JOIN max_dates md
+        LEFT JOIN nous_latest nl ON nl.canonical_id = de.canonical_id
+        LEFT JOIN or_latest ol ON ol.canonical_id = de.canonical_id
         LEFT JOIN benchmark_snapshots bs ON bs.id = (
             SELECT MAX(b2.id) FROM benchmark_snapshots b2 WHERE b2.canonical_id = de.canonical_id
         )
@@ -257,17 +310,20 @@ pub async fn cloud_ranked_models_handler(
         let is_open_weight: i64 = r.try_get("is_open_weight").unwrap_or(0);
         let is_moderated: i64 = r.try_get("is_moderated").unwrap_or(0);
         let zdr_available: i64 = r.try_get("zdr_available").unwrap_or(0);
+        let released_at: Option<i64> = r.try_get::<Option<i64>, _>("released_at").ok().flatten();
         let has_nous: i64 = r.try_get("has_nous").unwrap_or(0);
         let has_openrouter: i64 = r.try_get("has_openrouter").unwrap_or(0);
-        let nous_prompt_price: Option<f64> = r.try_get("nous_prompt_price").ok();
-        let nous_completion_price: Option<f64> = r.try_get("nous_completion_price").ok();
-        let nous_cache_price: Option<f64> = r.try_get("nous_cache_price").ok();
-        let nous_original_prompt_price: Option<f64> = r.try_get("nous_original_prompt_price").ok();
-        let nous_original_completion_price: Option<f64> = r.try_get("nous_original_completion_price").ok();
-        let nous_discount_pct: Option<f64> = r.try_get("nous_discount_pct").ok();
-        let or_prompt_price: Option<f64> = r.try_get("or_prompt_price").ok();
-        let or_completion_price: Option<f64> = r.try_get("or_completion_price").ok();
-        let or_cache_price: Option<f64> = r.try_get("or_cache_price").ok();
+        let nous_active = has_nous > 0;
+        let or_active = has_openrouter > 0;
+        let nous_prompt_price: Option<f64> = if nous_active { r.try_get("nous_prompt_price").ok() } else { None };
+        let nous_completion_price: Option<f64> = if nous_active { r.try_get("nous_completion_price").ok() } else { None };
+        let nous_cache_price: Option<f64> = if nous_active { r.try_get("nous_cache_price").ok() } else { None };
+        let nous_original_prompt_price: Option<f64> = if nous_active { r.try_get("nous_original_prompt_price").ok() } else { None };
+        let nous_original_completion_price: Option<f64> = if nous_active { r.try_get("nous_original_completion_price").ok() } else { None };
+        let nous_discount_pct: Option<f64> = if nous_active { r.try_get("nous_discount_pct").ok() } else { None };
+        let or_prompt_price: Option<f64> = if or_active { r.try_get("or_prompt_price").ok() } else { None };
+        let or_completion_price: Option<f64> = if or_active { r.try_get("or_completion_price").ok() } else { None };
+        let or_cache_price: Option<f64> = if or_active { r.try_get("or_cache_price").ok() } else { None };
         let eval_executive: Option<f64> = r.try_get("eval_executive").ok();
         let eval_coding: Option<f64> = r.try_get("eval_coding").ok();
         let eval_agentic: Option<f64> = r.try_get("eval_agentic").ok();
@@ -296,12 +352,15 @@ pub async fn cloud_ranked_models_handler(
         let hard_prompts_elo = hard_prompts_raw.filter(|v| *v > 0.0).map(normalize_general_score);
         let vqa_score = vqa_score_raw.filter(|v| *v > 0.0).map(normalize_direct_pct);
 
+        let is_meta_router = is_dynamic_meta_router(&canonical_id);
         let is_free_id = canonical_id.ends_with(":free");
         let compute_blended = |prompt: Option<f64>, comp: Option<f64>, cache: Option<f64>, cache_ratio: f64| -> Option<f64> {
             match (prompt, comp) {
                 (Some(p), Some(c)) => {
-                    if is_free_id || (p <= 0.0 && c <= 0.0) {
+                    if !is_meta_router && (is_free_id || (p <= 0.0 && c <= 0.0)) {
                         Some(0.0)
+                    } else if p <= 0.0 && c <= 0.0 {
+                        None
                     } else {
                         let cr = cache.unwrap_or(p * cache_ratio);
                         Some((cost_weights.w_cache * cr + cost_weights.w_in * p + cost_weights.w_out * c).max(0.001))
@@ -310,31 +369,53 @@ pub async fn cloud_ranked_models_handler(
                 _ => None,
             }
         };
-        let nous_blended = compute_blended(nous_prompt_price, nous_completion_price, nous_cache_price, 0.20);
-        let nous_original_blended = compute_blended(
-            nous_original_prompt_price,
-            nous_original_completion_price,
-            nous_original_prompt_price.map(|p| p * 0.20),
-            0.20,
-        );
-        let discount_pct = nous_discount_pct
-            .filter(|d| d.is_finite() && *d >= 1.0)
-            .or_else(|| match (nous_original_blended, nous_blended) {
-                (Some(orig), Some(cur)) if orig > 0.0 && cur < orig * 0.99 => {
-                    Some((((orig - cur) / orig) * 100.0 * 10.0).round() / 10.0)
-                }
-                _ => None,
-            });
-        let is_deal = discount_pct.unwrap_or(0.0) >= 5.0;
-        let or_blended = compute_blended(or_prompt_price, or_completion_price, or_cache_price, 0.25);
-        let effective_blended = if is_free_id {
+        let nous_blended = if nous_active {
+            compute_blended(nous_prompt_price, nous_completion_price, nous_cache_price, 0.20)
+        } else {
+            None
+        };
+        let nous_original_blended = if nous_active {
+            compute_blended(
+                nous_original_prompt_price,
+                nous_original_completion_price,
+                nous_original_prompt_price.map(|p| p * 0.20),
+                0.20,
+            )
+        } else {
+            None
+        };
+        let discount_pct = if nous_active {
+            nous_discount_pct
+                .filter(|d| d.is_finite() && *d >= 1.0)
+                .or_else(|| match (nous_original_blended, nous_blended) {
+                    (Some(orig), Some(cur)) if orig > 0.0 && cur < orig * 0.99 => {
+                        Some((((orig - cur) / orig) * 100.0 * 10.0).round() / 10.0)
+                    }
+                    _ => None,
+                })
+        } else {
+            None
+        };
+        let is_deal = nous_active && discount_pct.unwrap_or(0.0) >= 5.0;
+        let or_blended = if or_active {
+            compute_blended(or_prompt_price, or_completion_price, or_cache_price, 0.25)
+        } else {
+            None
+        };
+        let is_free_nous = classify_gateway_free(is_meta_router, is_free_id, nous_active, nous_blended);
+        let is_free_openrouter = classify_gateway_free(is_meta_router, is_free_id, or_active, or_blended);
+        let is_free = is_free_nous || is_free_openrouter;
+        let effective_blended = if is_free {
             0.0
-        } else if has_nous > 0 {
+        } else if nous_active {
             nous_blended.unwrap_or(blended_cost)
         } else {
             or_blended.unwrap_or(blended_cost)
         };
-        let is_free = is_free_id || effective_blended == 0.0;
+        let (usage_calls, usage_tokens) = usage_map
+            .get(&canonical_id.to_ascii_lowercase())
+            .copied()
+            .unwrap_or((0, 0));
 
         let mut available_gateways: Vec<String> = Vec::new();
         if has_nous > 0 {
@@ -376,7 +457,12 @@ pub async fn cloud_ranked_models_handler(
             "is_open_weight": is_open_weight > 0,
             "is_moderated": is_moderated > 0,
             "zdr_available": zdr_available > 0,
+            "released_at": released_at,
             "is_free": is_free,
+            "is_free_nous": is_free_nous,
+            "is_free_openrouter": is_free_openrouter,
+            "usage_calls": usage_calls,
+            "usage_tokens": usage_tokens,
             "is_deal": is_deal,
             "discount_pct": discount_pct,
             "nous_original_prompt_price": nous_original_prompt_price,
@@ -425,6 +511,29 @@ pub async fn cloud_ranked_models_handler(
         "count": models.len(),
         "models": models
     })))
+}
+
+fn is_dynamic_meta_router(canonical_id: &str) -> bool {
+    let id = canonical_id.trim().to_ascii_lowercase();
+    id == "openrouter/auto"
+        || id.starts_with("openrouter/auto:")
+        || id.starts_with("openrouter/pareto-")
+        || id == "openrouter/fusion"
+        || id == "openrouter/bodybuilder"
+        || id == "nvidia/switchyard"
+        || id == "typesafe/jev-router"
+        || id.starts_with("unbiased/pareto-")
+}
+
+fn classify_gateway_free(
+    is_meta_router: bool,
+    is_free_id: bool,
+    gateway_present: bool,
+    blended: Option<f64>,
+) -> bool {
+    !is_meta_router
+        && gateway_present
+        && (is_free_id || matches!(blended, Some(v) if v == 0.0))
 }
 
 fn direct_gateway_for_model(canonical_id: &str, developer: &str) -> Option<String> {
@@ -1240,6 +1349,39 @@ mod tests {
         assert!((proj.projected_monthly_run_rate_usd - 60.0).abs() < 1e-6);
         assert!((proj.monthly_input_tokens_estimate - 30_000_000.0).abs() < 1e-3);
         assert!((proj.monthly_output_tokens_estimate - 6_000_000.0).abs() < 1e-3);
+    }
+
+    #[test]
+    fn test_dynamic_meta_router_and_gateway_free_guards() {
+        assert!(is_dynamic_meta_router("openrouter/auto"));
+        assert!(is_dynamic_meta_router("openrouter/auto:free"));
+        assert!(is_dynamic_meta_router("openrouter/pareto-fast"));
+        assert!(is_dynamic_meta_router("nvidia/switchyard"));
+        assert!(is_dynamic_meta_router("typesafe/jev-router"));
+        assert!(is_dynamic_meta_router("unbiased/pareto-budget"));
+        assert!(!is_dynamic_meta_router("upstage/solar-mini-4-5:free"));
+        assert!(!is_dynamic_meta_router("deepseek/deepseek-v4-flash"));
+
+        // Paid OpenRouter-only model absent on Nous: must NOT be marked free on Nous
+        let meta = is_dynamic_meta_router("deepseek/deepseek-v4-flash");
+        assert!(!classify_gateway_free(meta, false, false, None));
+        assert!(!classify_gateway_free(meta, false, true, Some(1.5)));
+
+        // Meta-router with $0/$0 placeholder on OpenRouter: must NOT be marked free
+        assert!(!classify_gateway_free(
+            is_dynamic_meta_router("openrouter/auto"),
+            false,
+            true,
+            Some(0.0)
+        ));
+
+        // Genuine Nous free model
+        assert!(classify_gateway_free(
+            is_dynamic_meta_router("upstage/solar-mini-4-5:free"),
+            true,
+            true,
+            Some(0.0)
+        ));
     }
 }
 
