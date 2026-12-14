@@ -55,12 +55,14 @@ function resolveWindowControlsRightPx() {
 
 const SOULS_HOST_STYLE_ID = 'souls-desktop-plugin-host-fix';
 
-function installHostDragAndIconFixes() {
+function installHostStyles() {
   if (typeof document === 'undefined') return () => {};
 
   // 1. Reduce the invisible 48px ::before drag strip to a safe 6px top edge
   //    so iframe header buttons (Buscar, Essencial, Abrir fora) stay 100% clickable,
   //    while respecting native window controls on the top right.
+  // 2. Render the Soul Ghost icon via pure CSS (::before + mask-image) without
+  //    mutating React-owned DOM nodes, preventing React removeChild crashes.
   let styleEl = document.getElementById(SOULS_HOST_STYLE_ID);
   if (!styleEl) {
     styleEl = document.createElement('style');
@@ -74,96 +76,28 @@ function installHostDragAndIconFixes() {
       iframe[data-souls-frame="1"] {
         -webkit-app-region: no-drag;
       }
+      .codicon-souls-ghost {
+        display: inline-flex !important;
+        align-items: center;
+        justify-content: center;
+        width: 1em;
+        height: 1em;
+      }
+      .codicon-souls-ghost::before {
+        content: '' !important;
+        display: inline-block;
+        width: 1em;
+        height: 1em;
+        background-color: currentColor;
+        -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3a7 7 0 0 0-7 7v9.15a.85.85 0 0 0 1.38.66L8.75 18l2.15 1.72a1.75 1.75 0 0 0 2.2 0L15.25 18l2.37 1.81A.85.85 0 0 0 19 19.15V10a7 7 0 0 0-7-7Z'/%3E%3Ccircle cx='9.75' cy='10.6' r='1.15' fill='black' stroke='none'/%3E%3Ccircle cx='14.25' cy='10.6' r='1.15' fill='black' stroke='none'/%3E%3C/svg%3E") center / contain no-repeat;
+        mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3a7 7 0 0 0-7 7v9.15a.85.85 0 0 0 1.38.66L8.75 18l2.15 1.72a1.75 1.75 0 0 0 2.2 0L15.25 18l2.37 1.81A.85.85 0 0 0 19 19.15V10a7 7 0 0 0-7-7Z'/%3E%3Ccircle cx='9.75' cy='10.6' r='1.15' fill='black' stroke='none'/%3E%3Ccircle cx='14.25' cy='10.6' r='1.15' fill='black' stroke='none'/%3E%3C/svg%3E") center / contain no-repeat;
+      }
     `;
     document.head?.appendChild(styleEl);
   }
 
-  // 2. Replace the generic Codicon in the Hermes sidebar plugin rail with the Soul Ghost icon.
-  const applySoulGhostIcon = () => {
-    try {
-      const containers = document.querySelectorAll(
-        '[data-slot="rail-plugins"], [data-slot="global-nav"], nav'
-      );
-      containers.forEach((nav) => {
-        const btns = nav.querySelectorAll('button, a');
-        btns.forEach((btn) => {
-          const text = (btn.textContent || '').trim();
-          const aria = (btn.getAttribute('aria-label') || '').trim();
-          const title = (btn.getAttribute('title') || '').trim();
-          const isSoulsItem =
-            text === 'Souls Engine' ||
-            aria.startsWith('Souls Engine') ||
-            title.startsWith('Souls Engine') ||
-            btn.getAttribute('href') === SOULS_ROUTE;
-          if (!isSoulsItem || btn.getAttribute('data-souls-ghost-done') === '1') return;
-
-          const existingIcon = btn.querySelector('svg, .codicon, [class*="codicon"]');
-          if (!existingIcon || existingIcon.closest('[data-souls-ghost-svg]')) return;
-
-          const svgNS = 'http://www.w3.org/2000/svg';
-          const ghost = document.createElementNS(svgNS, 'svg');
-          ghost.setAttribute('viewBox', '0 0 24 24');
-          ghost.setAttribute('width', '16');
-          ghost.setAttribute('height', '16');
-          ghost.setAttribute('fill', 'none');
-          ghost.setAttribute('stroke', 'currentColor');
-          ghost.setAttribute('stroke-width', '1.85');
-          ghost.setAttribute('stroke-linecap', 'round');
-          ghost.setAttribute('stroke-linejoin', 'round');
-          ghost.setAttribute('aria-hidden', 'true');
-          ghost.setAttribute('data-souls-ghost-svg', '1');
-          const baseClass = existingIcon.getAttribute('class');
-          if (baseClass) {
-            ghost.setAttribute('class', baseClass);
-          }
-
-          const bodyPath = document.createElementNS(svgNS, 'path');
-          bodyPath.setAttribute(
-            'd',
-            'M12 3a7 7 0 0 0-7 7v9.15a.85.85 0 0 0 1.38.66L8.75 18l2.15 1.72a1.75 1.75 0 0 0 2.2 0L15.25 18l2.37 1.81A.85.85 0 0 0 19 19.15V10a7 7 0 0 0-7-7Z'
-          );
-          const eyeLeft = document.createElementNS(svgNS, 'circle');
-          eyeLeft.setAttribute('cx', '9.75');
-          eyeLeft.setAttribute('cy', '10.6');
-          eyeLeft.setAttribute('r', '1.05');
-          eyeLeft.setAttribute('fill', 'currentColor');
-          eyeLeft.setAttribute('stroke', 'none');
-          const eyeRight = document.createElementNS(svgNS, 'circle');
-          eyeRight.setAttribute('cx', '14.25');
-          eyeRight.setAttribute('cy', '10.6');
-          eyeRight.setAttribute('r', '1.05');
-          eyeRight.setAttribute('fill', 'currentColor');
-          eyeRight.setAttribute('stroke', 'none');
-
-          ghost.appendChild(bodyPath);
-          ghost.appendChild(eyeLeft);
-          ghost.appendChild(eyeRight);
-
-          existingIcon.replaceWith(ghost);
-          btn.setAttribute('data-souls-ghost-done', '1');
-        });
-      });
-    } catch (_) {}
-  };
-
-  applySoulGhostIcon();
-  let observer = null;
-  if (typeof MutationObserver !== 'undefined' && document.body) {
-    let rafPending = false;
-    observer = new MutationObserver(() => {
-      if (rafPending) return;
-      rafPending = true;
-      requestAnimationFrame(() => {
-        rafPending = false;
-        applySoulGhostIcon();
-      });
-    });
-    observer.observe(document.body, { childList: true, subtree: true });
-  }
-
   return () => {
     try {
-      observer?.disconnect();
       document.getElementById(SOULS_HOST_STYLE_ID)?.remove();
     } catch (_) {}
   };
@@ -316,7 +250,7 @@ export default {
   defaultEnabled: true,
 
   register(ctx) {
-    const cleanupHostFixes = installHostDragAndIconFixes();
+    const cleanupHostFixes = installHostStyles();
     if (typeof ctx.onDispose === 'function') {
       ctx.onDispose(cleanupHostFixes);
     }
@@ -335,7 +269,7 @@ export default {
       area: AREA_SIDEBAR_NAV,
       order: 55,
       data: {
-        codicon: 'sparkle',
+        codicon: 'souls-ghost',
         label: 'Souls Engine',
         path: SOULS_ROUTE,
       },
@@ -389,7 +323,7 @@ export default {
     ctx.registerSettingsPage?.({
       id: 'souls-engine-settings',
       title: 'Souls Engine',
-      icon: 'cpu',
+      icon: 'souls-ghost',
       render: function SoulsSettingsPane() {
         return jsxs('div', {
           style: {
