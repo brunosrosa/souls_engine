@@ -1,7 +1,7 @@
 # SOULS_ENGINE_ROADMAP_NEXT_DELIVERIES.md — Roadmap Canônico de Entregas & Evolução Rumo à v1.0
 
 > **STATUS DO DOCUMENTO:** CANÔNICO & VINCULANTE (DOCS-AS-GUARDRAILS)
-> **VERSÃO CONSOLIDADA:** v0.9.8 (Dezembro/2026 — Base Estrutural Entregue; em curso trilha iterativa **`v0.9.8+1/+2`** aba-a-aba) ➔ Próxima: **v0.9.9** (Primeiro Contato) ➔ Meta Final: v1.0.0 Real
+> **VERSÃO CONSOLIDADA:** v0.9.8+1 (Dezembro/2026 — Estabilização, Hotfix Hermes Desktop, Verdade Cloud Arena & Quitação `A4`/`A8`/`A6` Entregues; aberto para revisões `?studio=1` aba-a-aba) ➔ Próxima: **v0.9.9** (Primeiro Contato) ➔ Meta Final: v1.0.0 Real
 > **ARQUITETURA:** 11 Crates Canônicas Bare-Metal (Rust/Tokio) • Loopback HTTP/SSE `127.0.0.1:9123`  
 > **SIMBIOSE:** Hermes Agent Desktop (Python 3.11) + Antigravity CLI + Web Dashboard SPA  
 > **SSOT DE DADOS:** `Z:\souls_engine\.souls_data\db\souls_memory.db` + `souls_anthropophagy.db` (FrankenSQLite STRICT WAL)
@@ -739,9 +739,9 @@ flowchart LR
 4. **Base `i18n` (`pt-BR` ➔ `en`) & Modularização JS (`ADR-012`) — Entregue (`v0.9.8`):**
    * `i18n.js` expandido (~130+ chaves + `applySoulsI18n()`) e `dashboard.js` fatiado em 5 módulos de domínio via `include_str!`.
 5. **Indicador Visual do `HostResourceGovernor`, Fix `last_task_at` & Calibrações `A4` / `A8` — Entregue (`v0.9.8`):**
-   * Popover `PC livre` com explicação `(i)` do governador de recursos, normalização `last_task_at` (`i64` + ISO) e rubricas `A4` + telemetria `A8` implementadas e testadas em `souls_llm_local_arena` (`27/27`, compiladas em `souls_arena.exe 0.9.8`; execução ao vivo em GPU aguardando janela ociosa `< 25%` conforme `docs/planning/HERMES_BUGS_AND_FEEDBACKS.md`).
-6. **Cadência `v0.9.8` (Base Estrutural) ➔ `v0.9.8+1/+2` (Refinamentos Iterativos via `?studio=1`):**
-   * Base `v0.9.8` oficialmente fechada e implantada; próximas rodadas incrementais **`v0.9.8+1`, `v0.9.8+2`, ...** seguem aba-a-aba guiadas pelos pinos do Arquiteto antes de iniciar a `v0.9.9` (`A6` reservado para foco dedicado).
+   * Popover `PC livre` com explicação `(i)` do governador de recursos, normalização `last_task_at` (`i64` + ISO) e rubricas `A4` + telemetria `A8` implementadas e testadas em `souls_llm_local_arena` (`27/27`, compiladas em `souls_arena.exe 0.9.8`).
+6. **Fechamento Pré-v1.0 & Hotfix (`v0.9.8+1` — Entregue em 2026-12-14):**
+   * Hotfix CSS puro `.codicon-souls-ghost` no plugin do Hermes Desktop (eliminando crash React `removeChild`); correção estrita por gateway de modelos gratuitos (`1` Nous + `14` OpenRouter, `0` meta-roteadores) com toggle opcional para gateways sem chave; vitrine compacta `#cloud-spotlight-strip` (**Novos**, **Gratuitos ($0)**, **Promoções**) e ordenações **`Mais utilizados`** (`hermes_usage_ledger`) + **`Mais recentes`** (`released_at`); correção do fallback em `runtime_engine.rs`; quitação empírica na GPU de `A8` (`LFM3` `110,9 TPS`, `Hermes-3-3B` `78,3 TPS`) e `A4` (`Qwen3.5-4B-Coder` `42,0%` vs `Phi-4-Mini` `60,0%`) fixado em `b12144` (devido à regressão 76× de prefill do `b12969` em Turing `sm_75`); auditoria limpa de `A6` (`souls_anthropophagy` `31/31`, `0` warnings); plano [HERMES_GATEWAY_UNIFICATION_PLAN.md](file:///Z:/souls_engine/docs/planning/HERMES_GATEWAY_UNIFICATION_PLAN.md) para os 35 provedores do Hermes + `hermes model --refresh`. Trilha pronta para as revisões visuais `?studio=1` aba-a-aba do Arquiteto antes de iniciar `v0.9.9`.
 
 ---
 
