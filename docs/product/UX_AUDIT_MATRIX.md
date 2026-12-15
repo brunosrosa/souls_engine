@@ -153,20 +153,20 @@
 
 Marque cada superfície após inspeção visual + funcional + JSON de pinos/reordenação no Estúdio `?studio=1`:
 
-- [x] **01.** Início (`#tab-overview`) — Revisão fina final & UX Command Deck (`v0.9.8+2` / Onda 1A + Polimento Pin #2 `Fechar dia`/`Minha Vida` em Onda 1B + Card Unificado **Frota Ativa** & Picker Gemini Free/Paid na Onda 2A; validação visual final na Wave 4)
-- [ ] **02.** Minha Vida (`#tab-google-hub`) — Onda 1B código concluído (`Hoje | 3 Dias | Semana`, Deslocamento 2 Camadas Waze/Maps/TomTom, Busca YouTube `$0`); validação visual final na Wave 4
+- [x] **01.** Início (`#tab-overview`) — Revisão fina final & UX Command Deck (`v0.9.8+2` / Onda 1A + Polimento Pin #2 `Fechar dia`/`Minha Vida` em Onda 1B + Card Unificado **Frota Ativa** & Picker Gemini Free/Paid na Onda 2A; validação e correção de contenção `minmax(0, 1fr)` / filtro Copilot `env:GITHUB_TOKEN` na Wave 4: `v098p3_01`, `v098p3_02`, `v098p3_07`)
+- [x] **02.** Minha Vida (`#tab-google-hub`) — Onda 1B (`Hoje | 3 Dias | Semana`, Deslocamento 2 Camadas Waze/Maps/TomTom, Busca YouTube `$0`) + Wave 4 Alfândega (aviso PT-BR sem jargão de env vars e snippet Gmail sem envelope bruto `SOULS_UNTRUSTED_DATA`: `v098p3_03`, `v098p3_03b`)
 - [ ] **03.** Central de Aprovações (`#tab-agent-inbox`) — Gravity Lock & Myers Diff
 - [ ] **04.** Voz & Visão (`#tab-multimodal`) — Áudio PT-BR & AXTree/SoM
 - [ ] **05.** Pesquisa Profunda (`#tab-research`) — Nova Missão, Missões Ativas, Biblioteca & Qualidade
 - [ ] **06.** Meus Cadernos (`#tab-gemini-notebooks`) — Galeria & Player Range
-- [ ] **07.** Meus Modelos (`#tab-local`) — Local Silicon Arena, Starter Pack, Cloud Arena, FinOps & **Frota & Estratégia** (11 Auxiliares em 4 grupos, `souls/auto-worker`, `Plano B` e **Compositor Visual MoA** nas Ondas 2B/3; validação visual final na Wave 4)
+- [x] **07.** Meus Modelos (`#tab-local`) — Local Silicon Arena, Starter Pack, Cloud Arena, FinOps & **Frota & Estratégia** (11 Auxiliares em 4 grupos, `souls/auto-worker`, `Plano B` e **Compositor Visual MoA** nas Ondas 2B/3 + validação ao vivo GPU RTX 2060m e `#fleet-optimize-modal` na Wave 4: `v098p3_05`, `v098p3_05b`, `v098p3_06`)
 - [ ] **08.** Configurações (`#tab-settings`) — Fluxo macro Simples (4) vs Avançado (9)
 - [ ] **09.** Referências (`#tab-anthropophagy`) — Super-Tabela & Dossiê 360° (Modo Avançado)
 - [ ] **10.** Personalidades (`#tab-personas`) — Galeria, Bancada & Guardião (Modo Avançado)
 - [ ] **11.** Habilidades & MCP (`#tab-skills`) — Catálogo, Quarentena, Forge (Modo Avançado)
 - [ ] **12.** Auto-Aprendizado (`#tab-evolutive-harness`) — Catnap, Cordis, Tombstones (Modo Avançado)
 - [ ] **13.** Subagentes (`#tab-subagents`) — Fila, Handoffs & Matriz (Modo Avançado)
-- [ ] **14.** Contas & Conexões (`#tab-connections`) — Onda 1B código concluído (Assistente 3 Rotas Zero-CASA/Apps Script 60s/ICS + TomTom `$0`, zero jargão em opções NotebookLM); validação visual final na Wave 4
+- [x] **14.** Contas & Conexões (`#tab-connections`) — Onda 1B (Assistente 3 Rotas Zero-CASA/Apps Script 60s/ICS + TomTom `$0`, zero jargão em opções NotebookLM) + validação visual na Wave 4 (`v098p3_04`)
 - [ ] **15.** Sub-aba Assistente & Identidade (`#subtab-brain`)
 - [ ] **16.** Sub-aba Roteador Inteligente (`#subtab-router`, Avançado)
 - [ ] **17.** Sub-aba Raciocínio & Modo Socrático (`#subtab-reasoning`, Avançado)
@@ -176,3 +176,14 @@ Marque cada superfície após inspeção visual + funcional + JSON de pinos/reor
 - [ ] **21.** Sub-aba Segurança & Espaço de Trabalho (`#subtab-sandbox`, Avançado)
 - [ ] **22.** Sub-aba Ferramentas & Permissões MCP (`#subtab-tools`, Avançado)
 - [ ] **23.** Sub-aba Configuração Avançada TOML (`#subtab-raw`, Avançado)
+
+### Evidências Standalone Wave 4 (`v098p3_*` em `1600×960` e `1280×860` embed)
+1. `v098p3_01_inicio_frota_ativa.png` — `[01]` Início pós-Wave 4 (Frota Ativa, sem pílula fantasma Copilot, `Seu Dia` com gap de `20px` antes da coluna direita).
+2. `v098p3_02_inicio_gemini_picker.png` — `#home-model-picker-modal` na aba Gemini com barra `Plano Gratuito` / `Plano Pago`.
+3. `v098p3_03_minha_vida_3rotas.png` — `[02]` Minha Vida (`Hoje | 3 Dias | Semana`, Deslocamento 2 camadas, zero jargão de env vars).
+4. `v098p3_03b_minha_vida_youtube.png` — `[02]` Rotina & Ferramentas (Triagem Gmail sem envelope cru + Google Tasks).
+5. `v098p3_04_conexoes_google_tomtom.png` — `[14]` Contas & Conexões (Wizard Google 3 Rotas + TomTom `$0`).
+6. `v098p3_05_frota_estrategia_moa.png` — `[07]` Meus Modelos ➔ `Frota & Estratégia` (`Plano B` e `Roteamento de Subagentes`).
+7. `v098p3_05b_moa_composer.png` — `[07]` `Frota & Estratégia` rolada exibindo Grupos Auxiliares e Compositor Visual MoA.
+8. `v098p3_06_frota_optimize_modal.png` — Modal `#fleet-optimize-modal` (`Otimizar Tudo com Arena`) com diff humanizado e fechamento `Escape`.
+9. `v098p3_07_embed_hermes_1280.png` — Modo embarcado Hermes (`1280×860`, `?embed=hermes&wcoRight=152`, folga WCO `188px >= 152px`, linha única em `Orquestrador · Brain Model`, botão `+` 100% visível).

@@ -1072,6 +1072,28 @@ Auditoria e blindagem final de consumo em repouso (`idle`), governança de recur
     2. **Auto-preenchimento de e-mail & deduplicação no callback OAuth:** buscar e-mail real via endpoint `userinfo`/Gmail profile no callback quando o usuário não digita o campo opcional, evitando entradas sem e-mail ou duplicadas no cofre.
     3. **Humanização de estados desconectados e avisos:** remover texto técnico `Use POST /api/v1/google/oauth/start` da superfície `Minha Vida` (detectado em screenshot) e ajustar o aviso estático `oauth_testing_mode_warning` quando o app já estiver publicado em produção.
 
+---
+
+## ALFANDEGA COMPLETA — Milestone `v0.9.8+2 -> v0.9.8+3` (Ondas 1B, 2A, 2B, 3 e 4) (2026-12-15)
+
+- **Escopo Entregue em Cadeia (`a9b517a..0dc9d5d`):**
+  - **Onda 1B (`a9b517a`, `f539a7e`, `894801f`, `28f8461`):** Google 3-Rotas Plug-and-Play (1-Clique Zero-CASA + Apps Script Ponte Pessoal 60s + `.ics`/CalDAV/IMAP), `UnifiedCommuteClient` 2 camadas (Day-0 Waze/Maps + Photon + TomTom `$0` RAM-only TTL), `YouTubeClient` (`RSS` + `yt-dlp`), agenda `Hoje | 3 Dias | Semana`, callbacks `userinfo` + deduplicação e `109` ferramentas MCP.
+  - **Onda 2A (`05f7323`):** Verdade de provedores (`GITHUB_TOKEN` ignorado no Copilot; porta local unificada `:9123`; políticas genéricas em `profile_policies.json` sem perfis pessoais fixos), `hermes_yaml.rs` lossless CST (`yaml-edit` preserving 100% comentários + `.yaml.bak` + 11 chaves auxiliares), Live Probe Google AI Studio (`Plano Gratuito` / `Plano Pago` + demotion 429) e card unificado **Frota Ativa** no Início com sync seletivo para perfis do Hermes.
+  - **Onda 2B (`e5722e8`, `634bb41`):** `ToolCapableGate` no `ParetoBanditRouter`, `LocalPrivacyFence` (`local_only` falhando fechado contra nuvem), `BurstQuotaGuard` distribuindo os 11 slots auxiliares em 4 grupos humanos (rajadas em CPU AVX2 `$0` sem 429), rota soberana `souls/auto-worker` em `/v1/{models,chat/completions}`, sub-aba **Frota & Estratégia** e modal diff-preview `#fleet-optimize-modal`.
+  - **Onda 3 (`9b43d92`, `42c6efb`, `b6f26a2`):** `llama-server b12969` Router Mode preset INI (`--models-max 1`, Regra A7 KV `q8_0/q8_0`, trava térmica `>= 75°C -> ngl 0`), `gpu_async_execution_lock()`, executor `moa_local.rs` nos 3 arquétipos (`Self-MoA 0-Swap`, `Dual-Silicon GPU+CPU`, `Sequencial` com progresso SSE + `subscribe_shutdown()`, `Híbrido` com agregador direto em nuvem sem proxy L7, `Full Cloud` nativo no Hermes) e **Compositor Visual MoA**.
+- **Achados & Remediações da Wave 4 — Alfândega Completa (`cc16a29`, `77b2244`, `0dc9d5d`):**
+  1. **Rótulos HTML pessoais residuais (`cc16a29`):** removidos nomes fixos de sub-perfis pessoais remanescentes em `local_models.html` e `modals.html`.
+  2. **Cold-start do `Self-MoA` na GPU e ordem Jinja do Agregador (`77b2244`, `0dc9d5d`):** `handle_moa_chat_completion` passou a resolver `souls/auto-worker` para o slug GGUF concreto e acionar `ensure_upstream_warm_server_endpoint` automaticamente antes de `self_moa`/`dual_silicon`; `build_aggregator_messages` moveu `"role": "system"` para o índice `0` (antes das mensagens do usuário) com piso de `512` tokens + fallback para `reasoning_content`.
+  3. **Filtro do espelho `env:GITHUB_TOKEN` em `auth.json` (`77b2244`):** `profiles.rs` passou a ignorar entradas de `credential_pool.copilot` com `source == "env:GITHUB_TOKEN"` / `label == "GITHUB_TOKEN"`, eliminando a pílula fantasma do Copilot (`active_gateway_ids` ao vivo: `nous, gemini`).
+  4. **Contenção do Grid `Seu Dia` e cabeçalho do `Assistente Padrão` (`77b2244`):** `minmax(0, 1fr)` + `min-width: 0` em `.home-day-connected-cols`, filhos e `.home-task-row`/`.home-ev-title` eliminaram o recorte/oclusão do botão `+` no standalone `1600×960` e embed `1280×860`; `.home-assistant-subrole` com `white-space: nowrap` manteve `Orquestrador · Brain Model` em linha única.
+  5. **Humanização Minha Vida (`77b2244`):** aviso de deslocamento traduzido para PT-BR sem env vars e snippets do Gmail limpos do envelope `[SECURITY NOTICE]`/`<<<SOULS_UNTRUSTED_DATA>>>` + entidades HTML antes de `escapeHtml()`.
+- **Verificação Final Consolidada:**
+  - `cargo clippy --workspace --all-targets -- -D warnings`: **0 warnings**.
+  - Testes: **10/10** crates base (`no_hardcoded_z_drive_gate` incluído) + **149/149** `souls_server -- --test-threads=1` (`100%` verdes).
+  - Daemon release ao vivo (`http://127.0.0.1:9123`, RTX 2060m): `POST /v1/chat/completions` com `souls/moa:self_moa_fast` (`max_tokens: 1024`) sintetizou os 3 pareceres em **8,22 s**, **2.436 MB** VRAM (`<= 5.294 MB` úteis, zero spillover PCIe) e **54°C** (`Nominal`).
+  - Browser QA pós-correção: **0** `console.error`, **0** `pageerror`, **0** HTTP `>= 400`, **0** overflow horizontal (`v098p3_01..07`, `03b`, `05b`).
+
+
 
 
 
