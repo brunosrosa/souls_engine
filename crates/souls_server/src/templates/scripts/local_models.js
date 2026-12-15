@@ -1465,10 +1465,15 @@
       const panelInstalled = document.getElementById('panel-local-installed');
       const panelCloud = document.getElementById('panel-local-cloud');
       const panelHub = document.getElementById('panel-local-hub');
+      const panelFleet = document.getElementById('panel-local-fleet');
       const panelFallback = document.getElementById('panel-local-fallback');
 
       if (subtab !== 'hub') {
         disconnectDownloadsSSE();
+      }
+      if (panelFleet) {
+        panelFleet.classList.toggle('is-hidden', subtab !== 'fleet');
+        panelFleet.style.display = subtab === 'fleet' ? 'block' : 'none';
       }
 
       if (subtab === 'installed') {
@@ -1492,6 +1497,14 @@
         fetchHardwareAndRecommendations();
         fetchInventoryDownloads();
         connectDownloadsSSE();
+      } else if (subtab === 'fleet') {
+        if (panelInstalled) panelInstalled.style.display = 'none';
+        if (panelCloud) panelCloud.style.display = 'none';
+        if (panelHub) panelHub.style.display = 'none';
+        if (panelFallback) panelFallback.style.display = 'none';
+        if (typeof window.loadHermesFleetStrategy === 'function') {
+          window.loadHermesFleetStrategy();
+        }
       } else if (subtab === 'fallback') {
         if (panelInstalled) panelInstalled.style.display = 'none';
         if (panelCloud) panelCloud.style.display = 'none';

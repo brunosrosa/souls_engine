@@ -690,3 +690,27 @@
       </div>
     </div>
   </div>
+
+  <!-- MODAL FROTA: PREVIEW DA OTIMIZAÇÃO EM 1 CLIQUE -->
+  <div class="modal-backdrop" id="fleet-optimize-modal" role="dialog" aria-modal="true" aria-labelledby="fleet-optimize-modal-title">
+    <div class="modal-dialog home-model-picker-dialog">
+      <div class="modal-header">
+        <div>
+          <div class="modal-title" id="fleet-optimize-modal-title">Plano Recomendado pela Arena (Antes &rarr; Depois)</div>
+          <div class="home-section-sub">Revise cada ajuste e escolha em quais perfis do Hermes aplicar com backup autom&aacute;tico.</div>
+        </div>
+        <button type="button" class="modal-close" id="btn-close-fleet-optimize-modal" aria-label="Fechar">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="fleet-optimize-profiles-bar">
+          <span class="home-section-sub">Aplicar nos perfis:</span>
+          <div id="fleet-optimize-profiles-list" class="fleet-optimize-profiles-list"></div>
+        </div>
+        <div id="fleet-optimize-diff-list" class="fleet-optimize-diff-list"></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn" id="btn-fleet-optimize-cancel">Cancelar</button>
+        <button type="button" class="btn btn-cyan" id="btn-fleet-optimize-confirm">Confirmar e Aplicar</button>
+      </div>
+    </div>
+  </div>

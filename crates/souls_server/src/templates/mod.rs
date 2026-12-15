@@ -52,6 +52,8 @@ pub const DASHBOARD_HTML: &str = concat!(
     "\n",
     include_str!("scripts/local_models.js"),
     "\n",
+    include_str!("scripts/fleet_strategy.js"),
+    "\n",
     include_str!("scripts/cloud_arena.js"),
     "\n",
     include_str!("scripts/settings.js"),

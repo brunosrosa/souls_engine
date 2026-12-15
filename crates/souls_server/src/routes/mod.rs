@@ -7,6 +7,7 @@ pub mod chat;
 pub mod cloud;
 pub mod connections;
 pub mod dashboard;
+pub mod fleet;
 pub mod google;
 pub mod harness;
 pub mod health;
@@ -330,6 +331,11 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/v1/hermes/kanban/audit", get(cloud::hermes_kanban_audit_handler))
         .route("/api/v1/hermes/profiles/discover", get(cloud::hermes_profiles_discover_handler))
         .route("/api/v1/hermes/sync-model", post(cloud::hermes_sync_model_handler))
+        .route("/api/v1/hermes/fleet", get(fleet::hermes_fleet_get_handler))
+        .route("/api/v1/hermes/fleet/optimize-preview", post(fleet::hermes_fleet_optimize_preview_handler))
+        .route("/api/v1/hermes/fleet/apply", post(fleet::hermes_fleet_apply_handler))
+        .route("/api/v1/hermes/fleet/test-fallback", post(fleet::hermes_fleet_test_fallback_handler))
+        .route("/api/v1/hermes/profile-privacy", post(fleet::hermes_profile_privacy_handler))
         // Model Hub & Inventory Endpoints (RFC-007)
         .route("/api/v1/inventory/hardware", get(inventory::inventory_hardware_handler))
         .route("/api/v1/inventory/recommendations", get(inventory::inventory_recommendations_handler))

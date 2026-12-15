@@ -182,7 +182,7 @@ pub struct ChatCompletionChunk {
     pub choices: Vec<ChatChunkChoice>,
 }
 
-/// Resolves `"auto"` / `"souls-auto"` / empty model into the optimal local GGUF slug.
+/// Resolves `"auto"` / `"souls-auto"` / `"souls/auto-worker"` / empty model into the optimal local GGUF slug.
 pub fn resolve_auto_local_model(
     requested: Option<&str>,
     has_tools: bool,
@@ -194,6 +194,7 @@ pub fn resolve_auto_local_model(
         if !trimmed.is_empty()
             && !trimmed.eq_ignore_ascii_case("auto")
             && !trimmed.eq_ignore_ascii_case("souls-auto")
+            && !trimmed.eq_ignore_ascii_case("souls/auto-worker")
         {
             return trimmed.to_string();
         }
@@ -231,9 +232,70 @@ pub fn resolve_auto_local_model(
     }
 
     models
-        .first()
+        .iter()
+        .find(|m| souls_model_router::ToolCapableGate::allows(has_tools, &m.model_id, ""))
+        .or_else(|| models.first())
         .map(|m| m.model_id.clone())
         .unwrap_or_else(|| "qwen3-5-4b-agentic-coder-v4-i1-q4-k-s".to_string())
+}
+
+/// Resolves `souls/auto-worker` strictly within local silicon (CPU AVX2 vs dGPU Tier 1)
+/// using `ParetoBanditRouter` + Watchdog NVML + `ToolCapableGate` (zero cloud proxy).
+pub async fn resolve_souls_auto_worker_model(
+    state: &AppState,
+    requested: Option<&str>,
+    has_tools: bool,
+    prompt_tokens: u32,
+    task_category: &str,
+) -> String {
+    if let Some(raw) = requested {
+        let trimmed = raw.trim();
+        if !trimmed.is_empty()
+            && !trimmed.eq_ignore_ascii_case("auto")
+            && !trimmed.eq_ignore_ascii_case("souls-auto")
+            && !trimmed.eq_ignore_ascii_case("souls/auto-worker")
+        {
+            return trimmed.to_string();
+        }
+    }
+
+    let mut ctx = souls_model_router::TaskContext::new(
+        "auto_worker",
+        "v1_chat_completions",
+        task_category,
+        prompt_tokens,
+        512,
+    )
+    .with_tools(has_tools)
+    .with_privacy_tier("local_only");
+    if has_tools || task_category == "code" {
+        ctx = ctx.with_code_generation(true, None);
+    }
+
+    // Execute route_task on a dedicated current-thread runtime to isolate its !Send ThreadRng future
+    let router = std::sync::Arc::clone(&state.router);
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    std::thread::spawn(move || {
+        let res = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .ok()
+            .map(|rt| rt.block_on(async move { router.route_task(&ctx).await }));
+        if let Some(decision_res) = res {
+            let _ = tx.send(decision_res);
+        }
+    });
+
+    if let Ok(Ok(decision)) = rx.await {
+        if !souls_model_router::is_synthetic_placeholder_arm(&decision.model_id)
+            && decision.cost_ladder_rung == souls_model_router::CostLadderRung::Rung1LocalSilicon
+            && souls_model_router::ToolCapableGate::allows(has_tools, &decision.model_id, "")
+        {
+            return decision.model_id;
+        }
+    }
+
+    resolve_auto_local_model(requested, has_tools, prompt_tokens, task_category)
 }
 
 /// Builds the upstream OpenAI-compatible JSON body preserving `messages`, `tools`, `tool_choice`, and `response_format`.
@@ -382,12 +444,14 @@ pub async fn chat_completions_handler(
     };
 
     let preliminary_tokens = ((prompt.len() / 4).max(1)) as u32;
-    let model_name = resolve_auto_local_model(
+    let model_name = resolve_souls_auto_worker_model(
+        &state,
         payload.model.as_deref(),
         has_tools,
         preliminary_tokens,
         task_category,
-    );
+    )
+    .await;
 
     let packaging = state.runtime.package_prompt(&prompt, &model_name);
     let prompt_tokens = packaging.raw_token_estimate as u32;
@@ -1034,5 +1098,28 @@ mod tests {
         assert_eq!(ct, Some(48));
         assert_eq!(cached, Some(96));
         assert_eq!(raw_ev["usage"]["prompt_tokens_details"]["cached_tokens"], 96);
+    }
+
+    #[tokio::test]
+    async fn test_wave2b_souls_auto_worker_is_local_sovereign_and_tool_gated() {
+        let state = crate::tests::create_test_state().await;
+        let resolved_tools = resolve_souls_auto_worker_model(
+            &state,
+            Some("souls/auto-worker"),
+            true,
+            400,
+            "code",
+        )
+        .await;
+        assert!(!resolved_tools.is_empty());
+        assert_ne!(resolved_tools, "souls/auto-worker");
+        assert!(
+            souls_model_router::ToolCapableGate::allows(true, &resolved_tools, ""),
+            "souls/auto-worker with tools=true must never select sub-3B SLM: got {resolved_tools}"
+        );
+        assert!(
+            !resolved_tools.contains("openrouter") && !resolved_tools.ends_with(":free"),
+            "souls/auto-worker must remain 100% local silicon: got {resolved_tools}"
+        );
     }
 }

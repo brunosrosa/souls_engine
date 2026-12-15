@@ -13,6 +13,10 @@
           <span><svg class="ui-icon icon-sm" aria-hidden="true"><use href="#icon-sparkles"></use></svg> Model Hub &amp; Downloader</span>
           <span class="tab-count-badge u-text-cyan u-s-424136 is-hidden" id="badge-active-downloads-count">0</span>
         </button>
+        <button class="subtab-btn" id="btn-subtab-fleet" onclick="switchLocalSubtab('fleet')">
+          <span><svg class="ui-icon icon-sm" aria-hidden="true"><use href="#icon-sliders"></use></svg> Frota &amp; Estrat&eacute;gia</span>
+          <span class="tab-count-badge" id="badge-subtab-fleet">Hermes</span>
+        </button>
         <button class="subtab-btn" id="btn-subtab-fallback" data-advanced-only="true" onclick="switchLocalSubtab('fallback')">
           <span><svg class="ui-icon icon-sm" aria-hidden="true"><use href="#icon-shield"></use></svg> Provedores &amp; Fallback</span>
           <span class="tab-count-badge u-text-green u-s-084638" id="badge-subtab-fallback-count">Ativo</span>
@@ -1207,6 +1211,109 @@
             <!-- Renderizado dinamicamente -->
           </div>
         </div>
+      </div>
+
+      <!-- PAINEL 5: FROTA & ESTRATÉGIA (AUXILIARES, FALLBACK, WORKERS & MOA) -->
+      <div id="panel-local-fleet" class="is-hidden">
+        <div class="card fleet-hero-card">
+          <div class="card-header">
+            <div class="card-header-media">
+              <div class="card-icon icon-cyan"><svg class="ui-icon icon-md" aria-hidden="true"><use href="#icon-sliders"></use></svg></div>
+              <div class="card-header-text">
+                <div class="card-title">Cockpit de Frota &amp; Estrat&eacute;gia</div>
+                <div class="home-section-sub">Governe Reserva (Fallback), 11 Auxiliares sem estouro de cota, Subagentes e Conselhos (MoA) por perfil do Hermes.</div>
+              </div>
+            </div>
+            <div class="fleet-header-controls">
+              <label class="fleet-control-label">
+                <span>Perfil</span>
+                <select id="fleet-profile-select" class="setting-input"></select>
+              </label>
+              <label class="fleet-privacy-switch" title="Bloqueia 100% qualquer envio para provedores externos ou :free neste perfil">
+                <input type="checkbox" id="fleet-privacy-toggle" />
+                <span>Cerca Local (100% Offline)</span>
+              </label>
+              <span class="badge badge-lowcost" id="fleet-privacy-badge">Padr&atilde;o</span>
+              <button type="button" class="btn btn-cyan" id="btn-fleet-optimize-1click">
+                <svg class="ui-icon icon-sm" aria-hidden="true"><use href="#icon-sparkles"></use></svg> Otimizar Tudo com Arena (1 clique)
+              </button>
+            </div>
+          </div>
+          <div class="home-section-sub">Assistente Principal do Perfil: <strong class="mono u-text-primary" id="fleet-main-model-label">--</strong></div>
+        </div>
+
+        <div class="fleet-two-col">
+          <!-- PLANO B (FALLBACK) -->
+          <div class="card" id="fleet-fallback-card">
+            <div class="card-header">
+              <div class="card-title">
+                <div class="card-icon icon-amber"><svg class="ui-icon icon-md" aria-hidden="true"><use href="#icon-shield"></use></svg></div>
+                <span>Plano B (Fallback de Conting&ecirc;ncia)</span>
+              </div>
+              <div class="u-d-flex u-gap-2">
+                <button type="button" class="btn btn-sm" id="btn-fleet-test-fallback">Testar Cadeia</button>
+                <button type="button" class="btn btn-sm btn-cyan" id="btn-fleet-save-fallback">Salvar Plano B</button>
+              </div>
+            </div>
+            <div id="fleet-fallback-list" class="fleet-fallback-list"></div>
+            <div class="fleet-fb-add-row">
+              <select id="fleet-fb-add-provider" class="setting-input"></select>
+              <input type="text" id="fleet-fb-add-model" class="setting-input u-flex-1" placeholder="Modelo de reserva (ex.: GGUF local ou :free)" />
+              <button type="button" class="btn btn-sm" id="btn-fleet-fb-add">+ Adicionar</button>
+            </div>
+            <div id="fleet-fallback-test-result" class="fleet-test-result is-hidden"></div>
+          </div>
+
+          <!-- ROTEAMENTO DE SUBAGENTES (WORKERS) -->
+          <div class="card" id="fleet-subagents-card">
+            <div class="card-header">
+              <div class="card-title">
+                <div class="card-icon icon-cyan"><svg class="ui-icon icon-md" aria-hidden="true"><use href="#icon-bot"></use></svg></div>
+                <span>Roteamento de Subagentes (Workers)</span>
+              </div>
+              <button type="button" class="btn btn-sm btn-cyan" id="btn-fleet-save-subagents">Aplicar Roteamento</button>
+            </div>
+            <div class="fleet-routing-radios">
+              <label class="fleet-radio-card">
+                <input type="radio" name="fleet-delegation-backend" value="model_map" />
+                <div>
+                  <strong>Rotas por Tarefa (Recomendado)</strong>
+                  <div class="home-section-sub">O agente escolhe a melhor rota: <span class="mono">fast-local</span>, <span class="mono">local-auto</span> ou nuvem.</div>
+                </div>
+              </label>
+              <label class="fleet-radio-card">
+                <input type="radio" name="fleet-delegation-backend" value="default" />
+                <div>
+                  <strong>Modelo &Uacute;nico (<span class="mono">souls/auto-worker</span>)</strong>
+                  <div class="home-section-sub">Direciona todos os workers pelo roteador local inteligente em :9123.</div>
+                </div>
+              </label>
+              <label class="fleet-radio-card">
+                <input type="radio" name="fleet-delegation-backend" value="profile_routes" />
+                <div>
+                  <strong>Por Perfil do Hermes</strong>
+                  <div class="home-section-sub">Cada personalidade ou agente roda com seu pr&oacute;prio perfil isolado.</div>
+                </div>
+              </label>
+            </div>
+            <div id="fleet-subagent-routes-list" class="fleet-routes-grid"></div>
+          </div>
+        </div>
+
+        <!-- MODELOS AUXILIARES (11 SLOTS EM 4 GRUPOS HUMANOS) -->
+        <div class="card" id="fleet-auxiliary-card">
+          <div class="card-header">
+            <div class="card-title">
+              <div class="card-icon icon-purple"><svg class="ui-icon icon-md" aria-hidden="true"><use href="#icon-zap"></use></svg></div>
+              <span>Modelos Auxiliares (11 Especialidades em 4 Grupos)</span>
+            </div>
+            <button type="button" class="btn btn-sm btn-cyan" id="btn-fleet-save-aux">Salvar Auxiliares</button>
+          </div>
+          <div id="fleet-auxiliary-groups" class="fleet-aux-groups-grid"></div>
+        </div>
+
+        <!-- COMPOSITOR VISUAL DE CONSELHO DE AGENTES (MOA) — WAVE 3 -->
+        <div id="fleet-moa-composer-host"></div>
       </div>
     </section>
 

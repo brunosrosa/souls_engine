@@ -324,7 +324,7 @@ pub async fn models_handler(State(state): State<AppState>) -> impl IntoResponse 
         }
     };
 
-    let items: Vec<ModelItem> = records
+    let mut items: Vec<ModelItem> = records
         .into_iter()
         .map(|r| ModelItem {
             id: r.model_id,
@@ -336,6 +336,21 @@ pub async fn models_handler(State(state): State<AppState>) -> impl IntoResponse 
             vram_base_mb: Some(r.vram_base_mb),
         })
         .collect();
+
+    if !items.iter().any(|m| m.id == "souls/auto-worker") {
+        items.insert(
+            0,
+            ModelItem {
+                id: "souls/auto-worker".to_string(),
+                object: "model",
+                created: 1700000000,
+                owned_by: "souls_engine",
+                provider_type: Some("LOCAL".to_string()),
+                max_context_window: Some(32_768),
+                vram_base_mb: Some(0),
+            },
+        );
+    }
 
     (
         StatusCode::OK,
