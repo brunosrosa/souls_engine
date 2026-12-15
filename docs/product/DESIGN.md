@@ -22,7 +22,7 @@ colors:
   domainHome: "#22D3EE"
   domainLife: "#34D399"
   domainResearch: "#818CF8"
-  domainModels: "#2DD4BF"
+  domainModels: "#38BDF8"
   domainSettings: "#A1A1AA"
 typography:
   h1:
@@ -207,8 +207,10 @@ A paleta **Monolith Noir** trabalha com neutralidade pura de altíssimo contrast
   - `primary` — **Crisp White** (`#FAFAFA` com texto `accentInk` `#070709`, contraste `~19:1`): reservado para botões primários de ação direta (estilo *Linear* / *Vercel*).
   - `secondary` — **Soul Cyan** (`#22D3EE` / `oklch(79% 0.125 208)`): cor cirúrgica oficial dos olhos do mascote **Soul**, foco ativo, modelo padrão selecionado, marcador `"Agora"` na linha do tempo e popovers `(i)`.
   - `statusOk` (**Emerald** `#34D399`), `statusWarn` (**Amber** `#F59E0B`), `statusDanger` (**Coral** `#F87171`): exclusivos para sinalização factual de estado e saúde.
-- **Ícones Duotone por Domínio (Zero Neon, Harmonia Monolith):**
-  - `Início` (`#22D3EE`), `Minha Vida` (`#34D399`), `Pesquisa` (`#818CF8`), `Meus Modelos` (`#2DD4BF`), `Configurações` (`#A1A1AA`).
+- **Sistema Cromático Semântico Global ("Repouso Silencioso, Foco Nítido" — `v0.9.8+2`):**
+  - O Ciano (`#22D3EE`) permanece reservado à identidade **Soul**, foco padrão e barra de comandos (`Capturar`), sem monopolizar cartões ou sub-abas.
+  - **Domínios & Funções:** `Início / Soul` (`#22D3EE`), `Minha Vida / Agenda / Economia` (`#34D399`), `Aprovações / Alertas / Atividade Agêntica` (`#F59E0B`), `Pesquisa / Modo Perguntar` (`#818CF8`), `Memória L3 / Voz & Personalidades` (`#A78BFA`), `Meus Modelos / Silício / Hardware` (`#38BDF8`, descolado do Ciano e Esmeralda), `Referências / YouTube / Segurança` (`#FB7185`) e `Configurações` (`#A1A1AA`).
+  - **Aplicação:** `.card-icon` e `.home-ico-tile` usam tint suave (`12%` fundo / `28%` borda, zero glow neon); `.pillar-subnav-btn` permanece neutro em repouso e acende a cor do próprio domínio quando ativo; `#home-command-deck` alterna `--deck-accent` entre `Capturar` (`#22D3EE`), `Perguntar` (`#818CF8`) e `Planejar` (`#34D399`).
 
 ## Typography
 
