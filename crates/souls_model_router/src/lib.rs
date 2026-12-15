@@ -27,8 +27,11 @@ pub mod priors;
 
 // Canonical public surface exports
 pub use bandit::{
-    is_synthetic_placeholder_arm, pack_gpu_telemetry, unpack_gpu_telemetry, OutcomeEvent,
-    ParetoBanditRouter, ParetoWeights, RoutingDecision, LOCAL_ACCELERATED_MAX_CONTEXT_TOKENS,
+    is_synthetic_placeholder_arm, pack_gpu_telemetry, recommend_subagent_routes,
+    unpack_gpu_telemetry, AuxiliarySlotRecommendation, BurstQuotaGuard, FleetCloudCandidate,
+    FleetLocalModelCandidate, FleetPlanningInput, LocalPrivacyFence, OutcomeEvent,
+    ParetoBanditRouter, ParetoWeights, RoutingDecision, SubagentRouteRecommendation,
+    ToolCapableGate, HERMES_AUXILIARY_SLOT_KEYS, LOCAL_ACCELERATED_MAX_CONTEXT_TOKENS,
 };
 pub use cloud_provider::{
     classify_cost_ladder_rung, get_canonical_frontier_providers, CloudProvider, CostLadderRung,

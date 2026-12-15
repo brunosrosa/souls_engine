@@ -1,6 +1,7 @@
 //! Contextual Multi-Armed ParetoBandit with Thompson Sampling and Lock-Free Thermodynamic Watchdog.
 
 use rand_distr::{Beta, Distribution};
+use serde::{Deserialize, Serialize};
 use sqlx::{Pool, Sqlite};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
@@ -457,6 +458,16 @@ impl ParetoBanditRouter {
             // Strict local privacy gate: block Rungs 2..=5 completely
             // Privacy gate across Standard / Pseudonymized (blocks :free) / LocalOnly (blocks all cloud)
             if !rung.is_allowed_under_privacy(privacy_level) {
+                continue;
+            }
+
+            // Tool-capability gate: block sub-3B / non-tool arms when caller requires tool calling
+            if !ToolCapableGate::allows(task.requires_tools, &model.model_id, &model.specialty_tags)
+            {
+                debug!(
+                    model_id = %model.model_id,
+                    "Model excluded by ToolCapableGate (<3B or lacks tool support)"
+                );
                 continue;
             }
 
@@ -936,6 +947,636 @@ impl ParetoBanditRouter {
     }
 }
 
+// ============================================================================
+// Wave 2B: ToolCapableGate, LocalPrivacyFence, BurstQuotaGuard & Fleet Planner
+// ============================================================================
+
+/// Exact canonical 11 auxiliary slot keys expected in Hermes `config.yaml`.
+pub const HERMES_AUXILIARY_SLOT_KEYS: &[&str] = &[
+    "vision",
+    "compression",
+    "approval",
+    "mcp",
+    "title_generation",
+    "review",
+    "voice_chat",
+    "triage_specifier",
+    "kanban_decomposer",
+    "profile_describer",
+    "curator",
+];
+
+fn token_delimiter_match(haystack: &str, token: &str) -> bool {
+    let bytes = haystack.as_bytes();
+    let mut start = 0;
+    while let Some(pos) = haystack[start..].find(token) {
+        let abs = start + pos;
+        let end = abs + token.len();
+        let left_ok = abs == 0 || !bytes[abs - 1].is_ascii_alphanumeric();
+        let right_ok = end == bytes.len() || !bytes[end].is_ascii_alphanumeric();
+        if left_ok && right_ok {
+            return true;
+        }
+        start = abs + 1;
+    }
+    false
+}
+
+/// Hard execution guard ensuring sub-3B or non-tool-capable SLMs are never
+/// selected when `has_tools == true`.
+pub struct ToolCapableGate;
+
+impl ToolCapableGate {
+    /// Returns `true` when `model_id` corresponds to a compact SLM `<3B` (`smollm2-360m`, `0.5B`, `1.5B`, `2B`, `tier0_*`).
+    pub fn is_sub_3b_model_id(model_id: &str) -> bool {
+        let low = model_id.trim().to_ascii_lowercase();
+        if low.is_empty() {
+            return false;
+        }
+        if low.contains("smollm") || low.starts_with("tier0_") || low.starts_with("tier05_") {
+            return true;
+        }
+        const SUB_3B_TOKENS: &[&str] = &[
+            "135m", "270m", "300m", "360m", "500m", "600m", "0.3b", "0.5b", "0.6b", "0.8b",
+            "1b", "1.2b", "1.5b", "1.7b", "1.8b", "2b",
+        ];
+        SUB_3B_TOKENS
+            .iter()
+            .any(|tok| token_delimiter_match(&low, tok))
+    }
+
+    /// Evaluates whether a model arm is safe to handle structured tool-calling payloads.
+    pub fn model_supports_tools(model_id: &str, specialty_tags: &str) -> bool {
+        let low_tags = specialty_tags.to_ascii_lowercase();
+        if low_tags.contains("no_tools") || low_tags.contains("supports_tools=false") {
+            return false;
+        }
+        if Self::is_sub_3b_model_id(model_id) {
+            return false;
+        }
+        true
+    }
+
+    /// Gate decision: always permits when `!has_tools`; rejects non-tool/sub-3B arms when `has_tools`.
+    #[inline]
+    pub fn allows(has_tools: bool, model_id: &str, specialty_tags: &str) -> bool {
+        !has_tools || Self::model_supports_tools(model_id, specialty_tags)
+    }
+}
+
+/// Hard privacy fence blocking cloud and `:free` endpoints whenever a Hermes profile
+/// is marked `local_only` (`Cerca Local (100% Offline)`).
+pub struct LocalPrivacyFence;
+
+impl LocalPrivacyFence {
+    #[inline]
+    pub fn is_local_only(privacy_mode: &str) -> bool {
+        privacy_mode.trim().eq_ignore_ascii_case("local_only")
+    }
+
+    /// Returns `true` if `provider` + `model_id` is permissible under `privacy_mode`.
+    pub fn allows_arm(privacy_mode: &str, provider: &str, model_id: &str) -> bool {
+        if !Self::is_local_only(privacy_mode) {
+            return true;
+        }
+        let p = provider.trim().to_ascii_lowercase();
+        let is_local_prov = matches!(p.as_str(), "custom" | "local" | "llamacpp" | "llama.cpp");
+        let low_id = model_id.trim().to_ascii_lowercase();
+        is_local_prov && !low_id.ends_with(":free") && !low_id.contains("openrouter/")
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FleetLocalModelCandidate {
+    pub id: String,
+    pub target: String, // "CPU AVX2" | "dGPU"
+    pub size_mb: u64,
+    pub supports_tools: bool,
+    pub is_vision: bool,
+    pub score: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FleetCloudCandidate {
+    pub canonical_id: String,
+    pub provider: String, // "nous" | "openrouter" | "gemini" | etc.
+    pub is_free: bool,
+    pub supports_tools: bool,
+    pub is_vision: bool,
+    pub coding_score: f64,
+    pub research_score: f64,
+    pub curation_score: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FleetPlanningInput {
+    pub privacy_mode: String, // "local_only" | "standard"
+    pub main_model: String,
+    pub main_provider: String,
+    pub local_models: Vec<FleetLocalModelCandidate>,
+    pub cloud_candidates: Vec<FleetCloudCandidate>,
+    pub authenticated_providers: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AuxiliarySlotRecommendation {
+    pub slot: String,
+    pub group: String,
+    pub human_label: String,
+    pub provider: String,
+    pub model: String,
+    pub base_url: Option<String>,
+    pub reason_badge: String,
+    pub reason_detail: String,
+    pub is_high_frequency_burst: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SubagentRouteRecommendation {
+    pub alias: String,
+    pub human_purpose: String,
+    pub provider: String,
+    pub model: String,
+    pub base_url: Option<String>,
+    pub description: String,
+    pub reason_badge: String,
+}
+
+/// Prevents auxiliary background tasks (chat titles, context compression, approvals,
+/// task decomposition) from colliding with restricted free cloud RPM limits by anchoring
+/// high-frequency burst slots onto CPU AVX2 `$0` (unlimited RPM).
+pub struct BurstQuotaGuard;
+
+impl BurstQuotaGuard {
+    fn is_authed(auth: &[String], provider: &str) -> bool {
+        auth.iter()
+            .any(|p| p.trim().eq_ignore_ascii_case(provider.trim()))
+    }
+
+    fn pick_fast_cpu_slm(locals: &[FleetLocalModelCandidate]) -> Option<&FleetLocalModelCandidate> {
+        locals
+            .iter()
+            .filter(|m| !m.is_vision)
+            .min_by_key(|m| {
+                let cpu_bonus = if m.target.to_ascii_lowercase().contains("cpu") {
+                    0u64
+                } else {
+                    10_000u64
+                };
+                cpu_bonus + m.size_mb
+            })
+    }
+
+    fn pick_tool_local_model(locals: &[FleetLocalModelCandidate]) -> Option<&FleetLocalModelCandidate> {
+        locals
+            .iter()
+            .filter(|m| !m.is_vision && m.supports_tools && ToolCapableGate::allows(true, &m.id, ""))
+            .max_by(|a, b| a.score.total_cmp(&b.score).then_with(|| a.size_mb.cmp(&b.size_mb)))
+            .or_else(|| {
+                locals
+                    .iter()
+                    .filter(|m| !m.is_vision && ToolCapableGate::allows(true, &m.id, ""))
+                    .max_by(|a, b| a.score.total_cmp(&b.score))
+            })
+    }
+
+    fn pick_local_vlm(locals: &[FleetLocalModelCandidate]) -> Option<&FleetLocalModelCandidate> {
+        locals.iter().find(|m| m.is_vision)
+    }
+
+    fn pick_cloud_free<'a>(
+        input: &'a FleetPlanningInput,
+        sort_by: &str,
+        require_tools: bool,
+        require_vision: bool,
+    ) -> Option<&'a FleetCloudCandidate> {
+        if LocalPrivacyFence::is_local_only(&input.privacy_mode) {
+            return None;
+        }
+        input
+            .cloud_candidates
+            .iter()
+            .filter(|c| c.is_free)
+            .filter(|c| Self::is_authed(&input.authenticated_providers, &c.provider))
+            .filter(|c| !require_tools || c.supports_tools)
+            .filter(|c| !require_vision || c.is_vision)
+            .max_by(|a, b| {
+                let sa = match sort_by {
+                    "coding" => a.coding_score,
+                    "curation" => a.curation_score,
+                    _ => a.research_score,
+                };
+                let sb = match sort_by {
+                    "coding" => b.coding_score,
+                    "curation" => b.curation_score,
+                    _ => b.research_score,
+                };
+                sa.total_cmp(&sb)
+            })
+    }
+
+    /// Generates recommendations for all 11 canonical Hermes auxiliary slots.
+    pub fn recommend_auxiliary_fleet(
+        input: &FleetPlanningInput,
+    ) -> Vec<AuxiliarySlotRecommendation> {
+        let local_url = Some("http://127.0.0.1:9123/v1".to_string());
+        let fast_cpu = Self::pick_fast_cpu_slm(&input.local_models);
+        let tool_local = Self::pick_tool_local_model(&input.local_models);
+        let local_vlm = Self::pick_local_vlm(&input.local_models);
+        let local_only = LocalPrivacyFence::is_local_only(&input.privacy_mode);
+
+        let cloud_vision = Self::pick_cloud_free(input, "research", false, true);
+        let cloud_review = Self::pick_cloud_free(input, "coding", true, false);
+        let cloud_curation = Self::pick_cloud_free(input, "curation", false, false);
+        let cloud_fast = Self::pick_cloud_free(input, "research", false, false);
+
+        let inherit_main = || -> (String, String, Option<String>, &str, String) {
+            if local_only {
+                if let Some(tl) = tool_local.or(fast_cpu) {
+                    return (
+                        "custom".to_string(),
+                        tl.id.clone(),
+                        local_url.clone(),
+                        "Cerca Local $0",
+                        "Cerca Local ativada: mantendo 100% no silício local.".to_string(),
+                    );
+                }
+            }
+            (
+                "auto".to_string(),
+                input.main_model.clone(),
+                None,
+                "Herda Principal",
+                "Usa o assistente padrão conectado até haver modelo dedicado.".to_string(),
+            )
+        };
+
+        HERMES_AUXILIARY_SLOT_KEYS
+            .iter()
+            .map(|&slot| match slot {
+                // Group 1: Olhos & Voz
+                "vision" => {
+                    if let Some(vlm) = local_vlm {
+                        AuxiliarySlotRecommendation {
+                            slot: slot.to_string(),
+                            group: "Olhos & Voz".to_string(),
+                            human_label: "Leitura de Imagens e Telas".to_string(),
+                            provider: "custom".to_string(),
+                            model: vlm.id.clone(),
+                            base_url: local_url.clone(),
+                            reason_badge: "VLM Local $0".to_string(),
+                            reason_detail: "Modelo de visão instalado no seu PC (zero envio externo).".to_string(),
+                            is_high_frequency_burst: false,
+                        }
+                    } else if let Some(cv) = cloud_vision {
+                        AuxiliarySlotRecommendation {
+                            slot: slot.to_string(),
+                            group: "Olhos & Voz".to_string(),
+                            human_label: "Leitura de Imagens e Telas".to_string(),
+                            provider: cv.provider.clone(),
+                            model: cv.canonical_id.clone(),
+                            base_url: None,
+                            reason_badge: "Multimodal conectado".to_string(),
+                            reason_detail: format!("Usa suporte multimodal gratuito conectado em {}.", cv.provider),
+                            is_high_frequency_burst: false,
+                        }
+                    } else {
+                        let (p, m, bu, badge, det) = inherit_main();
+                        AuxiliarySlotRecommendation {
+                            slot: slot.to_string(),
+                            group: "Olhos & Voz".to_string(),
+                            human_label: "Leitura de Imagens e Telas".to_string(),
+                            provider: p,
+                            model: m,
+                            base_url: bu,
+                            reason_badge: badge.to_string(),
+                            reason_detail: det,
+                            is_high_frequency_burst: false,
+                        }
+                    }
+                }
+                "voice_chat" => {
+                    if let Some(cf) = (!local_only).then_some(cloud_fast).flatten() {
+                        AuxiliarySlotRecommendation {
+                            slot: slot.to_string(),
+                            group: "Olhos & Voz".to_string(),
+                            human_label: "Respostas em Modo Voz".to_string(),
+                            provider: cf.provider.clone(),
+                            model: cf.canonical_id.clone(),
+                            base_url: None,
+                            reason_badge: "Baixa Latência $0".to_string(),
+                            reason_detail: "Modelo gratuito ágil para respostas faladas sem travar a GPU.".to_string(),
+                            is_high_frequency_burst: false,
+                        }
+                    } else if let Some(cpu) = fast_cpu {
+                        AuxiliarySlotRecommendation {
+                            slot: slot.to_string(),
+                            group: "Olhos & Voz".to_string(),
+                            human_label: "Respostas em Modo Voz".to_string(),
+                            provider: "custom".to_string(),
+                            model: cpu.id.clone(),
+                            base_url: local_url.clone(),
+                            reason_badge: "Arena Local $0 (RPM ilimitado)".to_string(),
+                            reason_detail: "Roda em silício local sem custo por chamada.".to_string(),
+                            is_high_frequency_burst: false,
+                        }
+                    } else {
+                        let (p, m, bu, badge, det) = inherit_main();
+                        AuxiliarySlotRecommendation {
+                            slot: slot.to_string(),
+                            group: "Olhos & Voz".to_string(),
+                            human_label: "Respostas em Modo Voz".to_string(),
+                            provider: p,
+                            model: m,
+                            base_url: bu,
+                            reason_badge: badge.to_string(),
+                            reason_detail: det,
+                            is_high_frequency_burst: false,
+                        }
+                    }
+                }
+                // Group 2: Memória & Contexto (high frequency burst -> CPU AVX2 $0)
+                "compression" | "title_generation" => {
+                    let label = if slot == "compression" {
+                        "Compactação de Memória Longa"
+                    } else {
+                        "Geração de Títulos de Chat"
+                    };
+                    if let Some(cpu) = fast_cpu {
+                        AuxiliarySlotRecommendation {
+                            slot: slot.to_string(),
+                            group: "Memória & Contexto".to_string(),
+                            human_label: label.to_string(),
+                            provider: "custom".to_string(),
+                            model: cpu.id.clone(),
+                            base_url: local_url.clone(),
+                            reason_badge: "Arena Local $0 (RPM ilimitado)".to_string(),
+                            reason_detail: "Alta frequência de disparo: mantido no PC para nunca estourar cotas gratuitas da nuvem.".to_string(),
+                            is_high_frequency_burst: true,
+                        }
+                    } else {
+                        let (p, m, bu, badge, det) = inherit_main();
+                        AuxiliarySlotRecommendation {
+                            slot: slot.to_string(),
+                            group: "Memória & Contexto".to_string(),
+                            human_label: label.to_string(),
+                            provider: p,
+                            model: m,
+                            base_url: bu,
+                            reason_badge: badge.to_string(),
+                            reason_detail: det,
+                            is_high_frequency_burst: true,
+                        }
+                    }
+                }
+                // Group 3: Automação & Tarefas
+                "approval" | "kanban_decomposer" | "profile_describer" => {
+                    let label = match slot {
+                        "approval" => "Auto-Aprovação de Comandos",
+                        "kanban_decomposer" => "Quebra de Tarefas em Subpassos",
+                        _ => "Descrição Automática de Agentes",
+                    };
+                    let picked = if slot == "kanban_decomposer" {
+                        tool_local.or(fast_cpu)
+                    } else {
+                        fast_cpu.or(tool_local)
+                    };
+                    if let Some(loc) = picked {
+                        AuxiliarySlotRecommendation {
+                            slot: slot.to_string(),
+                            group: "Automação & Tarefas".to_string(),
+                            human_label: label.to_string(),
+                            provider: "custom".to_string(),
+                            model: loc.id.clone(),
+                            base_url: local_url.clone(),
+                            reason_badge: "Arena Local $0 (RPM ilimitado)".to_string(),
+                            reason_detail: "Chamadas em rajada ficam no silício local ($0 e zero erro 429).".to_string(),
+                            is_high_frequency_burst: true,
+                        }
+                    } else {
+                        let (p, m, bu, badge, det) = inherit_main();
+                        AuxiliarySlotRecommendation {
+                            slot: slot.to_string(),
+                            group: "Automação & Tarefas".to_string(),
+                            human_label: label.to_string(),
+                            provider: p,
+                            model: m,
+                            base_url: bu,
+                            reason_badge: badge.to_string(),
+                            reason_detail: det,
+                            is_high_frequency_burst: true,
+                        }
+                    }
+                }
+                "mcp" | "triage_specifier" => {
+                    let label = if slot == "mcp" {
+                        "Roteamento de Ferramentas (MCP)"
+                    } else {
+                        "Especificação de Triagem"
+                    };
+                    if let Some(tl) = tool_local {
+                        AuxiliarySlotRecommendation {
+                            slot: slot.to_string(),
+                            group: "Automação & Tarefas".to_string(),
+                            human_label: label.to_string(),
+                            provider: "custom".to_string(),
+                            model: tl.id.clone(),
+                            base_url: local_url.clone(),
+                            reason_badge: "Tool-Capable Local $0".to_string(),
+                            reason_detail: "Aprovado no ToolCapableGate (>=3B) para chamar ferramentas com precisão em $0.".to_string(),
+                            is_high_frequency_burst: false,
+                        }
+                    } else if let Some(cr) = (!local_only).then_some(cloud_review).flatten() {
+                        AuxiliarySlotRecommendation {
+                            slot: slot.to_string(),
+                            group: "Automação & Tarefas".to_string(),
+                            human_label: label.to_string(),
+                            provider: cr.provider.clone(),
+                            model: cr.canonical_id.clone(),
+                            base_url: None,
+                            reason_badge: "Arena Cloud :free".to_string(),
+                            reason_detail: "Campeão gratuito compatível com ferramentas estruturadas.".to_string(),
+                            is_high_frequency_burst: false,
+                        }
+                    } else {
+                        let (p, m, bu, badge, det) = inherit_main();
+                        AuxiliarySlotRecommendation {
+                            slot: slot.to_string(),
+                            group: "Automação & Tarefas".to_string(),
+                            human_label: label.to_string(),
+                            provider: p,
+                            model: m,
+                            base_url: bu,
+                            reason_badge: badge.to_string(),
+                            reason_detail: det,
+                            is_high_frequency_burst: false,
+                        }
+                    }
+                }
+                // Group 4: Qualidade & Curadoria ("review" | "curator")
+                _ => {
+                    let label = if slot == "review" {
+                        "Revisão Crítica (/review)"
+                    } else {
+                        "Curadoria de Habilidades"
+                    };
+                    let cloud_pick = if slot == "review" {
+                        cloud_review
+                    } else {
+                        cloud_curation.or(cloud_review)
+                    };
+                    if let Some(cp) = (!local_only).then_some(cloud_pick).flatten() {
+                        AuxiliarySlotRecommendation {
+                            slot: slot.to_string(),
+                            group: "Qualidade & Curadoria".to_string(),
+                            human_label: label.to_string(),
+                            provider: cp.provider.clone(),
+                            model: cp.canonical_id.clone(),
+                            base_url: None,
+                            reason_badge: "Arena Cloud :free".to_string(),
+                            reason_detail: format!("Campeão da Cloud Arena para {label} conectado sem custo extra."),
+                            is_high_frequency_burst: false,
+                        }
+                    } else if let Some(tl) = tool_local.or(fast_cpu) {
+                        AuxiliarySlotRecommendation {
+                            slot: slot.to_string(),
+                            group: "Qualidade & Curadoria".to_string(),
+                            human_label: label.to_string(),
+                            provider: "custom".to_string(),
+                            model: tl.id.clone(),
+                            base_url: local_url.clone(),
+                            reason_badge: "Arena Local $0".to_string(),
+                            reason_detail: "Mantido em modelo local confiável ($0 e privacidade integral).".to_string(),
+                            is_high_frequency_burst: false,
+                        }
+                    } else {
+                        let (p, m, bu, badge, det) = inherit_main();
+                        AuxiliarySlotRecommendation {
+                            slot: slot.to_string(),
+                            group: "Qualidade & Curadoria".to_string(),
+                            human_label: label.to_string(),
+                            provider: p,
+                            model: m,
+                            base_url: bu,
+                            reason_badge: badge.to_string(),
+                            reason_detail: det,
+                            is_high_frequency_burst: false,
+                        }
+                    }
+                }
+            })
+            .collect()
+    }
+}
+
+/// Builds the recommended Hermes `delegation.backends.model_map.options` routes
+/// (`fast-local`, `local-auto` -> `souls/auto-worker`, `coder-local`, plus Cloud routes when allowed).
+pub fn recommend_subagent_routes(input: &FleetPlanningInput) -> Vec<SubagentRouteRecommendation> {
+    let local_url = Some("http://127.0.0.1:9123/v1".to_string());
+    let local_only = LocalPrivacyFence::is_local_only(&input.privacy_mode);
+    let fast_cpu = BurstQuotaGuard::pick_fast_cpu_slm(&input.local_models);
+    let tool_local = BurstQuotaGuard::pick_tool_local_model(&input.local_models);
+    let local_vlm = BurstQuotaGuard::pick_local_vlm(&input.local_models);
+
+    let mut routes = Vec::new();
+    let fast_id = fast_cpu
+        .or(tool_local)
+        .map(|m| m.id.clone())
+        .unwrap_or_else(|| "souls/auto-worker".to_string());
+    routes.push(SubagentRouteRecommendation {
+        alias: "fast-local".to_string(),
+        human_purpose: "Triagem Rápida Local".to_string(),
+        provider: "custom".to_string(),
+        model: fast_id,
+        base_url: local_url.clone(),
+        description: "Tarefas curtas, classificação e rascunhos em 0 MB VRAM na CPU ($0).".to_string(),
+        reason_badge: "Arena Local $0 (CPU)".to_string(),
+    });
+
+    routes.push(SubagentRouteRecommendation {
+        alias: "local-auto".to_string(),
+        human_purpose: "Roteador Local Inteligente".to_string(),
+        provider: "custom".to_string(),
+        model: "souls/auto-worker".to_string(),
+        base_url: local_url.clone(),
+        description: "O Souls Engine decide automaticamente entre CPU AVX2 e dGPU conforme temperatura, VRAM e ferramentas.".to_string(),
+        reason_badge: "Via B Soberana".to_string(),
+    });
+
+    let coder_id = tool_local
+        .or(fast_cpu)
+        .map(|m| m.id.clone())
+        .unwrap_or_else(|| "souls/auto-worker".to_string());
+    routes.push(SubagentRouteRecommendation {
+        alias: "coder-local".to_string(),
+        human_purpose: "Código & Ferramentas Locais".to_string(),
+        provider: "custom".to_string(),
+        model: coder_id,
+        base_url: local_url.clone(),
+        description: "Edição de código e uso de ferramentas MCP 100% no seu PC ($0).".to_string(),
+        reason_badge: "Tool-Capable Local $0".to_string(),
+    });
+
+    if !local_only {
+        if let Some(research_free) = BurstQuotaGuard::pick_cloud_free(input, "research", false, false)
+        {
+            routes.push(SubagentRouteRecommendation {
+                alias: "research-free".to_string(),
+                human_purpose: "Pesquisa & Síntese Gratuita".to_string(),
+                provider: research_free.provider.clone(),
+                model: research_free.canonical_id.clone(),
+                base_url: None,
+                description: "Leitura ampla e resumo em modelo gratuito conectado direto no provedor."
+                    .to_string(),
+                reason_badge: "Arena Cloud :free".to_string(),
+            });
+        }
+        let deep_cloud = input
+            .cloud_candidates
+            .iter()
+            .filter(|c| BurstQuotaGuard::is_authed(&input.authenticated_providers, &c.provider))
+            .filter(|c| c.supports_tools)
+            .max_by(|a, b| a.coding_score.total_cmp(&b.coding_score));
+        if let Some(dc) = deep_cloud {
+            routes.push(SubagentRouteRecommendation {
+                alias: "deep-cloud".to_string(),
+                human_purpose: "Raciocínio Profundo em Nuvem".to_string(),
+                provider: dc.provider.clone(),
+                model: dc.canonical_id.clone(),
+                base_url: None,
+                description: "Subagentes complexos com conexão direta do Hermes ao provedor conectado."
+                    .to_string(),
+                reason_badge: "Campeão Pareto Cloud".to_string(),
+            });
+        }
+    }
+
+    if let Some(vlm) = local_vlm {
+        routes.push(SubagentRouteRecommendation {
+            alias: "vision".to_string(),
+            human_purpose: "Visão & Capturas".to_string(),
+            provider: "custom".to_string(),
+            model: vlm.id.clone(),
+            base_url: local_url,
+            description: "Inspeção visual local com zero envio de prints para fora.".to_string(),
+            reason_badge: "VLM Local $0".to_string(),
+        });
+    } else if let Some(cv) = BurstQuotaGuard::pick_cloud_free(input, "research", false, true) {
+        routes.push(SubagentRouteRecommendation {
+            alias: "vision".to_string(),
+            human_purpose: "Visão & Capturas".to_string(),
+            provider: cv.provider.clone(),
+            model: cv.canonical_id.clone(),
+            base_url: None,
+            description: "Leitura de imagens e prints via modelo multimodal gratuito conectado."
+                .to_string(),
+            reason_badge: "Multimodal conectado".to_string(),
+        });
+    }
+
+    routes
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1140,5 +1781,82 @@ mod tests {
             Some(v) => std::env::set_var("OPENROUTER_API_KEY", v),
             None => std::env::remove_var("OPENROUTER_API_KEY"),
         }
+    }
+
+    #[test]
+    fn test_wave2b_tool_capable_gate_local_privacy_fence_and_burst_quota_guard() {
+        // 1. ToolCapableGate blocks sub-3B SLMs when has_tools == true, allows 4B+ tool arms
+        assert!(!ToolCapableGate::allows(true, "smollm2-360m-instruct", "triage"));
+        assert!(!ToolCapableGate::allows(true, "qwen2.5-0.5b-instruct", ""));
+        assert!(ToolCapableGate::allows(false, "smollm2-360m-instruct", ""));
+        assert!(ToolCapableGate::allows(true, "qwen3.5-4b-agentic-coder-v4", "code,mcp_tools"));
+        assert!(!ToolCapableGate::allows(true, "some-model-4b", "no_tools"));
+
+        // 2. LocalPrivacyFence blocks cloud and :free under local_only
+        assert!(!LocalPrivacyFence::allows_arm("local_only", "openrouter", "stepfun/step-5-preview:free"));
+        assert!(!LocalPrivacyFence::allows_arm("local_only", "gemini", "gemini-2.5-flash"));
+        assert!(LocalPrivacyFence::allows_arm("local_only", "custom", "qwen3.5-4b-agentic-coder"));
+        assert!(LocalPrivacyFence::allows_arm("standard", "openrouter", "stepfun/step-5-preview:free"));
+
+        // 3. BurstQuotaGuard keeps high-frequency slots on local CPU ($0, unlimited RPM) without colliding with cloud free RPM
+        let input = FleetPlanningInput {
+            privacy_mode: "standard".to_string(),
+            main_model: "deepseek/deepseek-chat".to_string(),
+            main_provider: "nous".to_string(),
+            local_models: vec![
+                FleetLocalModelCandidate {
+                    id: "smollm2-360m-instruct".to_string(),
+                    target: "CPU AVX2".to_string(),
+                    size_mb: 250,
+                    supports_tools: false,
+                    is_vision: false,
+                    score: 60.0,
+                },
+                FleetLocalModelCandidate {
+                    id: "qwen3.5-4b-agentic-coder-v4".to_string(),
+                    target: "dGPU".to_string(),
+                    size_mb: 2600,
+                    supports_tools: true,
+                    is_vision: false,
+                    score: 88.0,
+                },
+            ],
+            cloud_candidates: vec![
+                FleetCloudCandidate {
+                    canonical_id: "gemini-2.5-flash".to_string(),
+                    provider: "gemini".to_string(),
+                    is_free: true,
+                    supports_tools: true,
+                    is_vision: true,
+                    coding_score: 86.0,
+                    research_score: 90.0,
+                    curation_score: 89.0,
+                },
+            ],
+            authenticated_providers: vec!["nous".to_string(), "gemini".to_string()],
+        };
+
+        let aux = BurstQuotaGuard::recommend_auxiliary_fleet(&input);
+        assert_eq!(aux.len(), 11);
+        for required in ["title_generation", "profile_describer", "compression", "approval", "kanban_decomposer"] {
+            let rec = aux.iter().find(|a| a.slot == required).expect("slot present");
+            assert_eq!(rec.provider, "custom", "burst slot {required} must run locally on $0 unlimited RPM");
+        }
+        // mcp must NEVER receive sub-3B smollm2-360m
+        let mcp_rec = aux.iter().find(|a| a.slot == "mcp").unwrap();
+        assert_ne!(mcp_rec.model, "smollm2-360m-instruct");
+        assert_eq!(mcp_rec.model, "qwen3.5-4b-agentic-coder-v4");
+
+        // Subagent routes under standard vs local_only
+        let routes_std = recommend_subagent_routes(&input);
+        assert!(routes_std.iter().any(|r| r.alias == "local-auto" && r.model == "souls/auto-worker"));
+        assert!(routes_std.iter().any(|r| r.alias == "research-free"));
+
+        let mut local_only_in = input.clone();
+        local_only_in.privacy_mode = "local_only".to_string();
+        let aux_local = BurstQuotaGuard::recommend_auxiliary_fleet(&local_only_in);
+        assert!(aux_local.iter().all(|a| LocalPrivacyFence::allows_arm("local_only", &a.provider, &a.model)));
+        let routes_local = recommend_subagent_routes(&local_only_in);
+        assert!(routes_local.iter().all(|r| LocalPrivacyFence::allows_arm("local_only", &r.provider, &r.model)));
     }
 }
