@@ -57,9 +57,9 @@ Ferramentas MCP são as _garras mecânicas_; as **Skills** são os _playbooks pr
 4. **`souls-socratic-thinking`:** Governa o namespace `think.*`. Ativa o freio cognitivo `thinking` em tarefas de alta entropia, desdobrando hipóteses em grafos DAG antes da escrita de código.
 5. **`souls-ops-finops`:** Governa o namespace `ops.*`. Antes de qualquer refatoração estrutural, calcula o _Blast Radius_ com `repo_impact` e inspeciona a relevância com `repo_heatmap`.
 
-## 2. QUADRO BASE DAS FERRAMENTAS MCP NUCLEARES (EXPANSÃO CONSOLIDADA DE 105 TOOLS NAS SEÇÕES 7–12)
+## 2. QUADRO BASE DAS FERRAMENTAS MCP NUCLEARES (EXPANSÃO CONSOLIDADA DE 109 TOOLS NAS SEÇÕES 7–13)
 
-Abaixo consta o núcleo inicial histórico (`mcp@7.2.0`) de ferramentas base operacionais, expandido nas Seções 7–12 até o catálogo consolidado atual de **105 ferramentas canônicas** (**8** Boot Nível 0 + **97** progressivas):
+Abaixo consta o núcleo inicial histórico (`mcp@7.2.0`) de ferramentas base operacionais, expandido nas Seções 7–13 até o catálogo consolidado atual de **109 ferramentas canônicas** (**8** Boot Nível 0 + **101** progressivas):
 
 | **#** | **Garra (tool_name)**         | **Namespace** | **O Que Faz no Sistema**                                                                                | **Crate Executora**       | **Maturidade Clínica** | **Latência Típica** |
 | ----- | ----------------------------- | ------------- | ------------------------------------------------------------------------------------------------------- | ------------------------- | ---------------------- | ------------------- |
@@ -1499,4 +1499,15 @@ Em `crates/souls_server/src/mcp/switchboard.rs` (`CANONICAL_SKILLS`), a 16ª ski
   - **Argumentos:** `{ "action": "pseudonymize" | "rehydrate" | "purge", "text"?: string, "session_id"?: string, "dry_run"?: boolean }`.
   - **Comportamento:** Substitui CPFs (validados mod-11), CNPJs (mod-11), cartões (Luhn), chaves PIX, contas bancárias, instituições, telefones BR, e-mails reais (preservando specs `pkg@1.2.3`) e aliases configurados em `privacy_aliases.json` por marcadores coerentes (`[TITULAR]`, `[CPF_1]`, `[BANCO_1]`, `[CONTA_1]`), mantendo mapeamento reversível estritamente na RAM.
 - **`semantic_search` (`v0.9.7` — Auto-Embedding Local `0 MB VRAM`):** Quando chamado sem `vector`/`query_vector` explícito, consulta automaticamente o `ManagedEmbeddingServer` em CPU AVX2 (`-ngl 0`, truncagem MRL `384d` com normalização L2 sobre `Qwen3-Embedding-0.6B-Q8_0`), com fallback transparente para busca lexical BM25 (`FTS5`) caso nenhum encoder GGUF local esteja instalado.
+
+---
+
+## 13. EXPANSÃO CANÔNICA `v0.9.8+3` (WAVE 1B) — GOOGLE 3-ROTAS, TRÁFEGO 2-CAMADAS & YOUTUBE `$0`
+
+> **CATÁLOGO TOTAL CONSOLIDADO (`v0.9.8+3`):** **109 Ferramentas Canônicas** (**8** Boot Level 0 com `tool_dispatch` + **101** Progressivas sob demanda) + **19 Skills Canônicas**.
+
+- **`google_commute_check` (Namespace `google`, `POST /api/v1/google/commute/check`):** Estima tempo de deslocamento em 2 camadas gratuitas (Camada 1 Day-0 com Photon/ORS + Waze/Google Maps links; Camada 2 opcional TomTom ao vivo com cache estritamente transiente em RAM).
+- **`google_bridge_invoke` (Namespace `google`, `POST /api/v1/google/bridge/{configure,ping}`):** Invoca ações na Ponte Pessoal Apps Script (Rota B sem GCP/JSON) com validações SSRF/secret-in-body e governança BMAD Inbox para mutações (`gmail_draft`, `calendar_create`, `drive_create_*`).
+- **`google_youtube_search` (Namespace `google`, `POST /api/v1/google/youtube/search` / `GET /api/v1/google/youtube/channel-feed`):** Pesquisa vídeos públicos via `yt-dlp` (com `WindowsJobGuard` + dreno assíncrono de pipe) ou lê feeds RSS de canais YouTube a custo `$0`.
+- **`google_calendar_unified` (Namespace `google`, `GET /api/v1/google/calendar/unified`):** Mescla eventos do Google OAuth, Ponte Pessoal Apps Script e feeds iCalendar (`.ics` RFC 5545) nas visões `Hoje`, `3 Dias` e `Semana`.
 

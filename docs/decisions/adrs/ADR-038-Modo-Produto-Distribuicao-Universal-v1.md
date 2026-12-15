@@ -52,9 +52,13 @@ Ao concluir a `v0.9.5`, o Souls Engine atingiu maturidade de infraestrutura bare
 - Atualização automática assistida diretamente pelo painel web (verificação de Release, resumo humano e execução segura do instalador preservando dados/modelos).
 - Assinatura digital do `.exe` (para eliminar aviso do Windows SmartScreen): avaliar **SignPath Foundation** (OSS) vs. **Azure Trusted Signing** antes do release final.
 
-### D7 — Google Personal & Life Hub na `v1.0.0`
-- Para evitar o bloqueio de auditoria de segurança paga exigida pelo Google para apps públicos com escopos restritos de Gmail, na `v1.0.0` cada usuário conecta seu **próprio app Google** através de um assistente guiado passo a passo (prints atualizados, links diretos para o Google Cloud Console e importação do arquivo `.json` em 1 clique).
-- A publicação de um app OAuth oficial verificado do Souls fica planejada para a `v1.1+`.
+### D7 — Google Personal & Life Hub na `v1.0.0` (Emenda Wave 1B — 3 Rotas Plug-and-Play & Tráfego 2 Camadas)
+- Para evitar o bloqueio de auditoria CASA paga exigida pelo Google em apps públicos com escopos restritos de Gmail, o onboarding passa a operar em **3 Rotas Plug-and-Play sem JSON obrigatório**:
+  1. **Rota A — Conexão 1-Clique (Zero-CASA):** usa exclusivamente escopos gratuitos sem CASA (`calendar.events`, `tasks`, `contacts.readonly`, `drive.file`, `youtube.readonly`) e callback OAuth com auto-fetch de e-mail via `userinfo` + deduplicação por e-mail normalizado.
+  2. **Rota B — Ponte Pessoal 60s (Apps Script `doPost`):** Web App gerado sob a própria conta do usuário (`Execute as: Me`, `LockService` em escritas, segredo 256-bit no JSON body, follow `302 Found` em `script.googleusercontent.com`) liberando Gmail, Agenda e Drive/Docs/Sheets/Slides sem projeto no Google Cloud.
+  3. **Rota C — Padrões Abertos (`.ics` / CalDAV / IMAP):** ingestão RFC 5545 `.ics` unificada no calendário (`Hoje | 3 Dias | Semana`) e validadores CalDAV/IMAP/SMTP (mantendo BYO `client_secret.json` e `gws` recolhidos no Modo Avançado).
+- **Tráfego & Deslocamento em 2 Camadas Gratuitas:** Camada 1 Day-0 sempre ativa (Photon/ORS + Haversine + links 1-clique Waze e Google Maps, zero cartão) + Camada 2 opcional gratuita via TomTom (`20.000` req/mês sem cartão, cache de geocoding estritamente transiente em RAM por compliance ToS).
+- A publicação de um app OAuth oficial verificado (CASA Tier 2+) fica reservada para a `v1.1+`.
 
 ### D8 — Estratégia de Validação Multi-Hardware
 - Validação combinada em três frentes:

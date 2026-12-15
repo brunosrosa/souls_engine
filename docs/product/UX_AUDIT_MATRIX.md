@@ -153,8 +153,8 @@
 
 Marque cada superfície após inspeção visual + funcional + JSON de pinos/reordenação no Estúdio `?studio=1`:
 
-- [x] **01.** Início (`#tab-overview`) — Revisão fina final & UX Command Deck (`v0.9.8+2` / Onda 1A: 10 pinos `#1–#10` resolvidos, paleta semântica global, Command Deck `Capturar/Perguntar/Planejar` + Mic/YouTube, Runway *Seu Dia* Dia 0 + Clima Open-Meteo + `Fechar dia`, commit `066a6de`, `140/140` testes, 4 PNGs `v098p2_01..04`)
-- [ ] **02.** Minha Vida (`#tab-google-hub`) — Com conta Google real conectada + remoção de jargão no banner desconectado
+- [x] **01.** Início (`#tab-overview`) — Revisão fina final & UX Command Deck (`v0.9.8+2` / Onda 1A + Polimento Pin #2 `Fechar dia`/`Minha Vida` em Onda 1B; em evolução na Onda 2A para Card *Frota Ativa*)
+- [ ] **02.** Minha Vida (`#tab-google-hub`) — Onda 1B código concluído (`Hoje | 3 Dias | Semana`, Deslocamento 2 Camadas Waze/Maps/TomTom, Busca YouTube `$0`); validação visual final na Wave 4
 - [ ] **03.** Central de Aprovações (`#tab-agent-inbox`) — Gravity Lock & Myers Diff
 - [ ] **04.** Voz & Visão (`#tab-multimodal`) — Áudio PT-BR & AXTree/SoM
 - [ ] **05.** Pesquisa Profunda (`#tab-research`) — Nova Missão, Missões Ativas, Biblioteca & Qualidade
@@ -166,7 +166,7 @@ Marque cada superfície após inspeção visual + funcional + JSON de pinos/reor
 - [ ] **11.** Habilidades & MCP (`#tab-skills`) — Catálogo, Quarentena, Forge (Modo Avançado)
 - [ ] **12.** Auto-Aprendizado (`#tab-evolutive-harness`) — Catnap, Cordis, Tombstones (Modo Avançado)
 - [ ] **13.** Subagentes (`#tab-subagents`) — Fila, Handoffs & Matriz (Modo Avançado)
-- [ ] **14.** Contas & Conexões (`#tab-connections`) — CLIs, Google OAuth & Chaves de Nuvem
+- [ ] **14.** Contas & Conexões (`#tab-connections`) — Onda 1B código concluído (Assistente 3 Rotas Zero-CASA/Apps Script 60s/ICS + TomTom `$0`, zero jargão em opções NotebookLM); validação visual final na Wave 4
 - [ ] **15.** Sub-aba Assistente & Identidade (`#subtab-brain`)
 - [ ] **16.** Sub-aba Roteador Inteligente (`#subtab-router`, Avançado)
 - [ ] **17.** Sub-aba Raciocínio & Modo Socrático (`#subtab-reasoning`, Avançado)
