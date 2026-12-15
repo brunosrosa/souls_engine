@@ -783,6 +783,114 @@ pub async fn hermes_profile_privacy_handler(
     }
 }
 
+#[derive(Debug, Deserialize)]
+pub struct HermesMoaUpsertRequest {
+    pub profile: Option<String>,
+    #[serde(default)]
+    pub make_active: Option<bool>,
+    pub preset: crate::moa_local::MoaPresetDefinition,
+}
+
+/// `GET /api/v1/hermes/moa?profile=<id>`
+pub async fn hermes_moa_get_handler(
+    State(state): State<AppState>,
+    Query(query): Query<FleetQuery>,
+) -> Json<Value> {
+    let _guard = state.acquire_connection();
+    let data_dir = crate::resolve_data_dir();
+    let hermes_root = crate::profiles::resolve_hermes_root_dir(None);
+    let profile_id = query
+        .profile
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("default");
+
+    let snapshot = resolve_profile_config_path(&hermes_root, profile_id)
+        .and_then(|p| std::fs::read_to_string(p).ok())
+        .and_then(|raw| read_hermes_fleet_snapshot(&raw).ok())
+        .unwrap_or_default();
+
+    let presets = crate::moa_local::load_moa_presets(&data_dir);
+    Json(json!({
+        "status": "success",
+        "profile_id": profile_id,
+        "active_preset": snapshot.moa_active_preset,
+        "presets": presets,
+        "hermes_presets": snapshot.moa_presets,
+    }))
+}
+
+/// `POST /api/v1/hermes/moa`
+pub async fn hermes_moa_upsert_handler(
+    State(state): State<AppState>,
+    Json(payload): Json<HermesMoaUpsertRequest>,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let _guard = state.acquire_connection();
+    let data_dir = crate::resolve_data_dir();
+    let hermes_root = crate::profiles::resolve_hermes_root_dir(None);
+    let profile_id = payload
+        .profile
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("default");
+
+    match crate::moa_local::upsert_moa_preset_and_sync_hermes(
+        &hermes_root,
+        &data_dir,
+        profile_id,
+        payload.preset.clone(),
+        payload.make_active.unwrap_or(true),
+    ) {
+        Ok(all) => Ok(Json(json!({
+            "status": "success",
+            "profile_id": profile_id,
+            "preset_name": payload.preset.name,
+            "presets": all,
+            "message": format!("Conselho '{}' salvo e sincronizado no Hermes (.bak criado).", payload.preset.name),
+        }))),
+        Err(err) => Err((
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "status": "error", "message": err })),
+        )),
+    }
+}
+
+/// `DELETE /api/v1/hermes/moa/:name?profile=<id>`
+pub async fn hermes_moa_delete_handler(
+    State(state): State<AppState>,
+    axum::extract::Path(name): axum::extract::Path<String>,
+    Query(query): Query<FleetQuery>,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let _guard = state.acquire_connection();
+    let data_dir = crate::resolve_data_dir();
+    let hermes_root = crate::profiles::resolve_hermes_root_dir(None);
+    let profile_id = query
+        .profile
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("default");
+
+    match crate::moa_local::delete_moa_preset_and_sync_hermes(
+        &hermes_root,
+        &data_dir,
+        profile_id,
+        &name,
+    ) {
+        Ok(all) => Ok(Json(json!({
+            "status": "success",
+            "presets": all,
+            "message": format!("Conselho '{}' removido.", name),
+        }))),
+        Err(err) => Err((
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "status": "error", "message": err })),
+        )),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -548,8 +548,248 @@
       });
     }
 
+    // =========================================================================
+    // COMPOSITOR VISUAL DE CONSELHO DE AGENTES (MOA — WAVE 3)
+    // =========================================================================
+    let moaComposerState = {
+      presets: [],
+      activePreset: null,
+      selectedName: 'self_moa_fast',
+      archetype: 'full_local',
+      localMode: 'self_moa',
+      aggProvider: 'nous',
+      aggModel: 'deepseek/deepseek-chat',
+      makeActive: true
+    };
+
+    async function renderVisualMoaComposer(fleetData) {
+      const host = document.getElementById('fleet-moa-composer-host');
+      if (!host) return;
+      try {
+        const res = await fetch(`/api/v1/hermes/moa?profile=${encodeURIComponent(fleetState.profileId)}`);
+        const moaData = res.ok ? await res.json() : {};
+        moaComposerState.presets = Array.isArray(moaData.presets) ? moaData.presets : [];
+        moaComposerState.activePreset = moaData.active_preset || fleetData?.moa_active_preset || null;
+      } catch (_) {}
+
+      const current = moaComposerState.presets.find((p) => p.name === moaComposerState.selectedName)
+        || moaComposerState.presets[0]
+        || {
+          name: 'self_moa_fast',
+          label: 'Relâmpago Self-MoA (0-Swap GPU)',
+          archetype: 'full_local',
+          local_mode: 'self_moa',
+          enabled: true,
+          advisors: [],
+          aggregator_provider: 'custom',
+          aggregator_model: 'souls/auto-worker'
+        };
+
+      moaComposerState.archetype = current.archetype || 'full_local';
+      moaComposerState.localMode = current.local_mode || 'self_moa';
+      moaComposerState.aggProvider = (current.aggregator_provider && current.aggregator_provider !== 'custom')
+        ? current.aggregator_provider
+        : 'nous';
+      moaComposerState.aggModel = (current.aggregator_model && !String(current.aggregator_model).startsWith('souls/'))
+        ? current.aggregator_model
+        : (fleetData?.main_model?.model || 'deepseek/deepseek-chat');
+
+      const localDisabled = fleetState.privacyMode === 'local_only';
+      const presetsHtml = moaComposerState.presets.map((p) => {
+        const isSel = p.name === current.name;
+        const isActive = p.name === moaComposerState.activePreset;
+        const archBadge = p.archetype === 'hybrid' ? 'Híbrido' : (p.archetype === 'full_cloud' ? 'Cloud' : 'Local $0');
+        return `
+          <div class="moa-preset-card ${isSel ? 'is-selected' : ''}" data-moa-select="${escFleet(p.name)}">
+            <div class="moa-preset-top">
+              <strong>${escFleet(p.label || p.name)}</strong>
+              <div class="u-d-flex u-gap-1">
+                <span class="fleet-reason-badge">${escFleet(archBadge)}</span>
+                ${isActive ? '<span class="fleet-burst-tag">Padrão ativo</span>' : ''}
+              </div>
+            </div>
+            <div class="home-section-sub mono">souls/moa:${escFleet(p.name)}</div>
+          </div>
+        `;
+      }).join('');
+
+      const gws = Array.isArray(fleetData?.authenticated_gateways) ? fleetData.authenticated_gateways : [];
+      const cloudGws = gws.filter((g) => g.id !== 'custom');
+      const aggProvOpts = cloudGws.length > 0
+        ? cloudGws.map((g) => `<option value="${escFleet(g.id)}" ${g.id === moaComposerState.aggProvider ? 'selected' : ''}>${escFleet(g.label || g.id)}</option>`).join('')
+        : '<option value="nous">Nous Portal</option><option value="openrouter">OpenRouter</option><option value="gemini">Google AI Studio</option>';
+
+      host.innerHTML = `
+        <div class="card" id="fleet-moa-card">
+          <div class="card-header">
+            <div class="card-title">
+              <div class="card-icon icon-purple"><svg class="ui-icon icon-md" aria-hidden="true"><use href="#icon-users"></use></svg></div>
+              <div>
+                <span>Conselho de Agentes (Mixture of Agents &mdash; MoA)</span>
+                <div class="home-section-sub">Combine m&uacute;ltiplas perspectivas no seu PC (0-Swap sem estourar VRAM) ou integre um agregador em nuvem direto no Hermes.</div>
+              </div>
+            </div>
+            <button type="button" class="btn btn-sm btn-cyan" id="btn-moa-save-sync">Salvar &amp; Sincronizar Conselho</button>
+          </div>
+
+          <div class="moa-presets-strip" id="moa-presets-strip">${presetsHtml}</div>
+
+          <div class="moa-archetypes-grid">
+            <label class="moa-arch-card ${moaComposerState.archetype === 'full_local' ? 'is-active' : ''}">
+              <input type="radio" name="moa-archetype" value="full_local" ${moaComposerState.archetype === 'full_local' ? 'checked' : ''} />
+              <div>
+                <strong>Conselho Local ($0 Privado)</strong>
+                <div class="home-section-sub">Exp&otilde;e <span class="mono">souls/moa:${escFleet(current.name)}</span> em :9123/v1 sob trava WDDM.</div>
+              </div>
+            </label>
+            <label class="moa-arch-card ${moaComposerState.archetype === 'hybrid' ? 'is-active' : ''} ${localDisabled ? 'is-disabled' : ''}">
+              <input type="radio" name="moa-archetype" value="hybrid" ${moaComposerState.archetype === 'hybrid' ? 'checked' : ''} ${localDisabled ? 'disabled' : ''} />
+              <div>
+                <strong>Conselho H&iacute;brido (Refs $0 + Agregador Direto)</strong>
+                <div class="home-section-sub">Conselheiros locais em :9123 + agregador direto no provedor cloud (zero proxy L7).</div>
+              </div>
+            </label>
+            <label class="moa-arch-card ${moaComposerState.archetype === 'full_cloud' ? 'is-active' : ''} ${localDisabled ? 'is-disabled' : ''}">
+              <input type="radio" name="moa-archetype" value="full_cloud" ${moaComposerState.archetype === 'full_cloud' ? 'checked' : ''} ${localDisabled ? 'disabled' : ''} />
+              <div>
+                <strong>Conselho Cloud (Nativo Hermes)</strong>
+                <div class="home-section-sub">Grava preset nativo em <span class="mono">moa.presets</span> s&oacute; com provedores conectados.</div>
+              </div>
+            </label>
+          </div>
+
+          <div class="moa-editor-grid">
+            <div>
+              <label class="modal-label" for="moa-preset-name-input">Identificador do Conselho</label>
+              <input type="text" id="moa-preset-name-input" class="setting-input u-w-full" value="${escFleet(current.name)}" />
+            </div>
+            <div>
+              <label class="modal-label" for="moa-preset-label-input">Nome Humano</label>
+              <input type="text" id="moa-preset-label-input" class="setting-input u-w-full" value="${escFleet(current.label || current.name)}" />
+            </div>
+            <div class="${moaComposerState.archetype !== 'full_local' ? 'is-hidden' : ''}" id="moa-local-mode-wrap">
+              <label class="modal-label" for="moa-local-mode-select">Estrat&eacute;gia de Sil&iacute;cio Local</label>
+              <select id="moa-local-mode-select" class="setting-input u-w-full">
+                <option value="self_moa" ${moaComposerState.localMode === 'self_moa' ? 'selected' : ''}>Self-MoA Rel&acirc;mpago (0-Swap &bull; Recomendado)</option>
+                <option value="dual_silicon" ${moaComposerState.localMode === 'dual_silicon' ? 'selected' : ''}>Dual-Silicon (GPU + CPU AVX2 &bull; 0-Swap)</option>
+                <option value="sequential" ${moaComposerState.localMode === 'sequential' ? 'selected' : ''}>Conselho Profundo (Multi-Modelo Sequencial)</option>
+              </select>
+            </div>
+            <div class="${moaComposerState.archetype === 'full_local' ? 'is-hidden' : ''}" id="moa-cloud-agg-wrap">
+              <label class="modal-label" for="moa-agg-provider-select">Agregador Cloud Direto</label>
+              <div class="u-d-flex u-gap-2">
+                <select id="moa-agg-provider-select" class="setting-input">${aggProvOpts}</select>
+                <input type="text" id="moa-agg-model-input" class="setting-input u-flex-1" value="${escFleet(moaComposerState.aggModel)}" placeholder="deepseek/deepseek-chat" />
+              </div>
+            </div>
+          </div>
+
+          <div class="moa-composer-foot">
+            <label class="fleet-privacy-switch">
+              <input type="checkbox" id="moa-make-active-chk" ${moaComposerState.makeActive ? 'checked' : ''} />
+              <span>Ativar como Conselho padr&atilde;o no Hermes</span>
+            </label>
+            <button type="button" class="btn btn-sm" id="btn-moa-delete-preset" data-moa-delete="${escFleet(current.name)}">Excluir Preset</button>
+          </div>
+        </div>
+      `;
+    }
+    window.renderVisualMoaComposer = renderVisualMoaComposer;
+
+    async function handleMoaHostAction(e) {
+      const host = document.getElementById('fleet-moa-composer-host');
+      if (!host) return;
+
+      const card = e.target.closest('[data-moa-select]');
+      if (card) {
+        moaComposerState.selectedName = card.getAttribute('data-moa-select') || 'self_moa_fast';
+        renderVisualMoaComposer(fleetState.data || {});
+        return;
+      }
+
+      if (e.target.closest('#btn-moa-save-sync')) {
+        const name = (document.getElementById('moa-preset-name-input')?.value || '').trim();
+        const label = (document.getElementById('moa-preset-label-input')?.value || '').trim() || name;
+        const archetype = host.querySelector('input[name="moa-archetype"]:checked')?.value || 'full_local';
+        const localMode = document.getElementById('moa-local-mode-select')?.value || 'self_moa';
+        const aggProv = document.getElementById('moa-agg-provider-select')?.value || 'nous';
+        const aggModel = (document.getElementById('moa-agg-model-input')?.value || 'deepseek/deepseek-chat').trim();
+        const makeActive = Boolean(document.getElementById('moa-make-active-chk')?.checked);
+        const existing = moaComposerState.presets.find((p) => p.name === name);
+        const advisors = existing && Array.isArray(existing.advisors) && existing.advisors.length > 0
+          ? existing.advisors
+          : [
+              { role: 'Pragmático', provider: 'custom', model: 'souls/auto-worker', temperature: 0.2, base_url: 'http://127.0.0.1:9123/v1', enabled: true },
+              { role: 'Crítico', provider: 'custom', model: 'souls/auto-worker', temperature: 0.6, base_url: 'http://127.0.0.1:9123/v1', enabled: true }
+            ];
+
+        try {
+          const res = await fetch('/api/v1/hermes/moa', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              profile: fleetState.profileId,
+              make_active: makeActive,
+              preset: {
+                name,
+                label,
+                archetype,
+                local_mode: localMode,
+                enabled: true,
+                advisors,
+                aggregator_provider: archetype === 'full_local' ? 'custom' : aggProv,
+                aggregator_model: archetype === 'full_local' ? `souls/moa:${name}` : aggModel,
+                aggregator_base_url: null
+              }
+            })
+          });
+          const data = await res.json();
+          if (!res.ok || data.status !== 'success') throw new Error(data.message || `HTTP ${res.status}`);
+          moaComposerState.selectedName = name;
+          if (typeof window.showToast === 'function') window.showToast(data.message, 'success');
+          await renderVisualMoaComposer(fleetState.data || {});
+          if (typeof window.fetchTelemetry === 'function') await window.fetchTelemetry(true);
+        } catch (err) {
+          if (typeof window.showToast === 'function') window.showToast(err.message, 'error');
+        }
+        return;
+      }
+
+      const delBtn = e.target.closest('#btn-moa-delete-preset');
+      if (delBtn) {
+        const name = delBtn.getAttribute('data-moa-delete') || '';
+        if (!name) return;
+        try {
+          const res = await fetch(`/api/v1/hermes/moa/${encodeURIComponent(name)}?profile=${encodeURIComponent(fleetState.profileId)}`, { method: 'DELETE' });
+          const data = await res.json();
+          if (!res.ok || data.status !== 'success') throw new Error(data.message || `HTTP ${res.status}`);
+          if (typeof window.showToast === 'function') window.showToast(data.message, 'success');
+          await renderVisualMoaComposer(fleetState.data || {});
+        } catch (err) {
+          if (typeof window.showToast === 'function') window.showToast(err.message, 'error');
+        }
+      }
+    }
+
+    function wireMoaHostEvents() {
+      const host = document.getElementById('fleet-moa-composer-host');
+      if (!host) return;
+      host.addEventListener('click', handleMoaHostAction);
+      host.addEventListener('change', (e) => {
+        if (e.target && e.target.name === 'moa-archetype') {
+          const arch = e.target.value;
+          document.getElementById('moa-local-mode-wrap')?.classList.toggle('is-hidden', arch !== 'full_local');
+          document.getElementById('moa-cloud-agg-wrap')?.classList.toggle('is-hidden', arch === 'full_local');
+        }
+      });
+    }
+
     if (document.readyState === 'loading') {
-      document.addEventListener('DOMContentLoaded', initFleetStrategySurface, { once: true });
+      document.addEventListener('DOMContentLoaded', () => {
+        initFleetStrategySurface();
+        wireMoaHostEvents();
+      }, { once: true });
     } else {
       initFleetStrategySurface();
+      wireMoaHostEvents();
     }

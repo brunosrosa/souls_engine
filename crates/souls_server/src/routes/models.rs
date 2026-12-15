@@ -352,6 +352,20 @@ pub async fn models_handler(State(state): State<AppState>) -> impl IntoResponse 
         );
     }
 
+    for moa_id in crate::moa_local::list_local_moa_virtual_model_ids(&crate::resolve_data_dir()) {
+        if !items.iter().any(|m| m.id == moa_id) {
+            items.push(ModelItem {
+                id: moa_id,
+                object: "model",
+                created: 1700000000,
+                owned_by: "souls_engine",
+                provider_type: Some("LOCAL".to_string()),
+                max_context_window: Some(16_384),
+                vram_base_mb: Some(0),
+            });
+        }
+    }
+
     (
         StatusCode::OK,
         Json(serde_json::to_value(ModelsListResponse {

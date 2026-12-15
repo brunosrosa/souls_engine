@@ -13,6 +13,7 @@ pub mod google_hub;
 pub mod hermes_yaml;
 pub mod llm_wiki_bridge;
 mod mcp;
+pub mod moa_local;
 pub mod personas_hub;
 pub mod profiles;
 pub mod research_hub;

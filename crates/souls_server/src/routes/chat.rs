@@ -419,6 +419,15 @@ pub async fn chat_completions_handler(
             .into_response();
     }
 
+    if payload
+        .model
+        .as_deref()
+        .is_some_and(|m| m.trim().starts_with("souls/moa:"))
+    {
+        drop(conn_guard);
+        return crate::moa_local::handle_moa_chat_completion(state, payload).await;
+    }
+
     let prompt = payload
         .messages
         .iter()
@@ -638,6 +647,8 @@ async fn handle_sync_completion(
     if let Some(upstream_endpoint) =
         ensure_upstream_warm_server_endpoint(&state, &client, &model_name).await
     {
+        let gpu_lock = crate::moa_local::acquire_moa_gpu_lock_handle();
+        let _gpu_guard = gpu_lock.lock().await;
         let infer_start = Instant::now();
         let req_body = build_upstream_openai_body(&payload, &model_name, false);
         let timeout_secs = resolve_upstream_http_timeout_secs();
@@ -796,6 +807,7 @@ async fn handle_streaming_completion(
         if let Some(upstream_endpoint) =
             ensure_upstream_warm_server_endpoint(&state, &client, &stream_model).await
         {
+            let _gpu_guard = crate::moa_local::acquire_moa_gpu_lock_handle().lock_owned().await;
             let infer_start = Instant::now();
             let req_body = build_upstream_openai_body(&payload, &stream_model, true);
             let timeout_secs = resolve_upstream_http_timeout_secs();

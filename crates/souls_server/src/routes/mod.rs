@@ -336,6 +336,14 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/v1/hermes/fleet/apply", post(fleet::hermes_fleet_apply_handler))
         .route("/api/v1/hermes/fleet/test-fallback", post(fleet::hermes_fleet_test_fallback_handler))
         .route("/api/v1/hermes/profile-privacy", post(fleet::hermes_profile_privacy_handler))
+        .route(
+            "/api/v1/hermes/moa",
+            get(fleet::hermes_moa_get_handler).post(fleet::hermes_moa_upsert_handler),
+        )
+        .route(
+            "/api/v1/hermes/moa/:name",
+            delete(fleet::hermes_moa_delete_handler),
+        )
         // Model Hub & Inventory Endpoints (RFC-007)
         .route("/api/v1/inventory/hardware", get(inventory::inventory_hardware_handler))
         .route("/api/v1/inventory/recommendations", get(inventory::inventory_recommendations_handler))
