@@ -8,6 +8,18 @@
     let homeModelActiveTab = 'all';
     let homeModelKbdIdx = 0;
     let homeFreeIncludeUnauthed = false;
+    let homeGeminiTier = 'free';
+    let homeGeminiCatalog = {
+      loaded: false,
+      loading: false,
+      tier: 'free',
+      authenticated: false,
+      source: 'unconfigured',
+      hiddenPaidCount: 0,
+      demotedCount: 0,
+      message: '',
+      models: []
+    };
     let homeCmdMatches = [];
     let homeCmdAcIdx = 0;
     let homeDeckMicRecorder = null;
@@ -1282,24 +1294,175 @@
         gemini: 'Gemini',
         deepseek: 'DeepSeek',
         zai: 'Z.AI',
+        xai: 'xAI',
+        nvidia: 'NIM',
         custom: 'Local'
       };
-      const others = gws.filter((g) => g.authenticated && String(g.id || '').toLowerCase() !== activeNorm);
-      if (others.length === 0) {
+      const connected = gws.filter((g) => Boolean(g && g.authenticated));
+      connected.sort((a, b) => {
+        const aCur = String(a.id || '').toLowerCase() === activeNorm ? 1 : 0;
+        const bCur = String(b.id || '').toLowerCase() === activeNorm ? 1 : 0;
+        return aCur - bCur;
+      });
+      if (connected.length === 0) {
         container.innerHTML = '';
         return;
       }
-      const pills = others.slice(0, 3).map((g) => {
+      const maxVisible = 4;
+      const visible = connected.slice(0, maxVisible);
+      const overflow = connected.slice(maxVisible);
+      const renderPill = (g) => {
         const gid = String(g.id || '').toLowerCase();
         const shortName = nameMap[gid] || String(g.label || gid).split(/\s+/)[0].slice(0, 10);
-        const gwCls = ['copilot', 'openrouter', 'nous', 'custom', 'anthropic', 'openai', 'gemini', 'deepseek'].includes(gid.replace('-api', ''))
-          ? gid.replace('-api', '')
+        const clsKey = gid.replace('-api', '');
+        const gwCls = ['copilot', 'openrouter', 'nous', 'custom', 'anthropic', 'openai', 'gemini', 'deepseek'].includes(clsKey)
+          ? clsKey
           : 'default';
-        return `<button type="button" class="home-fb-pill is-gw-${escHome(gwCls)}" data-open-picker-provider="${escHome(gid)}" title="Ver modelos conectados em ${escHome(g.label || shortName)}"><span class="home-fb-led" aria-hidden="true"></span>${escHome(shortName)}</button>`;
-      }).join('');
-      container.innerHTML = `<span>Prontos p/ troca</span>${pills}`;
+        return `<button type="button" class="home-fb-pill is-gw-${escHome(gwCls)}" data-open-picker-provider="${escHome(gid)}" title="Ver modelos de ${escHome(g.label || shortName)}"><span class="home-fb-led" aria-hidden="true"></span>${escHome(shortName)}</button>`;
+      };
+      const pillsHtml = visible.map(renderPill).join('');
+      let overflowHtml = '';
+      if (overflow.length > 0) {
+        const itemsHtml = overflow.map((g) => {
+          const gid = String(g.id || '').toLowerCase();
+          const label = nameMap[gid] || String(g.label || gid);
+          return `<button type="button" class="home-providers-overflow-item" data-open-picker-provider="${escHome(gid)}"><span>${escHome(label)}</span><span class="home-section-sub">Conectado</span></button>`;
+        }).join('');
+        overflowHtml = `
+          <div class="home-providers-overflow-wrap">
+            <button type="button" class="home-fb-pill" id="btn-home-providers-overflow" data-toggle-providers-overflow="1" aria-expanded="false" title="Ver mais ${overflow.length} provedor(es) conectado(s)">+${overflow.length}</button>
+            <div class="home-providers-overflow-popover is-hidden" id="home-providers-overflow-popover" role="dialog" aria-modal="false" aria-label="Mais provedores conectados">${itemsHtml}</div>
+          </div>
+        `;
+      }
+      container.innerHTML = `<span>Provedores Conectados</span>${pillsHtml}${overflowHtml}`;
     }
     window.renderHomeAssistantFallbacks = renderHomeAssistantFallbacks;
+
+    function renderHomeActiveFleetSummary() {
+      const customs = window.cachedHermesCustoms;
+      const profiles = customs && Array.isArray(customs.profiles) ? customs.profiles : [];
+      const activeProf = profiles.find((p) => p.profile_id === 'default') || profiles[0] || null;
+
+      const fbEl = document.getElementById('home-fleet-fallback-val');
+      if (fbEl) {
+        const fbLabel = activeProf && activeProf.primary_fallback_label
+          ? activeProf.primary_fallback_label
+          : (activeProf && Array.isArray(activeProf.fallback_providers) && activeProf.fallback_providers.length > 0
+            ? `${activeProf.fallback_providers[0].provider || 'backup'} / ${activeProf.fallback_providers[0].model || '--'}`
+            : '');
+        fbEl.textContent = fbLabel || 'Configurar reserva';
+      }
+
+      const wkEl = document.getElementById('home-fleet-workers-val');
+      if (wkEl) {
+        const backend = activeProf && activeProf.delegation_backend ? String(activeProf.delegation_backend).toLowerCase() : 'default';
+        let label = 'Herda principal';
+        if (backend === 'model_map') label = 'Rotas por Tarefa';
+        else if (backend === 'profile_routes') label = 'Por Perfil';
+        else if (activeProf && activeProf.delegation_model) label = activeProf.delegation_model;
+        else if (activeProf && activeProf.delegation_is_local_pinned) label = 'Silício Local ($0)';
+        wkEl.textContent = label;
+      }
+
+      const moaBadge = document.getElementById('home-moa-active-badge');
+      const moaLbl = document.getElementById('home-moa-badge-label');
+      if (moaBadge) {
+        const moaOn = Boolean((activeProf && activeProf.moa_enabled) || (customs && customs.moa_enabled_anywhere));
+        moaBadge.classList.toggle('is-hidden', !moaOn);
+        if (moaOn && moaLbl) {
+          const presetName = activeProf && activeProf.moa_active_preset ? activeProf.moa_active_preset : '';
+          moaLbl.textContent = presetName ? `Conselho · ${presetName}` : 'Conselho (MoA)';
+        }
+      }
+    }
+    window.renderHomeActiveFleetSummary = renderHomeActiveFleetSummary;
+
+    function openHomeSyncHermesPopover() {
+      const pop = document.getElementById('home-sync-hermes-popover');
+      const btn = document.getElementById('btn-home-sync-hermes');
+      const list = document.getElementById('home-sync-profiles-list');
+      const lbl = document.getElementById('home-sync-target-model-lbl');
+      if (!pop || !list) return;
+
+      const curModel = String(window.currentHermesMasterModel || document.getElementById('hero-brain-model')?.textContent || '--').trim();
+      const curProv = String(window.currentHermesMasterProvider || 'nous').trim();
+      if (lbl) lbl.textContent = `${curModel} (${curProv})`;
+
+      const profiles = (window.cachedHermesCustoms && Array.isArray(window.cachedHermesCustoms.profiles))
+        ? window.cachedHermesCustoms.profiles
+        : [];
+      if (profiles.length === 0) {
+        list.innerHTML = '<label class="home-sync-profile-row"><span class="home-sync-profile-left"><input type="checkbox" data-sync-profile-id="default" checked /><span>Padrão</span></span><span class="home-sync-profile-model">config.yaml</span></label>';
+      } else {
+        const allRow = '<label class="home-sync-profile-row"><span class="home-sync-profile-left"><input type="checkbox" id="chk-home-sync-all" data-sync-select-all="1" /><strong>Selecionar todos</strong></span><span class="home-section-sub">' + profiles.length + ' perfis</span></label>';
+        const rows = profiles.map((p) => {
+          const pid = String(p.profile_id || 'default');
+          const label = pid === 'default' ? 'Padrão' : pid;
+          const localTag = p.privacy_mode === 'local_only' ? ' (100% Local)' : '';
+          return `
+            <label class="home-sync-profile-row">
+              <span class="home-sync-profile-left">
+                <input type="checkbox" data-sync-profile-id="${escHome(pid)}" ${pid === 'default' ? 'checked' : ''} />
+                <span>${escHome(label)}${escHome(localTag)}</span>
+              </span>
+              <span class="home-sync-profile-model">${escHome(p.default_model || '--')}</span>
+            </label>
+          `;
+        }).join('');
+        list.innerHTML = allRow + rows;
+      }
+
+      pop.classList.remove('is-hidden');
+      if (btn) btn.setAttribute('aria-expanded', 'true');
+    }
+
+    function closeHomeSyncHermesPopover() {
+      const pop = document.getElementById('home-sync-hermes-popover');
+      const btn = document.getElementById('btn-home-sync-hermes');
+      if (pop) pop.classList.add('is-hidden');
+      if (btn) btn.setAttribute('aria-expanded', 'false');
+    }
+
+    async function submitHomeSyncHermes() {
+      const list = document.getElementById('home-sync-profiles-list');
+      const confirmBtn = document.getElementById('btn-home-sync-confirm');
+      if (!list) return;
+      const checked = Array.from(list.querySelectorAll('input[data-sync-profile-id]:checked'))
+        .map((el) => el.getAttribute('data-sync-profile-id'))
+        .filter(Boolean);
+      if (checked.length === 0) {
+        if (typeof window.showToast === 'function') window.showToast('Selecione ao menos 1 perfil do Hermes.', 'warning');
+        return;
+      }
+      const curModel = String(window.currentHermesMasterModel || '').trim();
+      const curProv = String(window.currentHermesMasterProvider || 'nous').trim();
+      if (!curModel) return;
+      if (confirmBtn) confirmBtn.disabled = true;
+      try {
+        const res = await fetch('/api/v1/hermes/sync-model', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ model: curModel, provider: curProv, profiles: checked, unpin_fallback_sessions: true })
+        });
+        const data = await res.json();
+        if (!res.ok || data.status !== 'success') {
+          throw new Error(data.message || ('HTTP ' + res.status));
+        }
+        closeHomeSyncHermesPopover();
+        fireHomeSoulRipple();
+        const updatedCount = Array.isArray(data.profiles_updated) ? data.profiles_updated.length : 0;
+        const warnTxt = Array.isArray(data.warnings) && data.warnings.length > 0 ? ` (${data.warnings[0]})` : '';
+        if (typeof window.showToast === 'function') {
+          window.showToast(`Sincronizado em ${updatedCount} perfil(is) do Hermes.${warnTxt}`, updatedCount > 0 ? 'success' : 'warning');
+        }
+        if (typeof window.fetchTelemetry === 'function') await window.fetchTelemetry(true);
+      } catch (err) {
+        if (typeof window.showToast === 'function') window.showToast('Falha ao sincronizar perfis: ' + err.message, 'error');
+      } finally {
+        if (confirmBtn) confirmBtn.disabled = false;
+      }
+    }
 
     function positionHomeModelTabSlider() {
       const tabs = document.getElementById('home-model-tabs');
@@ -1376,9 +1539,107 @@
       return { anyFree, isFreeConnected, freeNous, freeOr };
     }
 
+    async function loadHomeGeminiModels(tier = homeGeminiTier, forceRefresh = false) {
+      homeGeminiTier = tier === 'paid' ? 'paid' : 'free';
+      homeGeminiCatalog = {
+        ...homeGeminiCatalog,
+        loading: true,
+        tier: homeGeminiTier
+      };
+      const tierBar = document.getElementById('home-gemini-tier-bar');
+      const freeBtn = document.getElementById('btn-gemini-tier-free');
+      const paidBtn = document.getElementById('btn-gemini-tier-paid');
+      const msgEl = document.getElementById('home-gemini-tier-msg');
+      if (freeBtn) freeBtn.classList.toggle('is-active', homeGeminiTier === 'free');
+      if (paidBtn) paidBtn.classList.toggle('is-active', homeGeminiTier === 'paid');
+      if (msgEl) msgEl.textContent = 'Consultando modelos ao vivo no Google AI Studio...';
+      if (homeModelActiveTab === 'gemini') {
+        if (tierBar) tierBar.classList.remove('is-hidden');
+        renderHomeModelPickerList(document.getElementById('home-model-search')?.value || '');
+      }
+      try {
+        const url = `/api/v1/connections/gemini/models?tier=${encodeURIComponent(homeGeminiTier)}&refresh=${forceRefresh ? 'true' : 'false'}`;
+        const res = await fetch(url);
+        const data = await res.json();
+        homeGeminiCatalog = {
+          loaded: true,
+          loading: false,
+          tier: data.tier || homeGeminiTier,
+          authenticated: Boolean(data.authenticated),
+          source: data.source || 'live_api',
+          hiddenPaidCount: Number(data.hidden_paid_count || 0),
+          demotedCount: Number(data.demoted_count || 0),
+          message: data.message || '',
+          models: Array.isArray(data.models) ? data.models : []
+        };
+        if (msgEl) msgEl.textContent = homeGeminiCatalog.message || 'Catálogo Google AI Studio carregado.';
+      } catch (err) {
+        homeGeminiCatalog = {
+          ...homeGeminiCatalog,
+          loaded: true,
+          loading: false,
+          models: [],
+          message: 'Erro ao consultar Google AI Studio: ' + err.message
+        };
+        if (msgEl) msgEl.textContent = homeGeminiCatalog.message;
+      }
+      if (homeModelActiveTab === 'gemini') {
+        renderHomeModelPickerList(document.getElementById('home-model-search')?.value || '');
+      }
+    }
+
     function renderHomeModelPickerList(filterQuery = '') {
       const listEl = document.getElementById('home-model-picker-list');
       if (!listEl) return;
+
+      const geminiBar = document.getElementById('home-gemini-tier-bar');
+      if (geminiBar) geminiBar.classList.toggle('is-hidden', homeModelActiveTab !== 'gemini');
+      const unauthedWrapEl = document.getElementById('home-free-unauthed-wrap');
+      if (homeModelActiveTab === 'gemini') {
+        if (unauthedWrapEl) unauthedWrapEl.classList.add('is-hidden');
+        const qGem = String(filterQuery || '').trim().toLowerCase();
+        const curModel = String(window.currentHermesMasterModel || '').trim();
+        const favs = getCloudFavoritesSet();
+        if (homeGeminiCatalog.loading) {
+          listEl.innerHTML = '<div class="home-section-sub">Consultando modelos disponíveis na sua chave Google AI Studio...</div>';
+          return;
+        }
+        if (!homeGeminiCatalog.authenticated) {
+          listEl.innerHTML = '<div class="home-section-sub">Chave do Google AI Studio ainda não configurada. Conecte sua chave gratuita em Contas &amp; Conexões.</div><div class="u-mt-2"><button type="button" class="home-cta-primary" data-go-connections="1">Abrir Contas &amp; Conexões &rarr;</button></div>';
+          return;
+        }
+        const gemFiltered = (homeGeminiCatalog.models || []).filter((m) => {
+          const text = `${m.id} ${m.display_name || ''} ${m.description || ''}`.toLowerCase();
+          return !qGem || text.includes(qGem);
+        });
+        if (gemFiltered.length === 0) {
+          listEl.innerHTML = `<div class="home-section-sub">${escHome(homeGeminiCatalog.message || 'Nenhum modelo Gemini encontrado nesse plano.')}</div>`;
+          return;
+        }
+        listEl.innerHTML = gemFiltered.map((m, idx) => {
+          const isCur = m.id === curModel || `google/${m.id}` === curModel;
+          const isFav = favs.has(m.id);
+          const ctxTxt = m.input_token_limit ? `${Math.round(Number(m.input_token_limit) / 1000)}k ctx` : 'Gemini API';
+          const costTxt = m.is_free ? 'Gratuito (AI Studio)' : 'Plano Pago';
+          const badgeCls = isCur ? 'is-cur' : (m.is_free ? 'is-local' : '');
+          return `
+            <div class="home-model-opt-row ${isCur ? 'is-selected' : ''} ${idx === homeModelKbdIdx ? 'is-kbd-focus' : ''}" data-model-row-idx="${idx}">
+              <button type="button" class="home-model-fav-btn ${isFav ? 'is-fav' : ''}" data-toggle-fav-model="${escHome(m.id)}" aria-label="${isFav ? 'Remover dos favoritos' : 'Salvar nos favoritos'}" aria-pressed="${isFav ? 'true' : 'false'}">${isFav ? '★' : '☆'}</button>
+              <button type="button" class="home-model-opt-main" data-pick-home-model="${escHome(m.id)}" data-pick-home-provider="gemini">
+                <div>
+                  <div class="home-model-opt-id">${escHome(m.id)}</div>
+                  <div class="home-model-opt-sub">${escHome(m.display_name || m.id)} &bull; ${escHome(ctxTxt)}</div>
+                </div>
+                <div class="home-model-opt-right">
+                  <span class="home-model-opt-badge ${badgeCls}">${isCur ? 'Padrão atual' : (m.is_free ? 'Gratuito' : 'Pago')}</span>
+                  <span class="home-model-opt-cost ${m.is_free ? 'u-text-green' : ''}">${escHome(costTxt)}</span>
+                </div>
+              </button>
+            </div>
+          `;
+        }).join('');
+        return;
+      }
 
       const q = String(filterQuery || '').trim().toLowerCase();
       const currentModel = String(window.currentHermesMasterModel || '').trim();
@@ -1714,7 +1975,7 @@
       const searchEl = document.getElementById('home-model-search');
       if (!modal || !listEl) return;
 
-      const allowedTabs = ['all', 'deals', 'free', 'favorites', 'cloud', 'local'];
+      const allowedTabs = ['all', 'deals', 'free', 'favorites', 'cloud', 'gemini', 'local'];
       const targetTab = (typeof initialTab === 'string' && allowedTabs.includes(initialTab)) ? initialTab : 'all';
       const queryVal = typeof initialQuery === 'string' ? initialQuery.trim() : '';
       homeModelActiveTab = targetTab;
@@ -1763,7 +2024,11 @@
 
         homeModelPickerCatalog = { cloud: cloudModels, local: localModels, authedSlugs };
         hydrateHomeDealsAndFreeStrip(cloudModels);
-        renderHomeModelPickerList(queryVal);
+        if (targetTab === 'gemini') {
+          await loadHomeGeminiModels(homeGeminiTier, !homeGeminiCatalog.loaded);
+        } else {
+          renderHomeModelPickerList(queryVal);
+        }
       } catch (err) {
         listEl.innerHTML = `<div class="home-section-sub">Erro ao carregar catálogo: ${escHome(err.message)}</div>`;
       }
@@ -2413,11 +2678,77 @@
       const fallbacksWrap = document.getElementById('home-assistant-fallbacks');
       if (fallbacksWrap) {
         fallbacksWrap.addEventListener('click', (e) => {
+          const ovBtn = e.target.closest('[data-toggle-providers-overflow]');
+          if (ovBtn) {
+            e.stopPropagation();
+            const pop = document.getElementById('home-providers-overflow-popover');
+            if (pop) {
+              const nowHidden = pop.classList.toggle('is-hidden');
+              ovBtn.setAttribute('aria-expanded', String(!nowHidden));
+            }
+            return;
+          }
           const btn = e.target.closest('[data-open-picker-provider]');
           if (!btn) return;
+          const pop = document.getElementById('home-providers-overflow-popover');
+          if (pop) pop.classList.add('is-hidden');
           const gid = btn.getAttribute('data-open-picker-provider') || '';
           if (gid === 'custom') openHomeModelPickerModal('local', '');
+          else if (gid === 'gemini') openHomeModelPickerModal('gemini', '');
           else openHomeModelPickerModal('cloud', gid);
+        });
+      }
+
+      const openFleetDestination = (preferred) => {
+        if (typeof window.switchTab === 'function') window.switchTab('tab-local');
+        if (typeof window.openFleetStrategySubtab === 'function') {
+          window.openFleetStrategySubtab(preferred || 'overview');
+        } else if (typeof window.switchLocalSubtab === 'function') {
+          const btnFleet = document.getElementById('btn-subtab-fleet');
+          window.switchLocalSubtab(btnFleet ? 'fleet' : 'fallback');
+        }
+      };
+
+      ['btn-home-fleet-fallback', 'btn-home-fleet-workers', 'home-moa-active-badge'].forEach((id) => {
+        const el = document.getElementById(id);
+        if (el) el.addEventListener('click', () => openFleetDestination(id));
+      });
+
+      const syncBtn = document.getElementById('btn-home-sync-hermes');
+      const syncPop = document.getElementById('home-sync-hermes-popover');
+      const syncCancelBtn = document.getElementById('btn-home-sync-cancel');
+      const syncConfirmBtn = document.getElementById('btn-home-sync-confirm');
+      if (syncBtn) {
+        syncBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          if (syncPop && !syncPop.classList.contains('is-hidden')) closeHomeSyncHermesPopover();
+          else openHomeSyncHermesPopover();
+        });
+      }
+      if (syncPop) {
+        syncPop.addEventListener('change', (e) => {
+          const allChk = e.target.closest('[data-sync-select-all]');
+          if (allChk) {
+            syncPop.querySelectorAll('input[data-sync-profile-id]').forEach((cb) => {
+              cb.checked = allChk.checked;
+            });
+          }
+        });
+      }
+      if (syncCancelBtn) syncCancelBtn.addEventListener('click', closeHomeSyncHermesPopover);
+      if (syncConfirmBtn) syncConfirmBtn.addEventListener('click', submitHomeSyncHermes);
+
+      const geminiTierBar = document.getElementById('home-gemini-tier-bar');
+      if (geminiTierBar) {
+        geminiTierBar.addEventListener('click', (e) => {
+          const tierBtn = e.target.closest('[data-gemini-tier]');
+          if (tierBtn) {
+            loadHomeGeminiModels(tierBtn.getAttribute('data-gemini-tier') || 'free', false);
+            return;
+          }
+          if (e.target.closest('#btn-gemini-tier-refresh')) {
+            loadHomeGeminiModels(homeGeminiTier, true);
+          }
         });
       }
 
@@ -2724,6 +3055,9 @@
             b.classList.toggle('is-active', b === btn);
           });
           positionHomeModelTabSlider();
+          if (homeModelActiveTab === 'gemini' && !homeGeminiCatalog.loaded) {
+            loadHomeGeminiModels(homeGeminiTier, false);
+          }
           const searchEl = document.getElementById('home-model-search');
           renderHomeModelPickerList(searchEl ? searchEl.value : '');
         });
@@ -2781,6 +3115,11 @@
       const listEl = document.getElementById('home-model-picker-list');
       if (listEl) {
         listEl.addEventListener('click', (e) => {
+          if (e.target.closest('[data-go-connections]')) {
+            closeHomeModelPickerModal();
+            if (typeof window.switchTab === 'function') window.switchTab('tab-connections');
+            return;
+          }
           const favBtn = e.target.closest('[data-toggle-fav-model]');
           if (favBtn) {
             e.stopPropagation();
@@ -2852,12 +3191,24 @@
         if (soulPopover && !soulPopover.contains(e.target) && !e.target.closest('#home-soul-core') && !e.target.closest('#home-greeting-nick-btn')) {
           closeSoulIdentityPopover();
         }
+        const syncPopover = document.getElementById('home-sync-hermes-popover');
+        if (syncPopover && !syncPopover.classList.contains('is-hidden') && !syncPopover.contains(e.target) && !e.target.closest('#btn-home-sync-hermes')) {
+          closeHomeSyncHermesPopover();
+        }
+        const provPop = document.getElementById('home-providers-overflow-popover');
+        if (provPop && !provPop.classList.contains('is-hidden') && !provPop.contains(e.target) && !e.target.closest('#btn-home-providers-overflow')) {
+          provPop.classList.add('is-hidden');
+          document.getElementById('btn-home-providers-overflow')?.setAttribute('aria-expanded', 'false');
+        }
       });
 
       document.addEventListener('keydown', (e) => {
         if (e.key === 'Escape') {
           closeInfoPopover();
           closeSoulIdentityPopover();
+          closeHomeSyncHermesPopover();
+          const provPop = document.getElementById('home-providers-overflow-popover');
+          if (provPop) provPop.classList.add('is-hidden');
           closeHomeModelPickerModal();
           closeHomeShutdownModal();
         }

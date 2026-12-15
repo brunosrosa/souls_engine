@@ -501,3 +501,539 @@ pub async fn save_credential_handler(
         ),
     }
 }
+
+// ============================================================================
+// Live Google AI Studio Probe (`/api/v1/connections/gemini/models`)
+// ============================================================================
+
+const GEMINI_OFFICIAL_BASE: &str = "https://generativelanguage.googleapis.com";
+const GEMINI_CACHE_TTL_SECS: u64 = 600;
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct GeminiModelsQuery {
+    pub tier: Option<String>,
+    pub refresh: Option<bool>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GeminiDiscoveredModelDto {
+    pub id: String,
+    pub display_name: String,
+    pub tier: String,
+    pub is_free: bool,
+    pub demoted: bool,
+    pub input_token_limit: u32,
+    pub output_token_limit: u32,
+    pub description: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GeminiModelsProbeResponse {
+    pub status: String,
+    pub authenticated: bool,
+    pub tier: String,
+    pub source: String,
+    pub total_discovered: usize,
+    pub hidden_paid_count: usize,
+    pub demoted_count: usize,
+    pub models: Vec<GeminiDiscoveredModelDto>,
+    pub message: String,
+}
+
+#[derive(Debug, Clone)]
+struct GeminiCatalogCache {
+    fetched_at: Instant,
+    key_fingerprint: String,
+    all_models: Vec<GeminiDiscoveredModelDto>,
+}
+
+static GEMINI_CATALOG_CACHE: std::sync::OnceLock<tokio::sync::RwLock<Option<GeminiCatalogCache>>> =
+    std::sync::OnceLock::new();
+static GEMINI_DEMOTED_FREE_MODELS: std::sync::OnceLock<
+    std::sync::RwLock<std::collections::HashSet<String>>,
+> = std::sync::OnceLock::new();
+
+fn gemini_cache_lock() -> &'static tokio::sync::RwLock<Option<GeminiCatalogCache>> {
+    GEMINI_CATALOG_CACHE.get_or_init(|| tokio::sync::RwLock::new(None))
+}
+
+fn gemini_demoted_lock() -> &'static std::sync::RwLock<std::collections::HashSet<String>> {
+    GEMINI_DEMOTED_FREE_MODELS
+        .get_or_init(|| std::sync::RwLock::new(std::collections::HashSet::new()))
+}
+
+fn clean_gemini_model_id(raw_name: &str) -> String {
+    raw_name
+        .trim()
+        .strip_prefix("models/")
+        .unwrap_or(raw_name.trim())
+        .to_string()
+}
+
+/// Records an observed `429 quota_limit_value: 0` response in RAM so a model is
+/// automatically moved out of the free-tier list until reset/next session.
+pub fn record_gemini_429_demotion(model_id: &str, http_status: u16, body: &str) -> bool {
+    if http_status != 429 {
+        return false;
+    }
+    let low = body.to_ascii_lowercase();
+    if low.contains("quota_limit_value: 0")
+        || low.contains("limit: 0")
+        || low.contains("quota exceeded")
+        || low.contains("free_tier")
+    {
+        let clean = clean_gemini_model_id(model_id).to_ascii_lowercase();
+        if let Ok(mut guard) = gemini_demoted_lock().write() {
+            guard.insert(clean);
+            return true;
+        }
+    }
+    false
+}
+
+/// Heuristic classifier separating Google AI Studio Free-Tier eligible families
+/// (`Flash`, `Flash-Lite`, `Gemma`, `LearnLM`) from paid/billing-only models (`Pro`, `Ultra`, etc.).
+pub fn is_gemini_model_free_eligible(model_id: &str) -> bool {
+    let low = clean_gemini_model_id(model_id).to_ascii_lowercase();
+    if low.is_empty() {
+        return false;
+    }
+    if let Ok(guard) = gemini_demoted_lock().read() {
+        if guard.contains(&low) {
+            return false;
+        }
+    }
+    // Explicit paid/billing-restricted families on Google AI Studio
+    for paid_kw in [
+        "-pro",
+        "ultra",
+        "argon",
+        "carbon",
+        "neon",
+        "deep-research",
+        "computer-use",
+        "tts",
+        "imagen",
+        "veo",
+        "robotics",
+    ] {
+        if low.contains(paid_kw) {
+            return false;
+        }
+    }
+    low.contains("flash") || low.starts_with("gemma-") || low.contains("learnlm")
+}
+
+fn read_env_key_from_dotenv_file(path: &std::path::Path, keys: &[&str]) -> Option<String> {
+    let raw = std::fs::read_to_string(path).ok()?;
+    for line in raw.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            continue;
+        }
+        let cleaned = trimmed.strip_prefix("export ").unwrap_or(trimmed);
+        if let Some((k, v)) = cleaned.split_once('=') {
+            let clean_k = k.trim();
+            if keys.contains(&clean_k) {
+                let clean_v = v.trim().trim_matches('"').trim_matches('\'').trim();
+                if !clean_v.is_empty() {
+                    return Some(clean_v.to_string());
+                }
+            }
+        }
+    }
+    None
+}
+
+fn resolve_gemini_api_key_from_runtime() -> Option<String> {
+    let keys = ["GEMINI_API_KEY", "GOOGLE_API_KEY"];
+    for k in keys {
+        if let Ok(val) = std::env::var(k) {
+            let t = val.trim();
+            if !t.is_empty() {
+                return Some(t.to_string());
+            }
+        }
+    }
+    let creds = crate::resolve_data_dir().join("credentials.env");
+    if let Some(v) = read_env_key_from_dotenv_file(&creds, &keys) {
+        return Some(v);
+    }
+    let hermes_env = crate::profiles::resolve_hermes_root_dir(None).join(".env");
+    read_env_key_from_dotenv_file(&hermes_env, &keys)
+}
+
+fn key_fingerprint(key: &str) -> String {
+    let chars: Vec<char> = key.chars().collect();
+    let tail: String = chars.iter().rev().take(4).copied().collect();
+    format!("len:{}:{}", chars.len(), tail)
+}
+
+fn filter_gemini_catalog_by_tier(
+    all_models: Vec<GeminiDiscoveredModelDto>,
+    tier: &str,
+) -> (Vec<GeminiDiscoveredModelDto>, usize, usize) {
+    let demoted_snapshot: std::collections::HashSet<String> = gemini_demoted_lock()
+        .read()
+        .map(|g| g.clone())
+        .unwrap_or_default();
+
+    let mut refreshed = Vec::with_capacity(all_models.len());
+    let mut demoted_count = 0usize;
+    let mut paid_count = 0usize;
+
+    for mut m in all_models {
+        let is_demoted = demoted_snapshot.contains(&m.id.to_ascii_lowercase());
+        if is_demoted {
+            demoted_count += 1;
+        }
+        let is_free = is_gemini_model_free_eligible(&m.id) && !is_demoted;
+        m.demoted = is_demoted;
+        m.is_free = is_free;
+        m.tier = if is_free { "free".to_string() } else { "paid".to_string() };
+        if !is_free {
+            paid_count += 1;
+        }
+        refreshed.push(m);
+    }
+
+    let norm_tier = tier.trim().to_ascii_lowercase();
+    let visible = refreshed
+        .into_iter()
+        .filter(|m| match norm_tier.as_str() {
+            "paid" => !m.is_free,
+            "all" => true,
+            _ => m.is_free,
+        })
+        .collect::<Vec<_>>();
+
+    (visible, paid_count, demoted_count)
+}
+
+/// Queries `/v1beta/models` from `endpoint_base` (Google AI Studio or mock test server),
+/// keeps `generateContent`-capable models, applies `free` vs `paid` filtering, and caches in RAM.
+pub async fn probe_gemini_models_at_base(
+    endpoint_base: &str,
+    api_key: &str,
+    tier: &str,
+    force_refresh: bool,
+    use_cache: bool,
+) -> Result<GeminiModelsProbeResponse, String> {
+    let norm_tier = match tier.trim().to_ascii_lowercase().as_str() {
+        "paid" => "paid".to_string(),
+        "all" => "all".to_string(),
+        _ => "free".to_string(),
+    };
+    let fp = key_fingerprint(api_key);
+
+    if use_cache && !force_refresh {
+        let guard = gemini_cache_lock().read().await;
+        if let Some(ref entry) = *guard {
+            if entry.key_fingerprint == fp
+                && entry.fetched_at.elapsed().as_secs() < GEMINI_CACHE_TTL_SECS
+            {
+                let total_discovered = entry.all_models.len();
+                let (models, hidden_paid_count, demoted_count) =
+                    filter_gemini_catalog_by_tier(entry.all_models.clone(), &norm_tier);
+                return Ok(GeminiModelsProbeResponse {
+                    status: "success".to_string(),
+                    authenticated: true,
+                    tier: norm_tier,
+                    source: "cached".to_string(),
+                    total_discovered,
+                    hidden_paid_count,
+                    demoted_count,
+                    models,
+                    message: "Catálogo carregado do cache local (Google AI Studio).".to_string(),
+                });
+            }
+        }
+    }
+
+    let url = format!(
+        "{}/v1beta/models?pageSize=200",
+        endpoint_base.trim_end_matches('/')
+    );
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(10))
+        .build()
+        .map_err(|e| format!("Falha ao construir cliente HTTP: {e}"))?;
+
+    let resp = client
+        .get(&url)
+        .header("x-goog-api-key", api_key)
+        .send()
+        .await
+        .map_err(|e| format!("Falha ao consultar Google AI Studio: {e}"))?;
+
+    let status = resp.status();
+    if !status.is_success() {
+        let code = status.as_u16();
+        return Err(format!("Google AI Studio respondeu HTTP {code}."));
+    }
+
+    let payload: serde_json::Value = resp
+        .json()
+        .await
+        .map_err(|e| format!("Resposta inválida do Google AI Studio: {e}"))?;
+
+    let raw_models = payload
+        .get("models")
+        .and_then(|v| v.as_array())
+        .cloned()
+        .unwrap_or_default();
+
+    let mut discovered = Vec::new();
+    for item in raw_models {
+        let methods = item
+            .get("supportedGenerationMethods")
+            .and_then(|v| v.as_array())
+            .cloned()
+            .unwrap_or_default();
+        let supports_gen = methods
+            .iter()
+            .filter_map(|m| m.as_str())
+            .any(|m| m == "generateContent");
+        if !supports_gen {
+            continue;
+        }
+        let raw_name = item.get("name").and_then(|v| v.as_str()).unwrap_or("");
+        let id = clean_gemini_model_id(raw_name);
+        if id.is_empty() {
+            continue;
+        }
+        let display_name = item
+            .get("displayName")
+            .and_then(|v| v.as_str())
+            .unwrap_or(&id)
+            .to_string();
+        let description = item
+            .get("description")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .chars()
+            .take(180)
+            .collect::<String>();
+        let input_token_limit = item
+            .get("inputTokenLimit")
+            .and_then(|v| v.as_u64())
+            .unwrap_or(0) as u32;
+        let output_token_limit = item
+            .get("outputTokenLimit")
+            .and_then(|v| v.as_u64())
+            .unwrap_or(0) as u32;
+        let is_free = is_gemini_model_free_eligible(&id);
+        discovered.push(GeminiDiscoveredModelDto {
+            id,
+            display_name,
+            tier: if is_free { "free".to_string() } else { "paid".to_string() },
+            is_free,
+            demoted: false,
+            input_token_limit,
+            output_token_limit,
+            description,
+        });
+    }
+
+    discovered.sort_by(|a, b| a.id.cmp(&b.id));
+    let total_discovered = discovered.len();
+
+    if use_cache {
+        let mut guard = gemini_cache_lock().write().await;
+        *guard = Some(GeminiCatalogCache {
+            fetched_at: Instant::now(),
+            key_fingerprint: fp,
+            all_models: discovered.clone(),
+        });
+    }
+
+    let (models, hidden_paid_count, demoted_count) =
+        filter_gemini_catalog_by_tier(discovered, &norm_tier);
+
+    Ok(GeminiModelsProbeResponse {
+        status: "success".to_string(),
+        authenticated: true,
+        tier: norm_tier.clone(),
+        source: "live_api".to_string(),
+        total_discovered,
+        hidden_paid_count,
+        demoted_count,
+        models,
+        message: if norm_tier == "free" && hidden_paid_count > 0 {
+            format!(
+                "Exibindo modelos compatíveis com o plano gratuito ({hidden_paid_count} modelo(s) pagos ocultos por padrão)."
+            )
+        } else {
+            "Catálogo ao vivo do Google AI Studio carregado.".to_string()
+        },
+    })
+}
+
+/// `GET /api/v1/connections/gemini/models?tier=free|paid|all&refresh=true`
+pub async fn gemini_models_handler(
+    State(state): State<AppState>,
+    axum::extract::Query(query): axum::extract::Query<GeminiModelsQuery>,
+) -> impl IntoResponse {
+    let _guard = state.acquire_connection();
+    let tier = query.tier.unwrap_or_else(|| "free".to_string());
+    let force_refresh = query.refresh.unwrap_or(false);
+
+    let Some(api_key) = resolve_gemini_api_key_from_runtime() else {
+        return (
+            StatusCode::OK,
+            Json(serde_json::json!(GeminiModelsProbeResponse {
+                status: "success".to_string(),
+                authenticated: false,
+                tier,
+                source: "unconfigured".to_string(),
+                total_discovered: 0,
+                hidden_paid_count: 0,
+                demoted_count: 0,
+                models: Vec::new(),
+                message: "Configure sua chave gratuita do Google AI Studio em Conexões para listar seus modelos.".to_string(),
+            })),
+        );
+    };
+
+    match probe_gemini_models_at_base(GEMINI_OFFICIAL_BASE, &api_key, &tier, force_refresh, true)
+        .await
+    {
+        Ok(resp) => (StatusCode::OK, Json(serde_json::json!(resp))),
+        Err(err) => (
+            StatusCode::OK,
+            Json(serde_json::json!(GeminiModelsProbeResponse {
+                status: "warning".to_string(),
+                authenticated: true,
+                tier,
+                source: "error".to_string(),
+                total_discovered: 0,
+                hidden_paid_count: 0,
+                demoted_count: 0,
+                models: Vec::new(),
+                message: err,
+            })),
+        ),
+    }
+}
+
+/// `POST /api/v1/connections/gemini/demote` — Demotes a Gemini model out of free-tier list in RAM upon 429 `limit: 0`.
+#[derive(Debug, Clone, Deserialize)]
+pub struct GeminiDemoteRequest {
+    pub model_id: String,
+    pub http_status: Option<u16>,
+    pub body: Option<String>,
+}
+
+pub async fn gemini_demote_handler(
+    Json(payload): Json<GeminiDemoteRequest>,
+) -> impl IntoResponse {
+    let demoted = record_gemini_429_demotion(
+        &payload.model_id,
+        payload.http_status.unwrap_or(429),
+        payload.body.as_deref().unwrap_or("quota_limit_value: 0"),
+    );
+    (
+        StatusCode::OK,
+        Json(serde_json::json!({
+            "status": "success",
+            "demoted": demoted,
+            "model_id": clean_gemini_model_id(&payload.model_id),
+        })),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::routing::get;
+    use axum::Router;
+    use tokio::net::TcpListener;
+
+    #[tokio::test]
+    async fn test_wave2a_gemini_live_probe_free_vs_paid_and_429_demotion() {
+        let mock_app = Router::new().route(
+            "/v1beta/models",
+            get(|| async {
+                Json(serde_json::json!({
+                    "models": [
+                        {
+                            "name": "models/gemini-2.5-flash",
+                            "displayName": "Gemini 2.5 Flash",
+                            "inputTokenLimit": 1048576,
+                            "outputTokenLimit": 65536,
+                            "supportedGenerationMethods": ["generateContent", "countTokens"]
+                        },
+                        {
+                            "name": "models/gemini-2.5-flash-lite",
+                            "displayName": "Gemini 2.5 Flash Lite",
+                            "inputTokenLimit": 1048576,
+                            "outputTokenLimit": 65536,
+                            "supportedGenerationMethods": ["generateContent"]
+                        },
+                        {
+                            "name": "models/gemma-3-27b-it",
+                            "displayName": "Gemma 3 27B",
+                            "inputTokenLimit": 131072,
+                            "outputTokenLimit": 8192,
+                            "supportedGenerationMethods": ["generateContent"]
+                        },
+                        {
+                            "name": "models/gemini-2.5-pro",
+                            "displayName": "Gemini 2.5 Pro",
+                            "inputTokenLimit": 1048576,
+                            "outputTokenLimit": 65536,
+                            "supportedGenerationMethods": ["generateContent"]
+                        },
+                        {
+                            "name": "models/text-embedding-004",
+                            "displayName": "Text Embedding 004",
+                            "supportedGenerationMethods": ["embedContent"]
+                        }
+                    ]
+                }))
+            }),
+        );
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let handle = tokio::spawn(async move {
+            let _ = axum::serve(listener, mock_app).await;
+        });
+
+        let base = format!("http://{addr}");
+        let free_res = probe_gemini_models_at_base(&base, "AIzaTestKey1234", "free", true, false)
+            .await
+            .unwrap();
+        assert_eq!(free_res.total_discovered, 4);
+        assert_eq!(free_res.hidden_paid_count, 1);
+        assert!(free_res.models.iter().any(|m| m.id == "gemini-2.5-flash"));
+        assert!(free_res.models.iter().any(|m| m.id == "gemini-2.5-flash-lite"));
+        assert!(free_res.models.iter().any(|m| m.id == "gemma-3-27b-it"));
+        assert!(!free_res.models.iter().any(|m| m.id == "gemini-2.5-pro"));
+        assert!(!free_res.models.iter().any(|m| m.id == "text-embedding-004"));
+
+        let paid_res = probe_gemini_models_at_base(&base, "AIzaTestKey1234", "paid", true, false)
+            .await
+            .unwrap();
+        assert_eq!(paid_res.models.len(), 1);
+        assert_eq!(paid_res.models[0].id, "gemini-2.5-pro");
+
+        // Record a 429 quota_limit_value: 0 demotion and verify automatic move out of free tier
+        assert!(record_gemini_429_demotion(
+            "gemma-3-27b-it",
+            429,
+            "Quota exceeded for metric: quota_limit_value: 0"
+        ));
+        let free_after = probe_gemini_models_at_base(&base, "AIzaTestKey1234", "free", true, false)
+            .await
+            .unwrap();
+        assert!(!free_after.models.iter().any(|m| m.id == "gemma-3-27b-it"));
+        assert_eq!(free_after.demoted_count, 1);
+
+        // Clean RAM demotion state for subsequent tests
+        if let Ok(mut guard) = gemini_demoted_lock().write() {
+            guard.clear();
+        }
+        handle.abort();
+    }
+}

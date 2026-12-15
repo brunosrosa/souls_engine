@@ -590,9 +590,21 @@
             <button type="button" class="home-model-tab-btn" role="tab" data-model-tab="free">&#127873; Gratuitos <span class="home-tab-mini-count tabular" id="home-free-tab-count">0</span></button>
             <button type="button" class="home-model-tab-btn" role="tab" data-model-tab="favorites">&#9733; Favoritos <span class="home-tab-mini-count tabular" id="home-fav-tab-count">0</span></button>
             <button type="button" class="home-model-tab-btn" role="tab" data-model-tab="cloud">Nuvem</button>
+            <button type="button" class="home-model-tab-btn" role="tab" data-model-tab="gemini">Gemini</button>
             <button type="button" class="home-model-tab-btn" role="tab" data-model-tab="local">Meu PC ($0)</button>
           </div>
           <input type="text" id="home-model-search" class="setting-input u-w-full u-box-border" placeholder="Buscar qualquer modelo por nome, lab (ex.: hy4, claude, qwen)..." autocomplete="off">
+        </div>
+        <div class="home-gemini-tier-bar is-hidden" id="home-gemini-tier-bar">
+          <div class="home-gemini-tier-meta">
+            <strong id="home-gemini-tier-title">Google AI Studio ao vivo</strong>
+            <span class="home-section-sub" id="home-gemini-tier-msg">Exibindo modelos compatíveis com o plano gratuito.</span>
+          </div>
+          <div class="home-gemini-tier-toggle" role="group" aria-label="Filtrar plano do Google AI Studio">
+            <button type="button" class="home-mini-pill is-active" id="btn-gemini-tier-free" data-gemini-tier="free">Plano Gratuito</button>
+            <button type="button" class="home-mini-pill" id="btn-gemini-tier-paid" data-gemini-tier="paid">Plano Pago</button>
+            <button type="button" class="home-mini-pill" id="btn-gemini-tier-refresh" title="Atualizar lista ao vivo da API Google AI Studio">Atualizar</button>
+          </div>
         </div>
         <div class="home-model-recents-wrap is-hidden" id="home-model-recents-wrap">
           <div class="home-model-group-lbl">Mais usados recentemente</div>

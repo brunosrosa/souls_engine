@@ -122,6 +122,8 @@ pub fn build_router(state: AppState) -> Router {
         // Milestone v0.8.1: Global Connections & Agentic CLIs Endpoints
         .route("/api/v1/connections/providers", get(connections::list_providers_handler))
         .route("/api/v1/connections/test", post(connections::test_provider_handler))
+        .route("/api/v1/connections/gemini/models", get(connections::gemini_models_handler))
+        .route("/api/v1/connections/gemini/demote", post(connections::gemini_demote_handler))
         .route("/api/v1/connections/clis", get(connections::list_clis_handler))
         .route("/api/v1/connections/cli/dispatch", post(connections::dispatch_cli_handler))
         .route("/api/v1/system/credentials/save", post(connections::save_credential_handler))
@@ -326,6 +328,8 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/v1/hermes/customs", get(cloud::hermes_customs_handler))
         .route("/api/v1/hermes/customs/repair", post(cloud::hermes_customs_repair_handler))
         .route("/api/v1/hermes/kanban/audit", get(cloud::hermes_kanban_audit_handler))
+        .route("/api/v1/hermes/profiles/discover", get(cloud::hermes_profiles_discover_handler))
+        .route("/api/v1/hermes/sync-model", post(cloud::hermes_sync_model_handler))
         // Model Hub & Inventory Endpoints (RFC-007)
         .route("/api/v1/inventory/hardware", get(inventory::inventory_hardware_handler))
         .route("/api/v1/inventory/recommendations", get(inventory::inventory_recommendations_handler))

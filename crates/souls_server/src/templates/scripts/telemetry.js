@@ -670,6 +670,9 @@
         if (typeof window.renderHomeAssistantFallbacks === 'function') {
           window.renderHomeAssistantFallbacks(mb.provider);
         }
+        if (typeof window.renderHomeActiveFleetSummary === 'function') {
+          window.renderHomeActiveFleetSummary();
+        }
         const heroProvEl = document.getElementById('hero-brain-provider');
         if (heroProvEl) heroProvEl.innerText = humanizeProviderName(mb.provider);
         const heroCtxEl = document.getElementById('hero-brain-ctx');

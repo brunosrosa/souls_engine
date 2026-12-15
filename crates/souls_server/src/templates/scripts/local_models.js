@@ -216,8 +216,8 @@
         zai: { id: 'zai', label: 'Z.AI / GLM', auth_mode: 'api_key', authenticated: false, key_url: 'https://z.ai/manage-apikey/apikey-list', env_key: 'ZAI_API_KEY', detail: 'Chave ZAI_API_KEY.' },
         xai: { id: 'xai', label: 'xAI / Grok', auth_mode: 'api_key', authenticated: false, key_url: 'https://console.x.ai/', env_key: 'XAI_API_KEY', detail: 'Chave XAI_API_KEY.' },
         nvidia: { id: 'nvidia', label: 'NVIDIA NIM', auth_mode: 'api_key', authenticated: false, key_url: 'https://build.nvidia.com/settings/api-keys', env_key: 'NVIDIA_API_KEY', detail: 'Chave NVIDIA_API_KEY.' },
-        copilot: { id: 'copilot', label: 'GitHub Copilot', auth_mode: 'oauth_external', authenticated: false, key_url: 'https://github.com/settings/tokens', env_key: 'GITHUB_TOKEN', detail: 'Token Copilot/GitHub.' },
-        custom: { id: 'custom', label: 'Silício Local (llama.cpp)', auth_mode: 'local', authenticated: true, key_url: null, env_key: null, detail: 'Servidor local em 127.0.0.1:18434.' }
+        copilot: { id: 'copilot', label: 'GitHub Copilot', auth_mode: 'oauth_external', authenticated: false, key_url: 'https://github.com/settings/tokens', env_key: 'COPILOT_GITHUB_TOKEN', detail: 'Sessão/Token GitHub Copilot.' },
+        custom: { id: 'custom', label: 'Silício Local (llama.cpp)', auth_mode: 'local', authenticated: true, key_url: null, env_key: null, detail: 'Servidor local em 127.0.0.1:9123.' }
       };
       return defaults[c] || { id: c, label: humanizeProviderName(c), auth_mode: 'api_key', authenticated: true, detail: `Rota ${c}` };
     }

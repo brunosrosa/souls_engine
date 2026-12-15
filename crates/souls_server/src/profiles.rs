@@ -894,7 +894,7 @@ pub fn normalize_hermes_provider_and_route(
         "local_silicon" | "llamacpp" | "llama.cpp" | "llama-cpp" | "ollama" | "vllm"
         | "local" | "custom" => (
             "custom",
-            Some("http://127.0.0.1:18434/v1"),
+            Some("http://127.0.0.1:9123/v1"),
             "chat_completions",
         ),
         "lmstudio" | "lm-studio" | "lm_studio" => (
@@ -1727,6 +1727,183 @@ pub struct ProfileConfigAudit {
     pub privacy_sensitive: bool,
     #[serde(default)]
     pub delegation_issues: Vec<String>,
+    #[serde(default)]
+    pub privacy_mode: String,
+    #[serde(default)]
+    pub delegation_backend: String,
+    #[serde(default)]
+    pub fallback_count: usize,
+    #[serde(default)]
+    pub primary_fallback_label: Option<String>,
+    #[serde(default)]
+    pub moa_active_preset: Option<String>,
+    #[serde(default)]
+    pub moa_preset_count: usize,
+}
+
+/// Loads persisted per-profile privacy policies (`local_only` | `standard`) from `<data_dir>/profile_policies.json`.
+pub fn load_profile_privacy_policies(data_dir: &Path) -> HashMap<String, String> {
+    let path = data_dir.join("profile_policies.json");
+    let Ok(raw) = fs::read_to_string(&path) else {
+        return HashMap::new();
+    };
+    let Ok(parsed) = serde_json::from_str::<HashMap<String, String>>(&raw) else {
+        return HashMap::new();
+    };
+    parsed
+        .into_iter()
+        .map(|(k, v)| {
+            let norm = if v.trim().eq_ignore_ascii_case("local_only") {
+                "local_only".to_string()
+            } else {
+                "standard".to_string()
+            };
+            (k.trim().to_lowercase(), norm)
+        })
+        .collect()
+}
+
+/// Persists a generic `local_only` | `standard` privacy policy for a Hermes profile in `profile_policies.json`.
+pub fn save_profile_privacy_policy(
+    data_dir: &Path,
+    profile_id: &str,
+    mode: &str,
+) -> Result<String, String> {
+    let clean_id = profile_id.trim();
+    if clean_id.is_empty()
+        || clean_id.len() > 64
+        || !clean_id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+    {
+        return Err("Nome de perfil inválido para política de privacidade.".to_string());
+    }
+    let norm_mode = match mode.trim().to_ascii_lowercase().as_str() {
+        "local_only" | "local" | "offline" => "local_only".to_string(),
+        "standard" | "cloud_ok" => "standard".to_string(),
+        other => {
+            return Err(format!(
+                "Modo de privacidade inválido '{other}'; use 'local_only' ou 'standard'."
+            ))
+        }
+    };
+    fs::create_dir_all(data_dir).map_err(|e| format!("Falha ao criar data_dir: {e}"))?;
+    let mut map = load_profile_privacy_policies(data_dir);
+    map.insert(clean_id.to_lowercase(), norm_mode.clone());
+    let ordered: std::collections::BTreeMap<String, String> = map.into_iter().collect();
+    let json_text = serde_json::to_string_pretty(&ordered)
+        .map_err(|e| format!("Falha ao serializar profile_policies.json: {e}"))?;
+    let path = data_dir.join("profile_policies.json");
+    let tmp = data_dir.join("profile_policies.json.tmp");
+    fs::write(&tmp, format!("{}\n", json_text.replace("\r\n", "\n")).as_bytes())
+        .map_err(|e| format!("Falha ao gravar profile_policies temporário: {e}"))?;
+    let _ = fs::remove_file(&path);
+    fs::rename(&tmp, &path)
+        .map_err(|e| format!("Falha ao gravar profile_policies.json: {e}"))?;
+    Ok(norm_mode)
+}
+
+/// Applies the main assistant model + provider route atomically to selected Hermes profiles via lossless CST YAML.
+pub async fn sync_main_model_to_profiles_lossless(
+    hermes_root: &Path,
+    target_model: &str,
+    provider: Option<&str>,
+    target_profiles: &[String],
+    unpin_fallback_sessions: bool,
+) -> Result<ProfileApplyResult, String> {
+    let default_cfg = hermes_root.join("config.yaml");
+    let (_prev_m, prev_p) = read_active_hermes_model(&default_cfg);
+    let requested_provider = provider.unwrap_or(&prev_p);
+    let route = normalize_hermes_provider_and_route(requested_provider, target_model);
+
+    let policies = load_profile_privacy_policies(&crate::resolve_data_dir());
+    let discovered = discover_hermes_profile_configs(hermes_root);
+    let sync_all = target_profiles.is_empty()
+        || target_profiles.iter().any(|p| p.eq_ignore_ascii_case("all"));
+    let wanted: HashSet<String> = target_profiles
+        .iter()
+        .map(|s| s.trim().to_lowercase())
+        .collect();
+
+    let mut updated_profiles = Vec::new();
+    let mut warnings = Vec::new();
+    let mut prev_model_ret = String::new();
+    let mut backup_created_any = false;
+    let mut backup_path_ret = None;
+
+    for (prof_id, cfg_path) in discovered {
+        if !sync_all && !wanted.contains(&prof_id.to_lowercase()) {
+            continue;
+        }
+        let is_local_only = policies
+            .get(&prof_id.to_lowercase())
+            .map(|m| m == "local_only")
+            .unwrap_or(false);
+        if is_local_only && route.provider != "custom" {
+            warnings.push(format!(
+                "Perfil '{}' está em Cerca Local (100% Offline) — modelo cloud '{}' não aplicado nele.",
+                prof_id, target_model
+            ));
+            continue;
+        }
+        if prev_model_ret.is_empty() {
+            prev_model_ret = read_active_hermes_model(&cfg_path).0;
+        }
+        let muts = crate::hermes_yaml::HermesYamlMutations {
+            main_model: Some(crate::hermes_yaml::HermesModelEntry {
+                provider: route.provider.clone(),
+                model: target_model.to_string(),
+                base_url: route.base_url.clone(),
+                api_mode: Some(route.api_mode.clone()),
+            }),
+            ..Default::default()
+        };
+        match crate::hermes_yaml::write_hermes_yaml_lossless_atomic(&cfg_path, &muts) {
+            Ok(()) => {
+                backup_created_any = true;
+                if backup_path_ret.is_none() {
+                    backup_path_ret = Some(cfg_path.with_extension("yaml.bak").to_string_lossy().to_string());
+                }
+                updated_profiles.push(prof_id);
+            }
+            Err(e) => warnings.push(format!("Perfil '{prof_id}': {e}")),
+        }
+    }
+
+    let favorites_synced = sync_hermes_desktop_favorites(
+        hermes_root,
+        &[(route.provider.clone(), target_model.to_string())],
+    )
+    .unwrap_or(false);
+
+    let unpinned_sessions = if unpin_fallback_sessions {
+        match unpin_hermes_fallback_sessions(hermes_root, &route, target_model).await {
+            Ok(n) => n,
+            Err(e) => {
+                warnings.push(e);
+                0
+            }
+        }
+    } else {
+        0
+    };
+
+    Ok(ProfileApplyResult {
+        status: "success".to_string(),
+        profile_id: updated_profiles.first().cloned(),
+        previous_model: prev_model_ret,
+        applied_model: target_model.to_string(),
+        provider: route.provider,
+        backup_created: backup_created_any,
+        backup_path: backup_path_ret,
+        config_path: default_cfg.to_string_lossy().to_string(),
+        base_url: route.base_url,
+        api_mode: route.api_mode,
+        profiles_updated: updated_profiles,
+        unpinned_sessions,
+        favorites_synced,
+        warnings,
+    })
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1901,7 +2078,8 @@ pub async fn inspect_hermes_customs_with_options(
         .and_then(|n| n.as_array())
         .map(|a| a.len())
         .unwrap_or(0);
-    let copilot_token = env_map.get("GITHUB_TOKEN").or_else(|| env_map.get("COPILOT_GITHUB_TOKEN"));
+    // Only accept explicit Copilot pool session or dedicated COPILOT_GITHUB_TOKEN (never generic GITHUB_TOKEN).
+    let copilot_token = env_map.get("COPILOT_GITHUB_TOKEN");
     let copilot_ok = copilot_pool_count > 0 || copilot_token.is_some();
 
     let mut gateways = Vec::new();
@@ -2023,13 +2201,13 @@ pub async fn inspect_hermes_customs_with_options(
         auth_mode: "oauth_external".to_string(),
         authenticated: copilot_ok,
         status: if copilot_ok { "ok" } else { "missing" }.to_string(),
-        env_key: Some("GITHUB_TOKEN".to_string()),
+        env_key: Some("COPILOT_GITHUB_TOKEN".to_string()),
         key_url: Some("https://github.com/settings/tokens".to_string()),
         masked_hint: copilot_token.map(|v| mask_secret_hint(v)),
         detail: if copilot_ok {
-            "Token/Copilot ativo no Hermes.".to_string()
+            "Sessão/Token GitHub Copilot ativo no Hermes.".to_string()
         } else {
-            "GitHub Copilot não autenticado.".to_string()
+            "GitHub Copilot não autenticado (use login do Copilot ou COPILOT_GITHUB_TOKEN).".to_string()
         },
         active_profile_count: 0,
     });
@@ -2042,10 +2220,13 @@ pub async fn inspect_hermes_customs_with_options(
         status: "local".to_string(),
         env_key: None,
         key_url: None,
-        masked_hint: Some("127.0.0.1:18434".to_string()),
+        masked_hint: Some("127.0.0.1:9123".to_string()),
         detail: "Inferência local soberana na GPU/CPU.".to_string(),
         active_profile_count: 0,
     });
+
+    let privacy_policies = load_profile_privacy_policies(&crate::resolve_data_dir());
+    let local_policies = load_profile_privacy_policies(hermes_root);
 
     let stuck_by_profile = count_stuck_fallback_sessions_by_profile(hermes_root).await;
     let cfgs = discover_hermes_profile_configs(hermes_root);
@@ -2083,8 +2264,39 @@ pub async fn inspect_hermes_customs_with_options(
             &parsed.kanban_decomposer_provider,
             parsed.kanban_decomposer_base_url.as_deref(),
         );
-        let privacy_sensitive = prof_id.eq_ignore_ascii_case("financas")
-            || prof_id.eq_ignore_ascii_case("saude");
+        let privacy_mode = local_policies
+            .get(&prof_id.to_lowercase())
+            .or_else(|| privacy_policies.get(&prof_id.to_lowercase()))
+            .cloned()
+            .unwrap_or_else(|| "standard".to_string());
+        let privacy_sensitive = privacy_mode == "local_only";
+
+        let yaml_fleet = fs::read_to_string(&cfg_path)
+            .ok()
+            .and_then(|txt| crate::hermes_yaml::read_hermes_fleet_snapshot(&txt).ok());
+        let delegation_backend = yaml_fleet
+            .as_ref()
+            .map(|f| f.delegation.backend.clone())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| "default".to_string());
+        let fallback_count = yaml_fleet
+            .as_ref()
+            .map(|f| f.fallback_providers.len())
+            .unwrap_or_else(|| parsed.fallback_providers.len());
+        let primary_fallback_label = yaml_fleet
+            .as_ref()
+            .and_then(|f| f.fallback_providers.first())
+            .map(|fb| {
+                let p = fb.provider.trim();
+                let m = fb.model.trim();
+                if p.is_empty() {
+                    m.to_string()
+                } else {
+                    format!("{p} / {m}")
+                }
+            });
+        let moa_active_preset = yaml_fleet.as_ref().and_then(|f| f.moa_active_preset.clone());
+        let moa_preset_count = yaml_fleet.as_ref().map(|f| f.moa_presets.len()).unwrap_or(0);
 
         let mut delegation_issues = Vec::new();
         let has_any_delegation_or_kanban = !parsed.delegation_provider.is_empty()
@@ -2092,8 +2304,7 @@ pub async fn inspect_hermes_customs_with_options(
             || parsed.kanban_auto_decompose.is_some()
             || parsed.kanban_dispatch_in_gateway.is_some()
             || !parsed.kanban_decomposer_provider.is_empty()
-            || privacy_sensitive
-            || prof_id.eq_ignore_ascii_case("hiperfocos");
+            || privacy_sensitive;
 
         if has_any_delegation_or_kanban {
             if !delegation_is_local_pinned {
@@ -2183,6 +2394,12 @@ pub async fn inspect_hermes_customs_with_options(
             kanban_decomposer_is_local,
             privacy_sensitive,
             delegation_issues,
+            privacy_mode,
+            delegation_backend,
+            fallback_count,
+            primary_fallback_label,
+            moa_active_preset,
+            moa_preset_count,
         });
     }
 
@@ -2812,7 +3029,7 @@ terminal:
 
         let r_local = normalize_hermes_provider_and_route("local_silicon", "Qwen3.5-4B.Q4_K_M.gguf");
         assert_eq!(r_local.provider, "custom");
-        assert_eq!(r_local.base_url.as_deref(), Some("http://127.0.0.1:18434/v1"));
+        assert_eq!(r_local.base_url.as_deref(), Some("http://127.0.0.1:9123/v1"));
 
         let r_ant = normalize_hermes_provider_and_route("anthropic", "anthropic/claude-opus-5.5");
         assert_eq!(r_ant.provider, "anthropic");
@@ -2828,8 +3045,9 @@ terminal:
                 .unwrap()
                 .as_nanos()
         ));
-        let prof_dir = dir.join("profiles").join("financas");
+        let prof_dir = dir.join("profiles").join("strict_local");
         fs::create_dir_all(&prof_dir).unwrap();
+        let _ = save_profile_privacy_policy(&dir, "strict_local", "local_only").unwrap();
 
         let bad_cfg = r#"model:
   default: "openai/gpt-6.1-sol-pro"
@@ -2837,6 +3055,8 @@ terminal:
   base_url: 'https://stale.example/v1'
   api_mode: chat_completions
   context_length: 131072
+kanban:
+  auto_decompose: true
 moa:
   reference_models:
     - provider: nous
@@ -3030,6 +3250,56 @@ fallback_providers:
 
         let after_meta = fs::metadata(&db_path).unwrap().modified().unwrap();
         assert_eq!(before_meta, after_meta);
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn test_wave2a_github_token_does_not_authenticate_copilot_and_policies_are_generic() {
+        let dir = std::env::temp_dir().join(format!(
+            "souls_copilot_neg_test_{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(
+            dir.join("config.yaml"),
+            "model:\n  default: deepseek/deepseek-chat\n  provider: nous\n",
+        )
+        .unwrap();
+        fs::write(dir.join(".env"), "GITHUB_TOKEN=ghp_not_copilot_token\n").unwrap();
+
+        let report_only_gh = inspect_hermes_customs_with_options(&dir, false).await;
+        let copilot_gw = report_only_gh
+            .gateways
+            .iter()
+            .find(|g| g.id == "copilot")
+            .expect("copilot gateway entry");
+        assert!(
+            !copilot_gw.authenticated,
+            "GITHUB_TOKEN alone must NEVER mark Copilot as authenticated"
+        );
+        assert!(!report_only_gh.active_gateway_ids.contains(&"copilot".to_string()));
+        assert_eq!(copilot_gw.env_key.as_deref(), Some("COPILOT_GITHUB_TOKEN"));
+
+        // Local custom gateway must expose unified :9123 port
+        let local_gw = report_only_gh
+            .gateways
+            .iter()
+            .find(|g| g.id == "custom")
+            .expect("custom gateway entry");
+        assert_eq!(local_gw.masked_hint.as_deref(), Some("127.0.0.1:9123"));
+
+        // Now add explicit COPILOT_GITHUB_TOKEN
+        fs::write(
+            dir.join(".env"),
+            "GITHUB_TOKEN=ghp_not_copilot_token\nCOPILOT_GITHUB_TOKEN=ghu_real_copilot_123456\n",
+        )
+        .unwrap();
+        let report_with_copilot = inspect_hermes_customs_with_options(&dir, false).await;
+        assert!(report_with_copilot.active_gateway_ids.contains(&"copilot".to_string()));
 
         let _ = fs::remove_dir_all(&dir);
     }

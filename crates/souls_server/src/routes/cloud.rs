@@ -595,6 +595,78 @@ pub async fn hermes_kanban_audit_handler(State(state): State<AppState>) -> Json<
     }))
 }
 
+/// GET /api/v1/hermes/profiles/discover — Descobre perfis reais em `~/.hermes/` com sua frota ativa e política de privacidade.
+pub async fn hermes_profiles_discover_handler(State(state): State<AppState>) -> Json<Value> {
+    let _guard = state.acquire_connection();
+    let hermes_root = crate::profiles::resolve_hermes_root_dir(None);
+    let report = crate::profiles::inspect_hermes_customs_with_options(&hermes_root, true).await;
+    let profiles: Vec<Value> = report
+        .profiles
+        .iter()
+        .map(|p| {
+            json!({
+                "id": p.profile_id,
+                "label": if p.profile_id == "default" { "Padrão" } else { p.profile_id.as_str() },
+                "model": p.default_model,
+                "provider": p.canonical_provider,
+                "privacy_mode": p.privacy_mode,
+                "fallback_count": p.fallback_count,
+                "primary_fallback_label": p.primary_fallback_label,
+                "delegation_backend": p.delegation_backend,
+                "moa_enabled": p.moa_enabled,
+                "moa_active_preset": p.moa_active_preset,
+            })
+        })
+        .collect();
+    Json(json!({
+        "status": "success",
+        "profiles": profiles,
+        "gateways": report.gateways,
+        "active_gateway_ids": report.active_gateway_ids,
+    }))
+}
+
+#[derive(Debug, Deserialize)]
+pub struct HermesSyncModelRequest {
+    pub model: String,
+    pub provider: Option<String>,
+    #[serde(default)]
+    pub profiles: Vec<String>,
+    #[serde(default)]
+    pub unpin_fallback_sessions: Option<bool>,
+}
+
+/// POST /api/v1/hermes/sync-model — Aplica o modelo padrão aos perfis selecionados do Hermes via YAML lossless.
+pub async fn hermes_sync_model_handler(
+    State(state): State<AppState>,
+    Json(payload): Json<HermesSyncModelRequest>,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let _guard = state.acquire_connection();
+    let model = payload.model.trim();
+    if model.is_empty() {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "status": "error", "message": "Campo 'model' é obrigatório." })),
+        ));
+    }
+    let hermes_root = crate::profiles::resolve_hermes_root_dir(None);
+    match crate::profiles::sync_main_model_to_profiles_lossless(
+        &hermes_root,
+        model,
+        payload.provider.as_deref(),
+        &payload.profiles,
+        payload.unpin_fallback_sessions.unwrap_or(true),
+    )
+    .await
+    {
+        Ok(res) => Ok(Json(json!(res))),
+        Err(err) => Err((
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "status": "error", "message": err })),
+        )),
+    }
+}
+
 #[derive(Debug, Deserialize)]
 pub struct HermesRepairRequest {
     pub repair_configs: Option<bool>,

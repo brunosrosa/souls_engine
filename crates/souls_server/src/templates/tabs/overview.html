@@ -208,16 +208,25 @@
           </section>
         </div>
 
-        <!-- COLUNA DIREITA: ASSISTENTE PADRÃO + PULSO DO MOTOR -->
-        <aside class="home-col-instruments" aria-label="Assistente e pulso do motor">
+        <!-- COLUNA DIREITA: FROTA ATIVA + PULSO DO MOTOR -->
+        <aside class="home-col-instruments" aria-label="Frota ativa e pulso do motor">
           <section class="home-studio-card home-assistant-card home-rise" id="home-assistant-card" aria-labelledby="home-assistant-heading">
             <div class="home-section-head">
               <div class="home-section-head-left">
                 <span class="home-ico-tile tile-sky" aria-hidden="true"><svg class="ui-icon icon-sm"><use href="#icon-cpu"></use></svg></span>
-                <h2 class="home-section-title" id="home-assistant-heading">Assistente Padrão</h2>
-                <button type="button" class="home-info-btn" aria-expanded="false" data-info-title="O que é o Assistente Padrão?" data-info-body="É o modelo de IA usado quando você inicia uma conversa nova no Hermes. Conversas já abertas mantêm o modelo original para não perder o contexto nem desperdiçar prompt cache. Clique em Trocar para explorar ofertas em desconto ou modelos locais de $0." aria-label="Explicação sobre Assistente Padrão">i</button>
+                <div class="home-assistant-heading-wrap">
+                  <h2 class="home-section-title" id="home-assistant-heading">Assistente Padrão</h2>
+                  <div class="home-assistant-subrole">Orquestrador &middot; Brain Model</div>
+                </div>
+                <button type="button" class="home-info-btn" aria-expanded="false" data-info-title="O que é o Assistente Padrão (Frota Ativa)?" data-info-body="Aqui você controla a frota do seu assistente: o modelo principal (novas sessões mantêm continuidade no chat aberto), o Plano B (Fallback) se a nuvem falhar, e a estratégia dos subagentes (Workers). Clique em Trocar ou sincronize com perfis específicos do Hermes." aria-label="Explicação sobre Assistente Padrão e Frota Ativa">i</button>
               </div>
-              <span class="home-status-pill" id="hero-brain-status">Conectado</span>
+              <div class="home-head-badges">
+                <button type="button" class="home-moa-badge is-hidden" id="home-moa-active-badge" title="Conselho de Agentes (MoA) ativo — clique para ajustar">
+                  <svg class="ui-icon icon-xs" aria-hidden="true"><use href="#icon-users"></use></svg>
+                  <span id="home-moa-badge-label">Conselho (MoA)</span>
+                </button>
+                <span class="home-status-pill" id="hero-brain-status">Conectado</span>
+              </div>
             </div>
 
             <div class="home-assistant-model-row" id="home-assistant-model-row">
@@ -235,14 +244,52 @@
               </div>
             </div>
 
+            <!-- FAIXAS COMPACTAS: PLANO B (FALLBACK) + WORKERS (SUBAGENTES) -->
+            <div class="home-fleet-mini-rows" id="home-fleet-mini-rows" aria-label="Resumo de reserva e subagentes">
+              <button type="button" class="home-fleet-mini-row" id="btn-home-fleet-fallback" data-home-fleet-target="fleet">
+                <span class="home-fleet-mini-left">
+                  <span class="home-fleet-mini-ico is-amber" aria-hidden="true"><svg class="ui-icon icon-xs"><use href="#icon-shield"></use></svg></span>
+                  <span class="home-fleet-mini-kicker">Plano B (Fallback)</span>
+                </span>
+                <span class="home-fleet-mini-val" id="home-fleet-fallback-val">Configurar reserva</span>
+              </button>
+              <button type="button" class="home-fleet-mini-row" id="btn-home-fleet-workers" data-home-fleet-target="fleet">
+                <span class="home-fleet-mini-left">
+                  <span class="home-fleet-mini-ico is-cyan" aria-hidden="true"><svg class="ui-icon icon-xs"><use href="#icon-bot"></use></svg></span>
+                  <span class="home-fleet-mini-kicker">Workers (Subagentes)</span>
+                </span>
+                <span class="home-fleet-mini-val" id="home-fleet-workers-val">Modelo único</span>
+              </button>
+            </div>
+
             <div class="home-continuity-note">
               <svg class="ui-icon icon-xs" aria-hidden="true"><use href="#icon-lock"></use></svg>
               <span>Aplicado em <strong>novas sessões</strong>. Chats já abertos seguem com o modelo original para manter a continuidade.</span>
             </div>
 
             <div class="home-assistant-actions">
-              <button type="button" class="home-cta-primary" id="btn-open-home-model-picker">Trocar modelo padrão</button>
-              <div class="home-fallbacks-wrap" id="home-assistant-fallbacks" title="Rotas alternativas conectadas"></div>
+              <div class="home-assistant-cta-group">
+                <button type="button" class="home-cta-primary" id="btn-open-home-model-picker">Trocar modelo</button>
+                <div class="home-sync-wrap">
+                  <button type="button" class="home-ghost-btn home-sync-btn" id="btn-home-sync-hermes" aria-expanded="false" aria-haspopup="dialog" title="Aplicar este modelo em perfis específicos do Hermes Desktop">
+                    <svg class="ui-icon icon-xs" aria-hidden="true"><use href="#icon-refresh"></use></svg>
+                    <span>Sincronizar com Hermes</span>
+                  </button>
+                  <div class="home-sync-popover is-hidden" id="home-sync-hermes-popover" role="dialog" aria-modal="false" aria-label="Selecionar perfis do Hermes para sincronizar">
+                    <div class="home-sync-popover-head">
+                      <strong>Sincronizar modelo nos perfis</strong>
+                      <span class="home-section-sub" id="home-sync-target-model-lbl">--</span>
+                    </div>
+                    <div class="home-sync-profiles-list" id="home-sync-profiles-list">
+                      <span class="home-section-sub">Descobrindo perfis do Hermes...</span>
+                    </div>
+                    <div class="home-sync-popover-foot">
+                      <button type="button" class="home-ghost-btn" id="btn-home-sync-cancel">Cancelar</button>
+                      <button type="button" class="home-cta-primary" id="btn-home-sync-confirm">Aplicar agora</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
               <div class="home-assistant-adv-btns" data-advanced-only="true">
                 <span class="badge badge-champion" id="hero-snapshot-badge" title="Snapshot congelado da memória inicial"><svg class="ui-icon icon-xs" aria-hidden="true"><use href="#icon-lock"></use></svg> Snap</span>
                 <button type="button" class="home-ghost-btn" onclick="pinOrRefreshSnapshot(true)" title="Recarregar MEMORY.md e USER.md na próxima sessão">
@@ -253,6 +300,8 @@
                 </button>
               </div>
             </div>
+
+            <div class="home-fallbacks-wrap" id="home-assistant-fallbacks" title="Provedores autenticados disponíveis"></div>
 
             <div class="home-deals-free-strip is-hidden" id="home-deals-free-strip" aria-label="Atalhos de ofertas e modelos gratuitos">
               <button type="button" class="home-live-chip is-deals" id="btn-home-open-deals" title="Abrir modelos com desconto ativo">
