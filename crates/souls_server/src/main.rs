@@ -964,7 +964,7 @@ pub(crate) mod tests {
         let body_bytes_full = to_bytes(resp_full.into_body(), usize::MAX).await.unwrap();
         let val_full: serde_json::Value = serde_json::from_slice(&body_bytes_full).unwrap();
         let tools_full = val_full["result"]["tools"].as_array().unwrap();
-        assert_eq!(tools_full.len(), 105, "Full mode must expose all 105 canonical tools (64 baseline + 19 google.* + 3 inbox.* + 5 multimodal ui.* + 6 evolutive harness_* + mem_sync_wiki + hermes_kanban_audit + 5 anthropophagy.* + privacy_customs)");
+        assert_eq!(tools_full.len(), 109, "Full mode must expose all 109 canonical tools (64 baseline + 23 google.* + 3 inbox.* + 5 multimodal ui.* + 6 evolutive harness_* + mem_sync_wiki + hermes_kanban_audit + 5 anthropophagy.* + privacy_customs)");
         assert!(tools_full.iter().any(|t| t["name"] == "mem_sync_wiki"));
         assert!(tools_full.iter().any(|t| t["name"] == "hermes_kanban_audit"));
     }
@@ -2398,7 +2398,7 @@ model:
         let json_h: serde_json::Value = serde_json::from_slice(&bytes_h).unwrap();
         assert_eq!(json_h["status"], "healthy");
         assert_eq!(json_h["total_skills"], 19);
-        assert_eq!(json_h["total_tools"], 105);
+        assert_eq!(json_h["total_tools"], 109);
 
         // 2. GET /api/v1/switchboard/skills
         let req_skills = Request::builder()
@@ -10303,5 +10303,243 @@ telegram:
         .unwrap();
         assert!((json_ov["summary"]["host_cpu_ema_pct"].as_f64().unwrap() - 41.0).abs() < 0.01);
         assert_eq!(json_ov["resource_governor"]["pressure_state"], "heavy_load");
+    }
+
+    #[tokio::test]
+    async fn test_wave1b_oauth_callback_userinfo_dedup_and_zero_casa() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let mock_srv = tokio::spawn(async move {
+            loop {
+                let (mut sock, _) = match listener.accept().await {
+                    Ok(v) => v,
+                    Err(_) => break,
+                };
+                let mut buf = vec![0u8; 4096];
+                let n = sock.read(&mut buf).await.unwrap_or(0);
+                let req = String::from_utf8_lossy(&buf[..n]).to_string();
+                let body = if req.starts_with("POST /token") {
+                    serde_json::json!({
+                        "access_token": "ya29.mock_access",
+                        "refresh_token": "1//mock_refresh",
+                        "expires_in": 3600,
+                        "token_type": "Bearer",
+                        "scope": "openid email https://www.googleapis.com/auth/calendar.events"
+                    })
+                    .to_string()
+                } else if req.starts_with("GET /userinfo") {
+                    serde_json::json!({
+                        "sub": "112233",
+                        "email": "alice@gmail.com",
+                        "email_verified": true
+                    })
+                    .to_string()
+                } else {
+                    "{}".to_string()
+                };
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    body.len(),
+                    body
+                );
+                let _ = sock.write_all(resp.as_bytes()).await;
+            }
+        });
+
+        let state = create_test_state().await;
+        let google_dir = state.google_hub.data_dir.clone();
+        let app = build_router(state);
+
+        // Run OAuth twice with different labels but same remote userinfo email
+        for (idx, lbl) in ["Conta A", "Conta A Atualizada"].iter().enumerate() {
+            let start_resp = app
+                .clone()
+                .oneshot(
+                    Request::builder()
+                        .uri("/api/v1/google/oauth/start")
+                        .method("POST")
+                        .header("content-type", "application/json")
+                        .body(Body::from(
+                            serde_json::json!({
+                                "label": lbl,
+                                "zero_casa": true,
+                                "client_id": "test-cid",
+                                "client_secret": "test-csec",
+                                "auth_endpoint_override": format!("http://{addr}/auth"),
+                                "token_endpoint_override": format!("http://{addr}/token")
+                            })
+                            .to_string(),
+                        ))
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(start_resp.status(), StatusCode::OK);
+            let start_json: serde_json::Value = serde_json::from_slice(
+                &to_bytes(start_resp.into_body(), usize::MAX).await.unwrap(),
+            )
+            .unwrap();
+            let state_tok = start_json["state"].as_str().unwrap();
+
+            let cb_resp = app
+                .clone()
+                .oneshot(
+                    Request::builder()
+                        .uri(format!("/api/v1/google/oauth/callback?state={state_tok}&code=code_{idx}"))
+                        .method("GET")
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(cb_resp.status(), StatusCode::OK);
+        }
+
+        let accts_resp = app
+            .oneshot(
+                Request::builder()
+                    .uri("/api/v1/google/accounts")
+                    .method("GET")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(accts_resp.status(), StatusCode::OK);
+        let accts_json: serde_json::Value = serde_json::from_slice(
+            &to_bytes(accts_resp.into_body(), usize::MAX).await.unwrap(),
+        )
+        .unwrap();
+        let accts = accts_json["accounts"].as_array().unwrap();
+        assert_eq!(accts.len(), 1, "Same email must deduplicate rather than creating duplicates");
+        assert_eq!(accts[0]["email"], "alice@gmail.com");
+        assert_eq!(accts[0]["label"], "Conta A Atualizada");
+        assert_eq!(accts[0]["oauth_testing_mode_warning"], false);
+
+        mock_srv.abort();
+        let _ = std::fs::remove_dir_all(&google_dir);
+    }
+
+    #[tokio::test]
+    async fn test_wave1b_bridge_secret_redaction_commute_day0_and_unified_ics() {
+        let state = create_test_state().await;
+        let google_dir = state.google_hub.data_dir.clone();
+        let app = build_router(state);
+
+        // 1. Bridge template generates secret, status NEVER exposes secret in plaintext
+        let tpl_resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/v1/google/bridge/template")
+                    .method("GET")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(tpl_resp.status(), StatusCode::OK);
+        let tpl_json: serde_json::Value = serde_json::from_slice(
+            &to_bytes(tpl_resp.into_body(), usize::MAX).await.unwrap(),
+        )
+        .unwrap();
+        let secret = tpl_json["bridge_secret"].as_str().unwrap().to_string();
+        assert!(secret.len() >= 32);
+        assert!(tpl_json["code_gs"].as_str().unwrap().contains("LockService.getScriptLock()"));
+
+        let st_resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/v1/google/bridge/status")
+                    .method("GET")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(st_resp.status(), StatusCode::OK);
+        let st_text = String::from_utf8(
+            to_bytes(st_resp.into_body(), usize::MAX).await.unwrap().to_vec(),
+        )
+        .unwrap();
+        assert!(!st_text.contains(&secret), "Bridge secret must never leak on status endpoint");
+        let st_json: serde_json::Value = serde_json::from_str(&st_text).unwrap();
+        assert_eq!(st_json["config"]["secret_configured"], true);
+
+        // 2. Day-0 Commute check returns Waze + Google Maps deep links without requiring paid keys
+        let commute_resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/v1/google/commute/check")
+                    .method("POST")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::json!({
+                            "origin": "",
+                            "destination": "Congonhas"
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(commute_resp.status(), StatusCode::OK);
+        let commute_json: serde_json::Value = serde_json::from_slice(
+            &to_bytes(commute_resp.into_body(), usize::MAX).await.unwrap(),
+        )
+        .unwrap();
+        assert!(commute_json["commute"]["waze_url"].as_str().unwrap().contains("waze.com/ul"));
+        assert!(commute_json["commute"]["google_maps_url"].as_str().unwrap().contains("google.com/maps/dir"));
+
+        // 3. Inline .ics upload flows into /api/v1/google/calendar/unified
+        let today = chrono::Utc::now().date_naive().format("%Y%m%d").to_string();
+        let ics_body = format!(
+            "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:w1b-test@souls\r\nDTSTART:{today}T140000Z\r\nSUMMARY:Consulta Teste ICS\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+        );
+        let add_ics = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/v1/google/calendar/ics")
+                    .method("POST")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::json!({
+                            "label": "Agenda ICS Teste",
+                            "inline_ics": ics_body
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(add_ics.status(), StatusCode::OK);
+
+        let uni_resp = app
+            .oneshot(
+                Request::builder()
+                    .uri("/api/v1/google/calendar/unified?days=7")
+                    .method("GET")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(uni_resp.status(), StatusCode::OK);
+        let uni_json: serde_json::Value = serde_json::from_slice(
+            &to_bytes(uni_resp.into_body(), usize::MAX).await.unwrap(),
+        )
+        .unwrap();
+        let evs = uni_json["events"].as_array().unwrap();
+        assert!(evs.iter().any(|e| e["title"] == "Consulta Teste ICS"));
+
+        let _ = std::fs::remove_dir_all(&google_dir);
     }
 }

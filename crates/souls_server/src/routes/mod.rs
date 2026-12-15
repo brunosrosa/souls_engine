@@ -209,6 +209,27 @@ pub fn build_router(state: AppState) -> Router {
             "/api/v1/google/notebooks/sync-links/:id/toggle",
             post(google::sync_links_toggle_handler),
         )
+        // Milestone v0.9.8+3 (Wave 1B): Google 3-Route Bridge, Open ICS Calendars, 2-Layer Commute & YouTube $0
+        .route("/api/v1/google/bridge/template", get(google::bridge_template_handler))
+        .route("/api/v1/google/bridge/status", get(google::bridge_status_handler))
+        .route("/api/v1/google/bridge/configure", post(google::bridge_configure_handler))
+        .route("/api/v1/google/bridge/ping", post(google::bridge_ping_handler))
+        .route(
+            "/api/v1/google/calendar/ics",
+            get(google::calendar_ics_list_handler).post(google::calendar_ics_add_handler),
+        )
+        .route(
+            "/api/v1/google/calendar/ics/:id",
+            delete(google::calendar_ics_delete_handler),
+        )
+        .route("/api/v1/google/calendar/unified", get(google::calendar_unified_handler))
+        .route(
+            "/api/v1/google/commute/config",
+            get(google::commute_get_config_handler).post(google::commute_save_config_handler),
+        )
+        .route("/api/v1/google/commute/check", post(google::commute_check_handler))
+        .route("/api/v1/google/youtube/channel-feed", get(google::youtube_channel_feed_handler))
+        .route("/api/v1/google/youtube/search", post(google::youtube_search_handler))
         // Milestone v0.8.3: Cognitive Vision O(1) & AXTree LEAN (ADR-029)
         .route("/api/v1/vision/status", get(vision::vision_status_handler))
         .route("/api/v1/vision/axtree/serialize", post(vision::serialize_axtree_handler))

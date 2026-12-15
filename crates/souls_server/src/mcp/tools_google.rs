@@ -21,13 +21,14 @@ use souls_core::google_bridge::{
     upcoming_birthdays, wrap_untrusted_content, GoogleAccountRecord, GoogleAppsScriptClient,
     GoogleChatClient, GoogleFormsClient, GoogleSessionCredentials, GoogleTasksClient,
     GoogleWorkspaceClient, NewProposalInput, NlmCliBridge, PeopleClient, PolicyVerdict,
-    RoutesV2Client, WizRpcClient, WizRpcId, WizRpcPayload, YouTubeClient,
+    RoutesV2Client, SoulsPersonalBridgeClient, WizRpcClient, WizRpcId, WizRpcPayload, YouTubeClient,
 };
 use souls_protocol::error::McpDomainError;
 use souls_protocol::google::{
-    AccountPermissionPolicy, AppsScriptFileDto, BlastRadiusTier, BmadProposalDto, ContactCardDto,
-    DriveNotebookSyncLinkDto, GemProfileDto, GoogleAccountKind, MinionAnalyzeMode,
-    MinionGoogleSourceKind, ProposalStatus, PulseConfigDto,
+    AccountPermissionPolicy, AppsScriptFileDto, BlastRadiusTier, BmadProposalDto,
+    CommuteCheckRequestDto, ContactCardDto, DriveNotebookSyncLinkDto, GemProfileDto,
+    GoogleAccountKind, MinionAnalyzeMode, MinionGoogleSourceKind, ProposalStatus, PulseConfigDto,
+    UnifiedCalendarEventDto,
 };
 
 use crate::google_hub::GoogleMinionsRequest;
@@ -67,6 +68,18 @@ pub async fn try_dispatch_google_tool(
         "google_forms" => handle_google_forms(state, args, sess).await,
         "google_chat" => handle_google_chat(state, args, sess).await,
         "google_deep_analyze" => handle_google_deep_analyze(state, args, sess).await,
+        "google_commute_check" | "google.commute_check" => {
+            handle_google_commute_check(state, args).await
+        }
+        "google_bridge_invoke" | "google.bridge_invoke" => {
+            handle_google_bridge_invoke(state, args, sess).await
+        }
+        "google_youtube_search" | "google.youtube_search" => {
+            handle_google_youtube_search(state, args, sess).await
+        }
+        "google_calendar_unified" | "google.calendar_unified" => {
+            handle_google_calendar_unified(state, args, sess).await
+        }
         "inbox_list" => handle_inbox_list(state, args),
         "inbox_inspect_diff" => handle_inbox_inspect_diff(state, args),
         "inbox_propose" => handle_inbox_propose(state, args, sess),
@@ -3161,4 +3174,227 @@ fn format_script_bundle(files: &[AppsScriptFileDto]) -> String {
         ));
     }
     out
+}
+
+async fn handle_google_commute_check(
+    state: &AppState,
+    args: &serde_json::Map<String, Value>,
+) -> Result<Value, McpDomainError> {
+    let origin = args
+        .get("origin")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string();
+    let destination = args
+        .get("destination")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or(McpDomainError::InvalidInputParameters)?
+        .to_string();
+
+    let stored = state.google_hub.load_commute_config().await;
+    let effective_origin = if origin.trim().is_empty() {
+        stored.default_origin.clone()
+    } else {
+        origin
+    };
+
+    let req = CommuteCheckRequestDto {
+        origin: effective_origin,
+        destination,
+        minutes_until_event: args.get("minutes_until_event").and_then(Value::as_i64),
+        force_live: args.get("force_live").and_then(Value::as_bool).unwrap_or(false),
+    };
+    let tt_env = std::env::var("TOMTOM_API_KEY").ok();
+    let tt_key = if !stored.tomtom_api_key.trim().is_empty() {
+        Some(stored.tomtom_api_key.as_str())
+    } else {
+        tt_env.as_deref()
+    };
+    let ors_env = std::env::var("ORS_API_KEY").ok();
+    let ors_key = if !stored.ors_api_key.trim().is_empty() {
+        Some(stored.ors_api_key.as_str())
+    } else {
+        ors_env.as_deref()
+    };
+    let g_key = std::env::var("ROUTES_API_KEY")
+        .ok()
+        .or_else(|| std::env::var("GOOGLE_MAPS_API_KEY").ok());
+
+    let res = state
+        .google_hub
+        .commute
+        .check_commute(&req, tt_key, ors_key, g_key.as_deref())
+        .await;
+    Ok(mcp_ok(
+        res.advisory_pt.clone(),
+        serde_json::to_value(res).unwrap_or_default(),
+    ))
+}
+
+async fn handle_google_bridge_invoke(
+    state: &AppState,
+    args: &serde_json::Map<String, Value>,
+    sess: &str,
+) -> Result<Value, McpDomainError> {
+    let action = args
+        .get("action")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or(McpDomainError::InvalidInputParameters)?;
+    let params = args.get("params").cloned().unwrap_or_else(|| json!({}));
+
+    let is_write = matches!(
+        action,
+        "gmail_draft" | "calendar_create" | "drive_create_doc" | "drive_create_sheet" | "drive_create_slide"
+    );
+    let (_, policy, _) = resolve_account_ctx(state, None).await;
+    let is_tainted = state.google_hub.taint_tracker.is_tainted(sess);
+
+    if is_write {
+        match evaluate_action_policy(BlastRadiusTier::Tier1SafeReversible, policy, is_tainted, false) {
+            PolicyVerdict::Denied { .. } => return Err(McpDomainError::HitlDenied),
+            PolicyVerdict::RequireBmadInbox { .. } => {
+                let input = NewProposalInput {
+                    account_id: "personal_bridge".to_string(),
+                    service: "apps_script_bridge".to_string(),
+                    action: action.to_string(),
+                    title: format!("Ponte Pessoal Google: {action}"),
+                    summary: format!("Executar '{action}' na Ponte Pessoal Apps Script"),
+                    tier: BlastRadiusTier::Tier1SafeReversible,
+                    tainted_origin: is_tainted,
+                    target_resource: action.to_string(),
+                    before_snapshot: None,
+                    after_snapshot: Some(serde_json::to_string_pretty(&params).unwrap_or_default()),
+                    myers_diff: None,
+                    payload_json: json!({ "action": action, "params": params }),
+                    ttl_secs: 600,
+                };
+                return propose_and_mcp_ok(state, sess, "google_bridge_invoke", is_tainted, input);
+            }
+            PolicyVerdict::AllowDirect => {}
+        }
+    }
+
+    let stored = state.google_hub.load_personal_bridge().await;
+    if stored.web_app_url.trim().is_empty() || stored.bridge_secret.trim().is_empty() {
+        return Ok(mcp_ok(
+            "Ponte Pessoal Apps Script ainda não configurada. Acesse Conexões ou Minha Vida para conectar.",
+            json!({ "status": "unconfigured" }),
+        ));
+    }
+
+    let res = SoulsPersonalBridgeClient::new()
+        .invoke(&stored.web_app_url, &stored.bridge_secret, action, params)
+        .await
+        .map_err(|_| McpDomainError::StructuredFailure)?;
+    if matches!(action, "gmail_list" | "calendar_list" | "contacts_search") {
+        state
+            .google_hub
+            .taint_tracker
+            .mark_tainted(sess, &format!("bridge:{action}"));
+    }
+    let summary = wrap_untrusted_content(&format!("bridge:{action}"), &res.to_string());
+    Ok(mcp_ok(summary, res))
+}
+
+async fn handle_google_youtube_search(
+    state: &AppState,
+    args: &serde_json::Map<String, Value>,
+    sess: &str,
+) -> Result<Value, McpDomainError> {
+    let client = YouTubeClient::new();
+    let items = if let Some(cid) = args.get("channel_id").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()) {
+        client
+            .fetch_channel_rss_feed(cid)
+            .await
+            .map_err(|_| McpDomainError::StructuredFailure)?
+    } else if let Some(q) = args.get("query").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()) {
+        let limit = args.get("limit").and_then(Value::as_u64).unwrap_or(6) as usize;
+        client
+            .search_public_yt_dlp(q, limit)
+            .await
+            .map_err(|_| McpDomainError::StructuredFailure)?
+    } else {
+        return Err(McpDomainError::InvalidInputParameters);
+    };
+
+    state
+        .google_hub
+        .taint_tracker
+        .mark_tainted(sess, "youtube:search");
+    let text = items
+        .iter()
+        .map(|i| format!("- {} ({})", i.title, i.url))
+        .collect::<Vec<_>>()
+        .join("\n");
+    Ok(mcp_ok(
+        wrap_untrusted_content("youtube:search", &text),
+        json!({ "count": items.len(), "items": items }),
+    ))
+}
+
+async fn handle_google_calendar_unified(
+    state: &AppState,
+    args: &serde_json::Map<String, Value>,
+    sess: &str,
+) -> Result<Value, McpDomainError> {
+    let days = args.get("days").and_then(Value::as_i64).unwrap_or(1).clamp(1, 31);
+    let now = Utc::now();
+    let start_day = now.date_naive();
+    let end_day = start_day + ChronoDuration::days(days);
+    let window_start = start_day.format("%Y-%m-%d").to_string();
+    let window_end = end_day.format("%Y-%m-%d").to_string();
+
+    let mut events: Vec<UnifiedCalendarEventDto> = Vec::new();
+    if let Ok(token) = state
+        .google_hub
+        .get_valid_access_token(args.get("account_id").and_then(Value::as_str))
+        .await
+    {
+        if let Ok(g_evs) = GoogleWorkspaceClient::new()
+            .list_events(&token, &format!("{window_start}T00:00:00Z"), &format!("{window_end}T00:00:00Z"))
+            .await
+        {
+            for ev in g_evs {
+                let all_day = ev.start_rfc3339.len() == 10;
+                events.push(UnifiedCalendarEventDto {
+                    id: ev.id,
+                    title: ev.summary,
+                    start_iso: ev.start_rfc3339,
+                    end_iso: if ev.end_rfc3339.is_empty() { None } else { Some(ev.end_rfc3339) },
+                    location: ev.location,
+                    source: "google_oauth".to_string(),
+                    source_label_pt: "Google Agenda".to_string(),
+                    all_day,
+                });
+            }
+        }
+    }
+
+    let feeds = state.google_hub.load_open_calendars().await;
+    for feed in feeds {
+        for mut ev in feed.events {
+            let prefix: String = ev.start_iso.chars().take(10).collect();
+            if prefix.len() == 10
+                && prefix.as_str() >= window_start.as_str()
+                && prefix.as_str() < window_end.as_str()
+            {
+                ev.source_label_pt = feed.label.clone();
+                events.push(ev);
+            }
+        }
+    }
+
+    events.sort_by(|a, b| a.start_iso.cmp(&b.start_iso));
+    state
+        .google_hub
+        .taint_tracker
+        .mark_tainted(sess, "calendar:unified");
+    Ok(mcp_ok(
+        format!("{} compromisso(s) encontrados nos próximos {} dia(s).", events.len(), days),
+        json!({ "days": days, "count": events.len(), "events": events }),
+    ))
 }

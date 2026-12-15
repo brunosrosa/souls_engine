@@ -5,6 +5,7 @@
     accounts: [],
     selectedAccountId: '',
     activeHubView: 'pulse',
+    calendarRangeDays: 1,
     inboxStatusFilter: 'pending',
     proposalsById: {},
     notebooks: [],
@@ -197,6 +198,7 @@
     initGooglePulseEventStream();
     await Promise.all([
       loadGoogleBriefing(false),
+      loadUnifiedCalendar(state.calendarRangeDays || 1),
       loadGoogleTasks(),
       loadGooglePulse(false),
       loadAppsScriptTemplates(),
@@ -264,17 +266,48 @@
     const el = document.getElementById('gh-briefing-events');
     if (!el) return;
     if (!events.length) {
-      el.innerHTML = '<div class="gh-empty-state">Nenhum evento proximo encontrado na agenda.</div>';
+      el.innerHTML = '<div class="gh-empty-state">Nenhum evento próximo encontrado na agenda para este período.</div>';
       return;
     }
-    el.innerHTML = events.map((ev) => `
-      <div class="gh-item-row">
-        <div class="gh-item-title">${escapeHtml(ev.summary || 'Evento sem titulo')}</div>
-        <div class="gh-item-meta u-mono">${escapeHtml(ev.start_rfc3339 || '')} &rarr; ${escapeHtml(ev.end_rfc3339 || '')}</div>
-        ${ev.location ? `<div class="gh-item-sub">${icon('compass', 'icon-xs')} <span>${escapeHtml(ev.location)}</span></div>` : ''}
-      </div>
-    `).join('');
+    el.innerHTML = events.map((ev) => {
+      const title = ev.title || ev.summary || 'Evento sem título';
+      const start = ev.start_iso || ev.start_rfc3339 || '';
+      const end = ev.end_iso || ev.end_rfc3339 || '';
+      const badge = ev.source_label_pt ? `<span class="badge badge-lowcost">${escapeHtml(ev.source_label_pt)}</span>` : '';
+      return `
+        <div class="gh-item-row">
+          <div class="u-d-flex u-justify-between u-items-center u-gap-2">
+            <div class="gh-item-title">${escapeHtml(title)}</div>
+            ${badge}
+          </div>
+          <div class="gh-item-meta u-mono">${escapeHtml(start)}${end ? ` &rarr; ${escapeHtml(end)}` : ''}</div>
+          ${ev.location ? `<div class="gh-item-sub">${icon('compass', 'icon-xs')} <span>${escapeHtml(ev.location)}</span></div>` : ''}
+        </div>
+      `;
+    }).join('');
   }
+
+  async function loadUnifiedCalendar(days = 1) {
+    const cleanDays = Number(days) || 1;
+    state.calendarRangeDays = cleanDays;
+    document.querySelectorAll('#gh-cal-range-pills .cal-range-pill').forEach((btn) => {
+      btn.classList.toggle('active', Number(btn.getAttribute('data-days')) === cleanDays);
+    });
+    const acctId = getActiveAccountId();
+    const qs = new URLSearchParams({ days: String(cleanDays) });
+    if (acctId) qs.set('account_id', acctId);
+    try {
+      const res = await fetch(`/api/v1/google/calendar/unified?${qs.toString()}`);
+      if (!res.ok) return;
+      const data = await res.json();
+      if (Array.isArray(data.events) && (data.events.length > 0 || cleanDays > 1)) {
+        renderBriefingEvents(data.events);
+      }
+    } catch (_) {
+      // keep briefing fallback on transient error
+    }
+  }
+  window.loadUnifiedCalendar = loadUnifiedCalendar;
 
   function renderCommuteAlerts(alerts) {
     const el = document.getElementById('gh-commute-alerts');
@@ -618,39 +651,49 @@
   async function calculateCommuteRoute() {
     const origin = document.getElementById('gh-route-origin')?.value?.trim() || '';
     const destination = document.getElementById('gh-route-destination')?.value?.trim() || '';
-    const eventStart = document.getElementById('gh-route-event-start')?.value?.trim() || '';
-    const buffer = parseInt(document.getElementById('gh-route-buffer')?.value || '15', 10);
-    const apiKey = document.getElementById('gh-route-apikey')?.value?.trim() || '';
+    const minUntilRaw = document.getElementById('gh-route-minutes-until')?.value?.trim() || '';
+    const minutesUntil = minUntilRaw ? parseInt(minUntilRaw, 10) : null;
+    const forceLive = Boolean(document.getElementById('gh-route-force-live')?.checked);
     const box = document.getElementById('gh-route-result');
 
-    if (!origin || !destination) {
-      toast('Informe origem e destino para calcular o tempo de viagem.', 'warning');
+    if (!destination) {
+      toast('Informe o destino para calcular ou abrir a rota.', 'warning');
       return;
     }
     try {
-      const res = await fetch('/api/v1/google/maps/commute', {
+      const res = await fetch('/api/v1/google/commute/check', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           origin,
           destination,
-          event_start_rfc3339: eventStart || null,
-          buffer_mins: Number.isFinite(buffer) ? buffer : 15,
-          api_key: apiKey || null
+          minutes_until_event: Number.isFinite(minutesUntil) ? minutesUntil : null,
+          force_live: forceLive
         })
       });
       const data = await res.json();
+      const c = data && data.commute ? data.commute : null;
       if (box) {
         box.classList.remove('is-hidden');
-        if (res.ok) {
-          const mins = Math.round((data.duration_seconds || 0) / 60);
-          const km = ((data.distance_meters || 0) / 1000).toFixed(1);
+        if (res.ok && c) {
+          const mins = c.duration_in_traffic_minutes ?? c.duration_minutes;
+          const dist = c.distance_km != null ? `${Number(c.distance_km).toFixed(1)} km` : '';
+          const delayTxt = c.traffic_delay_minutes ? ` (+${c.traffic_delay_minutes} min trânsito)` : '';
+          const wazeHref = typeof window.safeHttpUrl === 'function' ? window.safeHttpUrl(c.waze_url) : c.waze_url;
+          const gmapsHref = typeof window.safeHttpUrl === 'function' ? window.safeHttpUrl(c.google_maps_url) : c.google_maps_url;
           box.innerHTML = `
-            <div class="gh-item-title">Sair ate: <span class="u-text-amber u-mono">${escapeHtml(data.suggested_departure_rfc3339)}</span></div>
-            <div class="gh-item-sub">Duracao: ${mins} min &bull; Distancia: ${km} km &bull; ${escapeHtml(data.advisory)}</div>
+            <div class="u-d-flex u-justify-between u-items-center u-gap-2 u-mb-1">
+              <span class="gh-item-title">${mins != null ? `~${escapeHtml(mins)} min${escapeHtml(delayTxt)}` : 'Links de rota prontos'} ${dist ? `· ${escapeHtml(dist)}` : ''}</span>
+              <span class="badge ${c.live_traffic ? 'badge-value' : 'badge-lowcost'}">${escapeHtml(c.provider_label_pt)}</span>
+            </div>
+            <div class="gh-item-sub">${escapeHtml(c.advisory_pt)}</div>
+            <div class="commute-links-row">
+              ${wazeHref ? `<a class="btn btn-xs btn-secondary" href="${escapeHtml(wazeHref)}" target="_blank" rel="noopener noreferrer">Abrir no Waze &rarr;</a>` : ''}
+              ${gmapsHref ? `<a class="btn btn-xs btn-secondary" href="${escapeHtml(gmapsHref)}" target="_blank" rel="noopener noreferrer">Abrir no Google Maps &rarr;</a>` : ''}
+            </div>
           `;
         } else {
-          box.innerHTML = `<div class="u-text-amber">${escapeHtml(data.message || 'Erro ao calcular rota.')}</div>`;
+          box.innerHTML = `<div class="u-text-amber">${escapeHtml(data.message || 'Não foi possível estimar agora.')}</div>`;
         }
       }
     } catch (err) {
@@ -1683,10 +1726,56 @@
   // 4. COFRE MULTI-CONTA GV2, OAUTH2 PKCE, IMPORT GWS, GOOGLE DOCTOR & GEMS
   // =========================================================================
 
+  async function searchYouTubePublic(isChannelRss = false) {
+    const q = document.getElementById('gh-yt-search-query')?.value?.trim() || '';
+    const listEl = document.getElementById('gh-yt-search-results');
+    if (!q) {
+      toast(isChannelRss ? 'Informe o Channel ID (ex: UC...).' : 'Digite um tema para buscar no YouTube.', 'warning');
+      return;
+    }
+    if (listEl) {
+      listEl.classList.remove('is-hidden');
+      listEl.innerHTML = '<div class="gh-empty-state">Buscando no YouTube...</div>';
+    }
+    try {
+      const res = isChannelRss
+        ? await fetch(`/api/v1/google/youtube/channel-feed?channel_id=${encodeURIComponent(q)}`)
+        : await fetch('/api/v1/google/youtube/search', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ query: q, limit: 6 })
+          });
+      const data = await res.json();
+      const items = Array.isArray(data.items) ? data.items : [];
+      if (!listEl) return;
+      if (!items.length) {
+        listEl.innerHTML = `<div class="gh-empty-state">${escapeHtml(data.message || 'Nenhum vídeo encontrado.')}</div>`;
+        return;
+      }
+      listEl.innerHTML = items.map((item) => `
+        <div class="gh-item-row u-d-flex u-justify-between u-items-center u-gap-2">
+          <div>
+            <div class="gh-item-title">${escapeHtml(item.title)}</div>
+            <div class="gh-item-meta">${escapeHtml(item.channel || '')} ${item.source === 'rss' ? '· RSS $0' : '· $0'}</div>
+          </div>
+          <button type="button" class="btn btn-xs btn-secondary" data-gh-action="pick-youtube-video" data-yt-url="${escapeHtml(item.url || item.video_id)}">
+            Usar Vídeo
+          </button>
+        </div>
+      `).join('');
+    } catch (err) {
+      if (listEl) listEl.innerHTML = `<div class="gh-empty-state">${escapeHtml(err.message)}</div>`;
+    }
+  }
+  window.searchYouTubePublic = searchYouTubePublic;
+
   async function loadGoogleConnectionsVault(isManual = false) {
     await Promise.all([
       loadVaultAccountsList(),
       loadGoogleDoctorReport(isManual),
+      loadPersonalBridgeStatus(),
+      loadIcsFeeds(),
+      loadCommuteConfigBadge(),
       refreshInboxBadgeCount()
     ]);
     if (isManual) toast('Conexões Google e diagnóstico atualizados.', 'success');
@@ -3308,6 +3397,224 @@
   }
   window.deleteDriveNotebookSyncLink = deleteDriveNotebookSyncLink;
 
+  async function startGoogleOneClickZeroCasa() {
+    const label = document.getElementById('gv2-oauth-label')?.value?.trim() || 'Minha Conta Google';
+    const email = document.getElementById('gv2-oauth-email')?.value?.trim() || '';
+    const kind = document.getElementById('gv2-oauth-kind')?.value || 'personal_gmail';
+    const policy = document.getElementById('gv2-oauth-policy')?.value || 'balanced_hotl_hitl';
+    const box = document.getElementById('gv2-oauth-result');
+    try {
+      const res = await fetch('/api/v1/google/oauth/start', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          label,
+          login_hint: email || null,
+          kind,
+          policy,
+          zero_casa: true
+        })
+      });
+      const data = await res.json();
+      if (box) box.classList.remove('is-hidden');
+      if (res.ok && data.auth_url) {
+        if (data.client_id_configured && typeof window.open === 'function') {
+          window.open(data.auth_url, '_blank', 'noopener,noreferrer');
+        }
+        if (box) {
+          const authHref = typeof window.safeHttpUrl === 'function' ? window.safeHttpUrl(data.auth_url) : data.auth_url;
+          box.innerHTML = data.client_id_configured
+            ? `<div class="gh-item-title u-text-green">Login 1-Clique pronto</div>${authHref ? `<a class="btn btn-xs btn-primary u-mt-2" href="${escapeHtml(authHref)}" target="_blank" rel="noopener noreferrer">${icon('link', 'icon-xs')} <span>Abrir Login do Google</span></a>` : ''}`
+            : `<div class="gh-item-title u-text-amber">Use a Rota 2 (Ponte Pessoal em 60s) ou adicione sua credencial abaixo</div><div class="gh-item-sub">Este PC ainda não possui uma credencial Google Cloud padrão configurada. A <strong>Ponte Pessoal (60s)</strong> conecta Gmail, Agenda e Drive na hora sem criar projeto no Cloud.</div>`;
+        }
+      }
+    } catch (err) {
+      toast('Erro ao iniciar conexão 1-clique: ' + err.message, 'error');
+    }
+  }
+
+  async function loadPersonalBridgeStatus() {
+    const box = document.getElementById('gv2-bridge-status-box');
+    const urlInput = document.getElementById('gv2-bridge-url');
+    try {
+      const res = await fetch('/api/v1/google/bridge/status');
+      if (!res.ok) return;
+      const data = await res.json();
+      const cfg = data.config;
+      if (!cfg) return;
+      if (urlInput && cfg.web_app_url && !urlInput.value) {
+        urlInput.value = cfg.web_app_url;
+      }
+      if (box && cfg.web_app_url) {
+        box.classList.remove('is-hidden');
+        const ok = cfg.last_ping_ok;
+        box.innerHTML = ok
+          ? `<div class="u-text-green u-fw-600">Ponte Pessoal conectada (${escapeHtml(cfg.last_latency_ms || 0)} ms)</div><div class="gh-item-sub">Gmail, Agenda e Drive prontos na sua conta.</div>`
+          : `<div class="u-text-amber u-fw-600">URL salva — aguardando teste de conexão</div>`;
+      }
+    } catch (_) {}
+  }
+
+  async function generateAndCopyPersonalBridge() {
+    const box = document.getElementById('gv2-bridge-status-box');
+    try {
+      const res = await fetch('/api/v1/google/bridge/template');
+      const data = await res.json();
+      if (!res.ok || !data.code_gs) {
+        toast('Falha ao gerar script da Ponte Pessoal.', 'error');
+        return;
+      }
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(data.code_gs).catch(() => {});
+      }
+      if (box) {
+        box.classList.remove('is-hidden');
+        box.innerHTML = `<div class="u-text-cyan u-fw-600">Script copiado! Cole em script.new e implante como App da Web.</div>`;
+      }
+      toast('Código copiado! Abrindo script.new...', 'success');
+      if (typeof window.open === 'function') {
+        window.open(data.script_new_url || 'https://script.new', '_blank', 'noopener,noreferrer');
+      }
+    } catch (err) {
+      toast('Erro ao gerar ponte: ' + err.message, 'error');
+    }
+  }
+
+  async function savePersonalBridgeConfig() {
+    const webAppUrl = document.getElementById('gv2-bridge-url')?.value?.trim() || '';
+    const box = document.getElementById('gv2-bridge-status-box');
+    if (!webAppUrl) {
+      toast('Cole a URL terminada em /exec do seu Web App.', 'warning');
+      return;
+    }
+    try {
+      const res = await fetch('/api/v1/google/bridge/configure', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ web_app_url: webAppUrl, ping_now: true })
+      });
+      const data = await res.json();
+      if (box) box.classList.remove('is-hidden');
+      if (res.ok) {
+        if (box) box.innerHTML = `<div class="u-text-green u-fw-600">Ponte Pessoal validada e ativa!</div>`;
+        toast('Ponte Pessoal conectada com sucesso!', 'success');
+        loadUnifiedCalendar(state.calendarRangeDays || 1);
+      } else {
+        if (box) box.innerHTML = `<div class="u-text-amber">${escapeHtml(data.message || 'Falha ao validar URL.')}</div>`;
+        toast(data.message || 'Falha na validação da Ponte.', 'warning');
+      }
+    } catch (err) {
+      toast('Erro ao salvar Ponte Pessoal: ' + err.message, 'error');
+    }
+  }
+
+  async function loadIcsFeeds() {
+    const listEl = document.getElementById('gv2-ics-feeds-list');
+    if (!listEl) return;
+    try {
+      const res = await fetch('/api/v1/google/calendar/ics');
+      if (!res.ok) return;
+      const data = await res.json();
+      const feeds = Array.isArray(data.feeds) ? data.feeds : [];
+      if (!feeds.length) {
+        listEl.innerHTML = '<div class="gh-empty-state">Nenhum feed externo conectado ainda.</div>';
+        return;
+      }
+      listEl.innerHTML = feeds.map((f) => `
+        <div class="gh-item-row u-d-flex u-justify-between u-items-center u-gap-2">
+          <div>
+            <div class="gh-item-title">${escapeHtml(f.label)}</div>
+            <div class="gh-item-meta">${escapeHtml(f.event_count)} evento(s) &bull; ${escapeHtml(f.feed_url_redacted)}</div>
+          </div>
+          <button type="button" class="btn btn-xs btn-danger" data-gh-action="delete-ics-feed" data-feed-id="${escapeHtml(f.id)}">
+            ${icon('trash', 'icon-xs')}
+          </button>
+        </div>
+      `).join('');
+    } catch (_) {}
+  }
+
+  async function addIcsFeed() {
+    const label = document.getElementById('gv2-ics-label')?.value?.trim() || 'Agenda Externa';
+    const feedUrl = document.getElementById('gv2-ics-url')?.value?.trim() || '';
+    if (!feedUrl) {
+      toast('Cole o link .ics da sua agenda.', 'warning');
+      return;
+    }
+    try {
+      const res = await fetch('/api/v1/google/calendar/ics', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ label, feed_url: feedUrl })
+      });
+      const data = await res.json();
+      if (res.ok) {
+        const input = document.getElementById('gv2-ics-url');
+        if (input) input.value = '';
+        toast(`Agenda "${label}" sincronizada!`, 'success');
+        loadIcsFeeds();
+        loadUnifiedCalendar(state.calendarRangeDays || 1);
+      } else {
+        toast(data.message || 'Falha ao importar feed .ics.', 'error');
+      }
+    } catch (err) {
+      toast('Erro ao importar agenda: ' + err.message, 'error');
+    }
+  }
+
+  async function deleteIcsFeed(feedId) {
+    try {
+      const res = await fetch(`/api/v1/google/calendar/ics/${encodeURIComponent(feedId)}`, { method: 'DELETE' });
+      if (res.ok) {
+        toast('Feed removido.', 'info');
+        loadIcsFeeds();
+        loadUnifiedCalendar(state.calendarRangeDays || 1);
+      }
+    } catch (_) {}
+  }
+
+  async function loadCommuteConfigBadge() {
+    const badge = document.getElementById('conn-tomtom-key-badge');
+    if (!badge) return;
+    try {
+      const res = await fetch('/api/v1/google/commute/config');
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data.tomtom_configured) {
+        badge.className = 'badge badge-value';
+        badge.textContent = 'TomTom Ao Vivo Ativo';
+      } else {
+        badge.className = 'badge badge-lowcost';
+        badge.textContent = 'Day-0 ativo · TomTom 20k grátis';
+      }
+    } catch (_) {}
+  }
+
+  async function saveTomTomKey() {
+    const input = document.getElementById('conn-tomtom-key-input');
+    const key = input?.value?.trim() || '';
+    if (!key) {
+      toast('Cole sua API Key gratuita TomTom.', 'warning');
+      return;
+    }
+    try {
+      const res = await fetch('/api/v1/google/commute/config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ tomtom_api_key: key })
+      });
+      if (res.ok) {
+        if (input) input.value = '';
+        toast('Chave TomTom salva! Trânsito ao vivo ativo.', 'success');
+        loadCommuteConfigBadge();
+      } else {
+        toast('Não foi possível salvar a chave TomTom.', 'error');
+      }
+    } catch (err) {
+      toast('Erro ao salvar TomTom: ' + err.message, 'error');
+    }
+  }
+
   document.addEventListener('click', (ev) => {
     const target = ev.target && ev.target.closest ? ev.target.closest('[data-gh-action]') : null;
     if (!target) return;
@@ -3348,6 +3655,41 @@
       );
     } else if (action === 'delete-drive-sync') {
       deleteDriveNotebookSyncLink(target.getAttribute('data-link-id') || '');
+    } else if (action === 'set-calendar-range') {
+      loadUnifiedCalendar(Number(target.getAttribute('data-days') || 1));
+    } else if (action === 'check-commute-route') {
+      calculateCommuteRoute();
+    } else if (action === 'youtube-search') {
+      searchYouTubePublic(false);
+    } else if (action === 'youtube-channel-rss') {
+      searchYouTubePublic(true);
+    } else if (action === 'pick-youtube-video') {
+      const ytUrl = target.getAttribute('data-yt-url') || '';
+      const input = document.getElementById('gh-yt-url');
+      if (input && ytUrl) {
+        input.value = ytUrl;
+        fetchYouTubeTranscript();
+      }
+    } else if (action === 'switch-google-route') {
+      const route = target.getAttribute('data-route') || 'route-a';
+      document.querySelectorAll('#google-route-tabs .route-tab-btn').forEach((b) => {
+        b.classList.toggle('active', b.getAttribute('data-route') === route);
+      });
+      document.querySelectorAll('.route-panel').forEach((p) => {
+        p.classList.toggle('active', p.id === `google-route-panel-${route}`);
+      });
+    } else if (action === 'start-google-one-click') {
+      startGoogleOneClickZeroCasa();
+    } else if (action === 'generate-copy-bridge') {
+      generateAndCopyPersonalBridge();
+    } else if (action === 'save-bridge-config') {
+      savePersonalBridgeConfig();
+    } else if (action === 'add-ics-feed') {
+      addIcsFeed();
+    } else if (action === 'delete-ics-feed') {
+      deleteIcsFeed(target.getAttribute('data-feed-id') || '');
+    } else if (action === 'save-tomtom-key') {
+      saveTomTomKey();
     }
   });
 

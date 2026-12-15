@@ -28,8 +28,8 @@ use souls_core::google_bridge::{
     DocsScratchpadStore, GemsCatalogStore, GoogleAccountRecord, GoogleAppsScriptClient,
     GoogleChatClient, GoogleFormsClient, GoogleMultiAccountVault, GoogleSessionCredentials,
     GoogleSessionVault, GoogleTasksClient, GoogleWorkspaceClient, NewProposalInput, NlmCliBridge,
-    OAuth2Config, ProactivePulseStore, RoutesV2Client, SessionTaintTracker, WizRpcClient,
-    WizRpcId, WizRpcPayload,
+    OAuth2Config, ProactivePulseStore, RoutesV2Client, SessionTaintTracker, UnifiedCommuteClient,
+    WizRpcClient, WizRpcId, WizRpcPayload,
 };
 use souls_inference_runtime::{
     resolve_llama_completion_binary, MinionBatchOrchestrator, MinionDeviceTarget, MinionTask,
@@ -39,10 +39,11 @@ use souls_llm_inventory::{
     probe_hardware, resolve_canonical_models_dir, scan_local_models, ModelFormat,
 };
 use souls_protocol::google::{
-    AccountPermissionPolicy, AppsScriptFileDto, AuditEventDto, BlastRadiusTier, BmadProposalDto,
-    DailyBriefingDto, DriveNotebookSyncLinkDto, GoogleAccountKind, GoogleDoctorReportDto,
-    GoogleFormResponseDto, MinionAnalyzeMode, MinionGoogleAnalysisDto, MinionGoogleSourceKind,
-    PulseCategory, PulseEventDto, PulseSnapshotDto, PulseUrgency, SlideDeckPlanDto,
+    AccountPermissionPolicy, AppsScriptBridgeConfigDto, AppsScriptFileDto, AuditEventDto,
+    BlastRadiusTier, BmadProposalDto, DailyBriefingDto, DriveNotebookSyncLinkDto,
+    GoogleAccountKind, GoogleDoctorReportDto, GoogleFormResponseDto, MinionAnalyzeMode,
+    MinionGoogleAnalysisDto, MinionGoogleSourceKind, OpenCalendarFeedDto, PulseCategory,
+    PulseEventDto, PulseSnapshotDto, PulseUrgency, SlideDeckPlanDto, UnifiedCalendarEventDto,
 };
 
 /// Sanitizes an `api_base_override` URL to block SSRF in production.
@@ -112,6 +113,95 @@ pub(crate) struct PkceOAuthMeta {
     pub client_secret: Option<String>,
     pub token_endpoint: Option<String>,
     pub scopes: Vec<String>,
+    pub zero_casa: bool,
+}
+
+/// Stored configuration for Route B (Souls Personal Bridge `doPost` Web App).
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct PersonalBridgeStoredConfig {
+    pub web_app_url: String,
+    pub bridge_secret: String,
+    #[serde(default)]
+    pub enabled_actions: Vec<String>,
+    pub last_ping_ok: Option<bool>,
+    pub last_latency_ms: Option<u64>,
+    pub last_checked_at: Option<String>,
+}
+
+impl PersonalBridgeStoredConfig {
+    /// Returns a public-safe DTO without exposing `bridge_secret`.
+    pub fn to_public_dto(&self) -> AppsScriptBridgeConfigDto {
+        AppsScriptBridgeConfigDto {
+            web_app_url: self.web_app_url.clone(),
+            secret_configured: !self.bridge_secret.trim().is_empty(),
+            enabled_actions: self.enabled_actions.clone(),
+            last_ping_ok: self.last_ping_ok,
+            last_latency_ms: self.last_latency_ms,
+            last_checked_at: self.last_checked_at.clone(),
+        }
+    }
+}
+
+/// Stored open calendar feed (`.ics` / CalDAV) and last parsed events.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct OpenCalendarFeedStored {
+    pub id: String,
+    pub label: String,
+    pub feed_url: String,
+    pub kind: String,
+    pub last_synced_at: Option<String>,
+    #[serde(default)]
+    pub events: Vec<UnifiedCalendarEventDto>,
+}
+
+impl OpenCalendarFeedStored {
+    pub fn to_public_dto(&self) -> OpenCalendarFeedDto {
+        OpenCalendarFeedDto {
+            id: self.id.clone(),
+            label: self.label.clone(),
+            feed_url_redacted: souls_core::google_bridge::redact_feed_url_for_display(&self.feed_url),
+            kind: self.kind.clone(),
+            event_count: self.events.len(),
+            last_synced_at: self.last_synced_at.clone(),
+        }
+    }
+}
+
+/// Stored user commute API keys (geocoding stays strictly RAM-only in `UnifiedCommuteClient`).
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct CommuteStoredConfig {
+    #[serde(default)]
+    pub default_origin: String,
+    #[serde(default)]
+    pub tomtom_api_key: String,
+    #[serde(default)]
+    pub ors_api_key: String,
+}
+
+fn write_json_file_lf<T: Serialize>(path: &Path, val: &T) -> Result<(), String> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| format!("create_dir_all failed: {e}"))?;
+    }
+    let mut json_str = serde_json::to_string_pretty(val)
+        .map_err(|e| format!("JSON serialize failed: {e}"))?
+        .replace("\r\n", "\n");
+    if !json_str.ends_with('\n') {
+        json_str.push('\n');
+    }
+    let tmp = path.with_extension("json.tmp");
+    std::fs::write(&tmp, json_str.as_bytes()).map_err(|e| format!("write tmp failed: {e}"))?;
+    let _ = std::fs::remove_file(path);
+    std::fs::rename(&tmp, path).map_err(|e| format!("rename failed: {e}"))
+}
+
+fn read_json_file_or_default<T: for<'de> Deserialize<'de> + Default>(path: &Path) -> T {
+    if !path.is_file() {
+        return T::default();
+    }
+    std::fs::read_to_string(path)
+        .ok()
+        .and_then(|s| serde_json::from_str::<T>(&s).ok())
+        .unwrap_or_default()
 }
 
 /// Central stateful service backing Google Life Hub, NotebookLM, Gems, and BMAD Agent Inbox.
@@ -125,9 +215,11 @@ pub struct GoogleHubService {
     pub pulse: Arc<ProactivePulseStore>,
     pub pulse_tx: broadcast::Sender<PulseEventDto>,
     pub audio_cache_dir: PathBuf,
+    pub commute: Arc<UnifiedCommuteClient>,
     pub pkce_states: Arc<RwLock<HashMap<String, PendingPkce>>>,
     pkce_meta: Arc<RwLock<HashMap<String, PkceOAuthMeta>>>,
     doctor_cache: Arc<RwLock<Option<(i64, GoogleDoctorReportDto)>>>,
+    bridge_io_lock: Arc<RwLock<()>>,
 }
 
 impl GoogleHubService {
@@ -166,10 +258,42 @@ impl GoogleHubService {
             pulse: Arc::new(pulse),
             pulse_tx,
             audio_cache_dir,
+            commute: Arc::new(UnifiedCommuteClient::new()),
             pkce_states: Arc::new(RwLock::new(HashMap::new())),
             pkce_meta: Arc::new(RwLock::new(HashMap::new())),
             doctor_cache: Arc::new(RwLock::new(None)),
+            bridge_io_lock: Arc::new(RwLock::new(())),
         }
+    }
+
+    pub async fn load_personal_bridge(&self) -> PersonalBridgeStoredConfig {
+        let _g = self.bridge_io_lock.read().await;
+        read_json_file_or_default(&self.data_dir.join("personal_bridge.json"))
+    }
+
+    pub async fn save_personal_bridge(&self, cfg: &PersonalBridgeStoredConfig) -> Result<(), String> {
+        let _g = self.bridge_io_lock.write().await;
+        write_json_file_lf(&self.data_dir.join("personal_bridge.json"), cfg)
+    }
+
+    pub async fn load_open_calendars(&self) -> Vec<OpenCalendarFeedStored> {
+        let _g = self.bridge_io_lock.read().await;
+        read_json_file_or_default(&self.data_dir.join("open_calendars.json"))
+    }
+
+    pub async fn save_open_calendars(&self, feeds: &[OpenCalendarFeedStored]) -> Result<(), String> {
+        let _g = self.bridge_io_lock.write().await;
+        write_json_file_lf(&self.data_dir.join("open_calendars.json"), &feeds.to_vec())
+    }
+
+    pub async fn load_commute_config(&self) -> CommuteStoredConfig {
+        let _g = self.bridge_io_lock.read().await;
+        read_json_file_or_default(&self.data_dir.join("commute_config.json"))
+    }
+
+    pub async fn save_commute_config(&self, cfg: &CommuteStoredConfig) -> Result<(), String> {
+        let _g = self.bridge_io_lock.write().await;
+        write_json_file_lf(&self.data_dir.join("commute_config.json"), cfg)
     }
 
     /// Clears the cached Google Doctor probe report so the next call re-probes host CLIs.

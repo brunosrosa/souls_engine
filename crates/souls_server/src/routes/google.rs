@@ -29,22 +29,28 @@ use souls_core::error::CoreError;
 use souls_core::google_bridge::{
     build_google_auth_url, build_secondary_stream_generate_payload, builtin_apps_script_templates,
     check_chat_eligibility, compute_commute_alert, compute_form_stats, dispatch_gem_official_api,
-    evaluate_action_policy, exchange_code_for_tokens, find_binary_on_path, import_gws_credentials,
-    import_gws_credentials_from_dir, parse_google_client_secret_json, quick_capture_to_obsidian,
-    recommended_scopes_for_kind, scan_apps_script_security, upcoming_birthdays,
+    evaluate_action_policy, exchange_code_for_tokens, fetch_ics_feed, find_binary_on_path,
+    generate_souls_personal_bridge_code, import_gws_credentials, import_gws_credentials_from_dir,
+    oauth_testing_mode_warning_applies, parse_google_client_secret_json, parse_ics_events,
+    quick_capture_to_obsidian, recommended_scopes_for_kind, recommended_zero_casa_scopes,
+    scan_apps_script_security, upcoming_birthdays, validate_ics_feed_url,
     wrap_untrusted_content, DualLayerWorkspace, GoogleAccountRecord, GoogleAppsScriptClient,
     GoogleChatClient, GoogleFormsClient, GoogleSessionCredentials, GoogleSessionVault,
     GoogleTasksClient, GoogleWorkspaceClient, JulesMigrationRouter, LegacyJulesCommand,
     NewProposalInput, NlmCliBridge, OAuth2Config, PeopleClient, PkceChallenge, PolicyVerdict,
-    RoutesV2Client, WizRpcClient, WizRpcId, WizRpcPayload, YouTubeClient,
+    RoutesV2Client, SoulsPersonalBridgeClient, WizRpcClient, WizRpcId, WizRpcPayload,
+    YouTubeClient,
 };
 use souls_core::harness::AgenticHarnessDispatcher;
 use souls_protocol::google::{
-    AccountPermissionPolicy, AppsScriptFileDto, BlastRadiusTier, DriveNotebookSyncLinkDto,
-    GemProfileDto, GmailTriageResultDto, GoogleAccountKind, PulseConfigDto,
+    AccountPermissionPolicy, AppsScriptFileDto, BlastRadiusTier, CommuteCheckRequestDto,
+    DriveNotebookSyncLinkDto, GemProfileDto, GmailTriageResultDto, GoogleAccountKind,
+    PulseConfigDto, UnifiedCalendarEventDto,
 };
 
-use crate::google_hub::{is_safe_path_segment, GoogleMinionsRequest, PendingPkce, PkceOAuthMeta};
+use crate::google_hub::{
+    is_safe_path_segment, GoogleMinionsRequest, OpenCalendarFeedStored, PendingPkce, PkceOAuthMeta,
+};
 use crate::state::AppState;
 
 // ============================================================================
@@ -480,6 +486,7 @@ pub struct OAuthStartRequest {
     pub client_secret: Option<String>,
     pub scopes: Option<Vec<String>>,
     pub login_hint: Option<String>,
+    pub zero_casa: Option<bool>,
     pub auth_endpoint_override: Option<String>,
     pub token_endpoint_override: Option<String>,
 }
@@ -821,9 +828,14 @@ pub async fn oauth_start_handler(
                 .filter(|s| !s.is_empty())
         });
 
-    let scopes = req
-        .scopes
-        .unwrap_or_else(|| recommended_scopes_for_kind(kind));
+    let zero_casa = req.zero_casa.unwrap_or(false);
+    let scopes = req.scopes.unwrap_or_else(|| {
+        if zero_casa {
+            recommended_zero_casa_scopes()
+        } else {
+            recommended_scopes_for_kind(kind)
+        }
+    });
 
     let effective_client_id = configured_client_id
         .clone()
@@ -878,6 +890,7 @@ pub async fn oauth_start_handler(
                 client_secret,
                 token_endpoint: safe_token_override,
                 scopes,
+                zero_casa,
             },
         )
         .await;
@@ -996,7 +1009,10 @@ pub async fn oauth_callback_handler(
         }
     }
 
-    let http = reqwest::Client::new();
+    let http = reqwest::Client::builder()
+        .timeout(Duration::from_secs(15))
+        .build()
+        .unwrap_or_default();
     let token_resp = match exchange_code_for_tokens(&http, &cfg, code, &pending.code_verifier).await {
         Ok(tok) => tok,
         Err(err) => {
@@ -1011,22 +1027,85 @@ pub async fn oauth_callback_handler(
         }
     };
 
-    let acct_id = meta
+    let mut email = query.email.unwrap_or_default().trim().to_string();
+    if email.is_empty() {
+        let userinfo_url = match meta.as_ref().and_then(|m| m.token_endpoint.as_deref()) {
+            Some(tok_ep) if tok_ep.starts_with("http://127.0.0.1") || tok_ep.starts_with("http://localhost") => {
+                if let Ok(parsed) = reqwest::Url::parse(tok_ep) {
+                    format!("{}://{}/userinfo", parsed.scheme(), parsed.host_str().unwrap_or("127.0.0.1"))
+                        + &parsed.port().map(|p| format!(":{p}")).unwrap_or_default()
+                } else {
+                    "https://openidconnect.googleapis.com/v1/userinfo".to_string()
+                }
+            }
+            _ => "https://openidconnect.googleapis.com/v1/userinfo".to_string(),
+        };
+        // Build clean origin/userinfo if local mock port was provided
+        let clean_userinfo_url = if let Some(tok_ep) = meta.as_ref().and_then(|m| m.token_endpoint.as_deref()) {
+            if tok_ep.starts_with("http://127.0.0.1") || tok_ep.starts_with("http://localhost") {
+                reqwest::Url::parse(tok_ep)
+                    .map(|u| format!("{}/userinfo", u.origin().ascii_serialization()))
+                    .unwrap_or(userinfo_url)
+            } else {
+                userinfo_url
+            }
+        } else {
+            userinfo_url
+        };
+        if let Ok(resp) = http
+            .get(&clean_userinfo_url)
+            .bearer_auth(&token_resp.access_token)
+            .timeout(Duration::from_secs(5))
+            .send()
+            .await
+        {
+            if resp.status().is_success() {
+                if let Ok(ui_val) = resp.json::<Value>().await {
+                    if let Some(fetched_email) = ui_val.get("email").and_then(Value::as_str) {
+                        let clean = fetched_email.trim();
+                        if !clean.is_empty() {
+                            email = clean.to_string();
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    let requested_acct_id = meta
         .as_ref()
         .and_then(|m| m.account_id.clone())
         .filter(|s| !s.trim().is_empty())
-        .unwrap_or_else(|| sanitize_account_id(&pending.label));
-    let email = query.email.unwrap_or_default();
+        .unwrap_or_else(|| {
+            if !email.is_empty() {
+                sanitize_account_id(&email)
+            } else {
+                sanitize_account_id(&pending.label)
+            }
+        });
 
     let mut vault = state.google_hub.vault.write().await;
+    // Deduplicate by normalized email first to prevent multiple entries for the same Google account
+    let dedup_acct_id = if !email.is_empty() {
+        vault
+            .accounts()
+            .iter()
+            .find(|a| a.email.trim().eq_ignore_ascii_case(&email))
+            .map(|a| a.account_id.clone())
+            .unwrap_or_else(|| requested_acct_id.clone())
+    } else {
+        requested_acct_id.clone()
+    };
+    let acct_id = dedup_acct_id;
+
     let mut record = vault
         .get_account(&acct_id)
         .cloned()
         .unwrap_or_else(|| GoogleAccountRecord::new(acct_id.clone(), email.clone(), pending.kind));
 
     record.label = pending.label.clone();
-    if !email.trim().is_empty() {
-        record.email = email;
+    if !email.is_empty() {
+        record.email = email.clone();
     }
     record.kind = pending.kind;
     record.policy = pending.policy;
@@ -1056,7 +1135,8 @@ pub async fn oauth_callback_handler(
         }
     }
     record.scopes = merged_scopes;
-    record.oauth_testing_mode_warning = true;
+    let is_zero_casa = meta.as_ref().is_some_and(|m| m.zero_casa);
+    record.oauth_testing_mode_warning = oauth_testing_mode_warning_applies(!is_zero_casa, None);
     record.updated_at = now;
 
     if let Err(err) = vault.upsert_account(record) {
@@ -1336,6 +1416,7 @@ pub async fn oauth_upload_credentials_handler(
                     client_secret: parsed.client_secret,
                     token_endpoint: None,
                     scopes,
+                    zero_casa: false,
                 },
             )
             .await;
@@ -5301,4 +5382,599 @@ fn render_oauth_html(title: &str, message: &str, ok: bool) -> String {
     format!(
         "<!DOCTYPE html>\n<html lang=\"pt-BR\">\n<head>\n<meta charset=\"utf-8\">\n<title>{title}</title>\n<style>body{{background:#0d0e12;color:#e5e7eb;font-family:system-ui,-apple-system,sans-serif;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0}}.card{{max-width:520px;padding:28px;border-radius:14px;background:#161821;border:1px solid {accent}55}}.badge{{color:{accent};font-weight:700;margin-bottom:8px}}</style>\n</head>\n<body>\n<div class=\"card\">\n<div class=\"badge\">{title}</div>\n<p>{message}</p>\n</div>\n</body>\n</html>\n"
     )
+}
+
+// ============================================================================
+// WAVE 1B: PERSONAL BRIDGE (ROTA B), OPEN CALENDARS (ROTA C), 2-LAYER COMMUTE, YOUTUBE $0
+// ============================================================================
+
+#[derive(Debug, Default, Deserialize)]
+pub struct BridgeTemplateQuery {
+    pub regenerate: Option<bool>,
+}
+
+fn generate_bridge_secret_256() -> String {
+    let pkce = PkceChallenge::generate();
+    format!("{}{}", pkce.code_verifier, &pkce.state[..16.min(pkce.state.len())])
+}
+
+/// `GET /api/v1/google/bridge/template`
+pub async fn bridge_template_handler(
+    State(state): State<AppState>,
+    Query(q): Query<BridgeTemplateQuery>,
+) -> impl IntoResponse {
+    let mut stored = state.google_hub.load_personal_bridge().await;
+    if q.regenerate.unwrap_or(false) || stored.bridge_secret.trim().is_empty() {
+        stored.bridge_secret = generate_bridge_secret_256();
+        if stored.enabled_actions.is_empty() {
+            stored.enabled_actions = vec![
+                "ping", "gmail_list", "gmail_draft", "calendar_list", "calendar_create",
+                "drive_create_doc", "drive_create_sheet", "drive_create_slide", "contacts_search",
+            ]
+            .into_iter()
+            .map(ToString::to_string)
+            .collect();
+        }
+        let _ = state.google_hub.save_personal_bridge(&stored).await;
+    }
+
+    let code_gs = generate_souls_personal_bridge_code(&stored.bridge_secret);
+    (
+        StatusCode::OK,
+        Json(json!({
+            "status": "success",
+            "script_new_url": "https://script.new",
+            "code_gs": code_gs,
+            "bridge_secret": stored.bridge_secret,
+            "config": stored.to_public_dto(),
+            "steps_pt": [
+                "Clique em 'Copiar Script e Abrir script.new' e cole todo o código no editor.",
+                "Clique em Implantar → Nova implantação → Tipo: App da Web (Executar como: Eu | Quem pode acessar: Qualquer pessoa).",
+                "Copie a URL terminada em /exec e cole abaixo para conectar Gmail, Agenda e Drive em segundos."
+            ]
+        })),
+    )
+}
+
+/// `GET /api/v1/google/bridge/status`
+pub async fn bridge_status_handler(State(state): State<AppState>) -> impl IntoResponse {
+    let stored = state.google_hub.load_personal_bridge().await;
+    (
+        StatusCode::OK,
+        Json(json!({
+            "status": "success",
+            "config": stored.to_public_dto(),
+        })),
+    )
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ConfigureBridgeRequest {
+    pub web_app_url: String,
+    pub bridge_secret: Option<String>,
+    pub ping_now: Option<bool>,
+}
+
+/// `POST /api/v1/google/bridge/configure`
+pub async fn bridge_configure_handler(
+    State(state): State<AppState>,
+    Json(req): Json<ConfigureBridgeRequest>,
+) -> impl IntoResponse {
+    let validated_url = match SoulsPersonalBridgeClient::validate_web_app_url(&req.web_app_url) {
+        Ok(u) => u,
+        Err(err) => {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(json!({ "status": "error", "message": err.to_string() })),
+            );
+        }
+    };
+
+    let mut stored = state.google_hub.load_personal_bridge().await;
+    stored.web_app_url = validated_url;
+    if let Some(sec) = req.bridge_secret.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        stored.bridge_secret = sec.to_string();
+    } else if stored.bridge_secret.trim().is_empty() {
+        stored.bridge_secret = generate_bridge_secret_256();
+    }
+    if stored.enabled_actions.is_empty() {
+        stored.enabled_actions = vec![
+            "ping", "gmail_list", "gmail_draft", "calendar_list", "calendar_create",
+            "drive_create_doc", "drive_create_sheet", "drive_create_slide", "contacts_search",
+        ]
+        .into_iter()
+        .map(ToString::to_string)
+        .collect();
+    }
+
+    let mut ping_payload: Option<Value> = None;
+    if req.ping_now.unwrap_or(true) {
+        let started = std::time::Instant::now();
+        let client = SoulsPersonalBridgeClient::new();
+        match client
+            .invoke(&stored.web_app_url, &stored.bridge_secret, "ping", json!({}))
+            .await
+        {
+            Ok(val) => {
+                stored.last_ping_ok = Some(true);
+                stored.last_latency_ms = Some(started.elapsed().as_millis() as u64);
+                stored.last_checked_at = Some(Utc::now().to_rfc3339());
+                ping_payload = Some(val);
+            }
+            Err(err) => {
+                stored.last_ping_ok = Some(false);
+                stored.last_latency_ms = Some(started.elapsed().as_millis() as u64);
+                stored.last_checked_at = Some(Utc::now().to_rfc3339());
+                let _ = state.google_hub.save_personal_bridge(&stored).await;
+                return (
+                    StatusCode::BAD_GATEWAY,
+                    Json(json!({
+                        "status": "error",
+                        "message": format!("Configuração salva, mas o teste falhou: {err}"),
+                        "config": stored.to_public_dto(),
+                    })),
+                );
+            }
+        }
+    }
+
+    if let Err(err) = state.google_hub.save_personal_bridge(&stored).await {
+        return (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "status": "error", "message": err })),
+        );
+    }
+
+    (
+        StatusCode::OK,
+        Json(json!({
+            "status": "success",
+            "config": stored.to_public_dto(),
+            "ping": ping_payload,
+        })),
+    )
+}
+
+/// `POST /api/v1/google/bridge/ping`
+pub async fn bridge_ping_handler(State(state): State<AppState>) -> impl IntoResponse {
+    let mut stored = state.google_hub.load_personal_bridge().await;
+    if stored.web_app_url.trim().is_empty() || stored.bridge_secret.trim().is_empty() {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({
+                "status": "error",
+                "message": "Ponte pessoal ainda não configurada."
+            })),
+        );
+    }
+    let started = std::time::Instant::now();
+    let client = SoulsPersonalBridgeClient::new();
+    match client
+        .invoke(&stored.web_app_url, &stored.bridge_secret, "ping", json!({}))
+        .await
+    {
+        Ok(val) => {
+            let latency_ms = started.elapsed().as_millis() as u64;
+            stored.last_ping_ok = Some(true);
+            stored.last_latency_ms = Some(latency_ms);
+            stored.last_checked_at = Some(Utc::now().to_rfc3339());
+            let _ = state.google_hub.save_personal_bridge(&stored).await;
+            (
+                StatusCode::OK,
+                Json(json!({
+                    "status": "success",
+                    "latency_ms": latency_ms,
+                    "ping": val,
+                    "config": stored.to_public_dto(),
+                })),
+            )
+        }
+        Err(err) => {
+            stored.last_ping_ok = Some(false);
+            stored.last_latency_ms = Some(started.elapsed().as_millis() as u64);
+            stored.last_checked_at = Some(Utc::now().to_rfc3339());
+            let _ = state.google_hub.save_personal_bridge(&stored).await;
+            (
+                StatusCode::BAD_GATEWAY,
+                Json(json!({
+                    "status": "error",
+                    "message": format!("Falha ao testar a Ponte Pessoal: {err}"),
+                    "config": stored.to_public_dto(),
+                })),
+            )
+        }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+pub struct AddIcsFeedRequest {
+    pub label: Option<String>,
+    pub feed_url: Option<String>,
+    pub inline_ics: Option<String>,
+}
+
+/// `GET /api/v1/google/calendar/ics`
+pub async fn calendar_ics_list_handler(State(state): State<AppState>) -> impl IntoResponse {
+    let feeds = state.google_hub.load_open_calendars().await;
+    let public_feeds: Vec<_> = feeds.iter().map(OpenCalendarFeedStored::to_public_dto).collect();
+    (
+        StatusCode::OK,
+        Json(json!({
+            "status": "success",
+            "count": public_feeds.len(),
+            "feeds": public_feeds,
+        })),
+    )
+}
+
+/// `POST /api/v1/google/calendar/ics`
+pub async fn calendar_ics_add_handler(
+    State(state): State<AppState>,
+    Json(req): Json<AddIcsFeedRequest>,
+) -> impl IntoResponse {
+    let label = req
+        .label
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("Agenda Externa")
+        .to_string();
+
+    let (feed_url, events) = if let Some(inline_txt) = req.inline_ics.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        if !inline_txt.contains("BEGIN:VCALENDAR") {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(json!({ "status": "error", "message": "Conteúdo .ics inválido (falta BEGIN:VCALENDAR)." })),
+            );
+        }
+        let parsed = parse_ics_events(inline_txt);
+        ("https://local.ics/upload.ics".to_string(), parsed)
+    } else if let Some(raw_url) = req.feed_url.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        let validated = match validate_ics_feed_url(raw_url) {
+            Ok(u) => u,
+            Err(err) => {
+                return (
+                    StatusCode::BAD_REQUEST,
+                    Json(json!({ "status": "error", "message": err.to_string() })),
+                );
+            }
+        };
+        let fetched = match fetch_ics_feed(&validated).await {
+            Ok(evs) => evs,
+            Err(err) => {
+                return (
+                    StatusCode::BAD_GATEWAY,
+                    Json(json!({ "status": "error", "message": err.to_string() })),
+                );
+            }
+        };
+        (validated, fetched)
+    } else {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "status": "error", "message": "Informe a URL .ics ou envie o arquivo .ics." })),
+        );
+    };
+
+    let pkce_id = PkceChallenge::generate().state;
+    let id = format!("ics_{}", &pkce_id[..12.min(pkce_id.len())]);
+    let stored = OpenCalendarFeedStored {
+        id: id.clone(),
+        label,
+        feed_url,
+        kind: "ics".to_string(),
+        last_synced_at: Some(Utc::now().to_rfc3339()),
+        events,
+    };
+    let dto = stored.to_public_dto();
+
+    let mut all = state.google_hub.load_open_calendars().await;
+    all.retain(|f| f.feed_url != stored.feed_url);
+    all.push(stored);
+    if let Err(err) = state.google_hub.save_open_calendars(&all).await {
+        return (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "status": "error", "message": err })),
+        );
+    }
+
+    (
+        StatusCode::OK,
+        Json(json!({ "status": "success", "feed": dto })),
+    )
+}
+
+/// `DELETE /api/v1/google/calendar/ics/:id`
+pub async fn calendar_ics_delete_handler(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> impl IntoResponse {
+    if !is_safe_path_segment(&id) {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "status": "error", "message": "ID inválido." })),
+        );
+    }
+    let mut all = state.google_hub.load_open_calendars().await;
+    let before = all.len();
+    all.retain(|f| f.id != id);
+    if all.len() == before {
+        return (
+            StatusCode::NOT_FOUND,
+            Json(json!({ "status": "not_found", "message": "Feed não encontrado." })),
+        );
+    }
+    let _ = state.google_hub.save_open_calendars(&all).await;
+    (StatusCode::OK, Json(json!({ "status": "success" })))
+}
+
+#[derive(Debug, Default, Deserialize)]
+pub struct UnifiedCalendarQuery {
+    pub days: Option<i64>,
+    pub account_id: Option<String>,
+}
+
+/// `GET /api/v1/google/calendar/unified?days=1|3|7`
+pub async fn calendar_unified_handler(
+    State(state): State<AppState>,
+    Query(q): Query<UnifiedCalendarQuery>,
+) -> impl IntoResponse {
+    let days = q.days.unwrap_or(1).clamp(1, 31);
+    let now = Utc::now();
+    let start_day = now.date_naive();
+    let end_day = start_day + ChronoDuration::days(days);
+    let window_start = start_day.format("%Y-%m-%d").to_string();
+    let window_end = end_day.format("%Y-%m-%d").to_string();
+
+    let mut events: Vec<UnifiedCalendarEventDto> = Vec::new();
+    let mut sources_active: Vec<String> = Vec::new();
+
+    // 1. Google OAuth Calendar (degrade gracefully if unauthenticated)
+    if let Ok(token) = state
+        .google_hub
+        .get_valid_access_token(q.account_id.as_deref())
+        .await
+    {
+        let time_min = format!("{window_start}T00:00:00Z");
+        let time_max = format!("{window_end}T00:00:00Z");
+        if let Ok(g_events) = GoogleWorkspaceClient::new()
+            .list_events(&token, &time_min, &time_max)
+            .await
+        {
+            sources_active.push("Google Agenda".to_string());
+            for ev in g_events {
+                let all_day = ev.start_rfc3339.len() == 10;
+                events.push(UnifiedCalendarEventDto {
+                    id: ev.id,
+                    title: ev.summary,
+                    start_iso: ev.start_rfc3339,
+                    end_iso: if ev.end_rfc3339.is_empty() { None } else { Some(ev.end_rfc3339) },
+                    location: ev.location,
+                    source: "google_oauth".to_string(),
+                    source_label_pt: "Google Agenda".to_string(),
+                    all_day,
+                });
+            }
+        }
+    }
+
+    // 2. Route B: Personal Apps Script Bridge (if configured)
+    let bridge = state.google_hub.load_personal_bridge().await;
+    if !bridge.web_app_url.trim().is_empty() && !bridge.bridge_secret.trim().is_empty() {
+        let client = SoulsPersonalBridgeClient::new();
+        if let Ok(val) = client
+            .invoke(
+                &bridge.web_app_url,
+                &bridge.bridge_secret,
+                "calendar_list",
+                json!({
+                    "start_iso": format!("{window_start}T00:00:00Z"),
+                    "end_iso": format!("{window_end}T00:00:00Z")
+                }),
+            )
+            .await
+        {
+            sources_active.push("Ponte Pessoal".to_string());
+            if let Some(arr) = val.get("events").and_then(Value::as_array) {
+                for item in arr {
+                    let start_iso = item
+                        .get("start_iso")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default()
+                        .to_string();
+                    if start_iso.is_empty() {
+                        continue;
+                    }
+                    events.push(UnifiedCalendarEventDto {
+                        id: item.get("id").and_then(Value::as_str).unwrap_or("bridge_ev").to_string(),
+                        title: item.get("title").and_then(Value::as_str).unwrap_or("Evento").to_string(),
+                        start_iso,
+                        end_iso: item.get("end_iso").and_then(Value::as_str).map(ToString::to_string),
+                        location: item.get("location").and_then(Value::as_str).map(ToString::to_string),
+                        source: "apps_script".to_string(),
+                        source_label_pt: "Ponte Pessoal".to_string(),
+                        all_day: item.get("all_day").and_then(Value::as_bool).unwrap_or(false),
+                    });
+                }
+            }
+        }
+    }
+
+    // 3. Route C: Saved Open `.ics` feeds
+    let feeds = state.google_hub.load_open_calendars().await;
+    for feed in feeds {
+        if !sources_active.contains(&feed.label) {
+            sources_active.push(feed.label.clone());
+        }
+        for mut ev in feed.events {
+            let date_prefix: String = ev.start_iso.chars().take(10).collect();
+            if date_prefix.len() == 10
+                && date_prefix.as_str() >= window_start.as_str()
+                && date_prefix.as_str() < window_end.as_str()
+            {
+                ev.source_label_pt = feed.label.clone();
+                events.push(ev);
+            }
+        }
+    }
+
+    events.sort_by(|a, b| a.start_iso.cmp(&b.start_iso));
+    (
+        StatusCode::OK,
+        Json(json!({
+            "status": "success",
+            "days": days,
+            "window_start": window_start,
+            "window_end": window_end,
+            "sources": sources_active,
+            "count": events.len(),
+            "events": events,
+        })),
+    )
+}
+
+#[derive(Debug, Default, Deserialize)]
+pub struct SaveCommuteConfigRequest {
+    pub default_origin: Option<String>,
+    pub tomtom_api_key: Option<String>,
+    pub ors_api_key: Option<String>,
+}
+
+/// `GET /api/v1/google/commute/config`
+pub async fn commute_get_config_handler(State(state): State<AppState>) -> impl IntoResponse {
+    let stored = state.google_hub.load_commute_config().await;
+    let tomtom_ready = !stored.tomtom_api_key.trim().is_empty() || env_opt("TOMTOM_API_KEY").is_some();
+    let ors_ready = !stored.ors_api_key.trim().is_empty() || env_opt("ORS_API_KEY").is_some();
+    let google_routes_ready =
+        env_opt("ROUTES_API_KEY").is_some() || env_opt("GOOGLE_MAPS_API_KEY").is_some();
+    (
+        StatusCode::OK,
+        Json(json!({
+            "status": "success",
+            "default_origin": stored.default_origin,
+            "day0_ready": true,
+            "tomtom_configured": tomtom_ready,
+            "ors_configured": ors_ready,
+            "google_routes_configured": google_routes_ready,
+        })),
+    )
+}
+
+/// `POST /api/v1/google/commute/config`
+pub async fn commute_save_config_handler(
+    State(state): State<AppState>,
+    Json(req): Json<SaveCommuteConfigRequest>,
+) -> impl IntoResponse {
+    let mut stored = state.google_hub.load_commute_config().await;
+    if let Some(orig) = req.default_origin {
+        stored.default_origin = orig.trim().to_string();
+    }
+    if let Some(tt) = req.tomtom_api_key {
+        stored.tomtom_api_key = tt.trim().to_string();
+    }
+    if let Some(ors) = req.ors_api_key {
+        stored.ors_api_key = ors.trim().to_string();
+    }
+    if let Err(err) = state.google_hub.save_commute_config(&stored).await {
+        return (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "status": "error", "message": err })),
+        );
+    }
+    (
+        StatusCode::OK,
+        Json(json!({
+            "status": "success",
+            "default_origin": stored.default_origin,
+            "tomtom_configured": !stored.tomtom_api_key.trim().is_empty() || env_opt("TOMTOM_API_KEY").is_some(),
+            "ors_configured": !stored.ors_api_key.trim().is_empty() || env_opt("ORS_API_KEY").is_some(),
+        })),
+    )
+}
+
+/// `POST /api/v1/google/commute/check`
+pub async fn commute_check_handler(
+    State(state): State<AppState>,
+    Json(mut req): Json<CommuteCheckRequestDto>,
+) -> impl IntoResponse {
+    let stored = state.google_hub.load_commute_config().await;
+    if req.origin.trim().is_empty() && !stored.default_origin.trim().is_empty() {
+        req.origin = stored.default_origin.clone();
+    }
+    let tomtom_env = env_opt("TOMTOM_API_KEY");
+    let tomtom_key = if !stored.tomtom_api_key.trim().is_empty() {
+        Some(stored.tomtom_api_key.as_str())
+    } else {
+        tomtom_env.as_deref()
+    };
+    let ors_env = env_opt("ORS_API_KEY");
+    let ors_key = if !stored.ors_api_key.trim().is_empty() {
+        Some(stored.ors_api_key.as_str())
+    } else {
+        ors_env.as_deref()
+    };
+    let g_routes_env = env_opt("ROUTES_API_KEY").or_else(|| env_opt("GOOGLE_MAPS_API_KEY"));
+
+    let result = state
+        .google_hub
+        .commute
+        .check_commute(&req, tomtom_key, ors_key, g_routes_env.as_deref())
+        .await;
+    (
+        StatusCode::OK,
+        Json(json!({
+            "status": "success",
+            "commute": result,
+        })),
+    )
+}
+
+#[derive(Debug, Default, Deserialize)]
+pub struct YouTubeChannelFeedQuery {
+    pub channel_id: String,
+}
+
+/// `GET /api/v1/google/youtube/channel-feed?channel_id=...`
+pub async fn youtube_channel_feed_handler(
+    Query(q): Query<YouTubeChannelFeedQuery>,
+) -> impl IntoResponse {
+    match YouTubeClient::new().fetch_channel_rss_feed(&q.channel_id).await {
+        Ok(items) => (
+            StatusCode::OK,
+            Json(json!({ "status": "success", "count": items.len(), "items": items })),
+        ),
+        Err(err) => (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "status": "error", "message": err.to_string() })),
+        ),
+    }
+}
+
+#[derive(Debug, Deserialize)]
+pub struct YouTubeSearchRequest {
+    pub query: String,
+    pub limit: Option<usize>,
+}
+
+/// `POST /api/v1/google/youtube/search`
+pub async fn youtube_search_handler(Json(req): Json<YouTubeSearchRequest>) -> impl IntoResponse {
+    let limit = req.limit.unwrap_or(6).clamp(1, 15);
+    match YouTubeClient::new()
+        .search_public_yt_dlp(&req.query, limit)
+        .await
+    {
+        Ok(items) => (
+            StatusCode::OK,
+            Json(json!({ "status": "success", "count": items.len(), "items": items })),
+        ),
+        Err(err) => (
+            StatusCode::OK,
+            Json(json!({
+                "status": "unavailable",
+                "count": 0,
+                "items": [],
+                "message": err.to_string(),
+            })),
+        ),
+    }
 }

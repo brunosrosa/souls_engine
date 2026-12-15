@@ -89,8 +89,14 @@
                 <button type="button" class="home-ghost-btn" id="btn-home-plan-day" title="Organizar blocos de foco e tarefas de hoje">
                   <svg class="ui-icon icon-xs u-text-emerald" aria-hidden="true"><use href="#icon-sparkles"></use></svg> Planejar dia
                 </button>
-                <button type="button" class="home-ghost-btn" id="btn-home-shutdown-day" title="Revisar o dia em 3 minutos e guardar o primeiro passo de amanhã">Fechar dia</button>
-                <button type="button" class="home-ghost-btn" onclick="switchTab('tab-google-hub')">Minha Vida &rarr;</button>
+                <button type="button" class="home-ghost-btn home-ghost-btn-shutdown" id="btn-home-shutdown-day" title="Revisar o dia em 3 minutos e guardar o primeiro passo de amanhã">
+                  <svg class="ui-icon icon-xs u-text-indigo" aria-hidden="true"><use href="#icon-moon"></use></svg>
+                  <span>Fechar dia</span>
+                </button>
+                <button type="button" class="home-ghost-btn home-ghost-btn-life" id="btn-home-my-life" onclick="switchTab('tab-google-hub')" title="Abrir Agenda, E-mails, Tarefas e Rotina em Minha Vida">
+                  <svg class="ui-icon icon-xs u-text-emerald" aria-hidden="true"><use href="#icon-calendar"></use></svg>
+                  <span>Minha Vida &rarr;</span>
+                </button>
               </div>
             </div>
 

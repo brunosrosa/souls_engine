@@ -102,10 +102,17 @@
 
         <div class="google-hub-briefing-grid">
           <div class="gh-subpanel">
-            <h4 class="gh-subpanel-title">
-              <svg class="ui-icon icon-sm u-text-cyan" aria-hidden="true"><use href="#icon-calendar"></use></svg>
-              <span>Proximos Eventos</span>
-            </h4>
+            <div class="u-d-flex u-justify-between u-items-center u-gap-2 u-mb-2 u-flex-wrap">
+              <h4 class="gh-subpanel-title u-m-0">
+                <svg class="ui-icon icon-sm u-text-cyan" aria-hidden="true"><use href="#icon-calendar"></use></svg>
+                <span>Compromissos</span>
+              </h4>
+              <div class="cal-range-pills" id="gh-cal-range-pills" role="group" aria-label="Período da agenda">
+                <button type="button" class="cal-range-pill active" data-gh-action="set-calendar-range" data-days="1">Hoje</button>
+                <button type="button" class="cal-range-pill" data-gh-action="set-calendar-range" data-days="3">3 Dias</button>
+                <button type="button" class="cal-range-pill" data-gh-action="set-calendar-range" data-days="7">Semana</button>
+              </div>
+            </div>
             <div class="gh-list-container" id="gh-briefing-events">
               <div class="gh-empty-state">Carregando eventos da agenda...</div>
             </div>
@@ -698,27 +705,31 @@
           </div>
 
           <div class="gh-divider-block">
-            <h4 class="gh-subpanel-title">
-              <svg class="ui-icon icon-sm u-text-amber" aria-hidden="true"><use href="#icon-compass"></use></svg>
-              <span>Simular Trajeto &amp; Horário de Saída</span>
-            </h4>
+            <div class="u-d-flex u-justify-between u-items-center u-gap-2 u-mb-2 u-flex-wrap">
+              <h4 class="gh-subpanel-title u-m-0">
+                <svg class="ui-icon icon-sm u-text-amber" aria-hidden="true"><use href="#icon-compass"></use></svg>
+                <span>Simular Trajeto &amp; Links ao Vivo</span>
+              </h4>
+              <span class="badge badge-lowcost">Gratuito (Waze/Maps + TomTom)</span>
+            </div>
             <div class="gh-form-stack">
               <input id="gh-route-origin" type="text" class="form-control" placeholder="Origem (ex: Av. Paulista, 1000, São Paulo)" />
               <input id="gh-route-destination" type="text" class="form-control" placeholder="Destino (ex: Aeroporto de Congonhas)" />
               <div class="gh-two-col">
                 <div>
-                  <label for="gh-route-event-start" class="gh-field-label">Horário Alvo (opcional)</label>
-                  <input id="gh-route-event-start" type="text" class="form-control u-mono" placeholder="Auto (+2h)" />
+                  <label for="gh-route-event-start" class="gh-field-label">Minutos até o evento (opcional)</label>
+                  <input id="gh-route-minutes-until" type="number" class="form-control" placeholder="ex: 45" min="0" max="1440" />
                 </div>
-                <div>
-                  <label for="gh-route-buffer" class="gh-field-label">Margem extra (min)</label>
-                  <input id="gh-route-buffer" type="number" class="form-control" value="15" min="0" max="120" />
+                <div class="u-d-flex u-items-end">
+                  <label class="gh-checkbox-label">
+                    <input type="checkbox" id="gh-route-force-live" />
+                    <span>Forçar trânsito ao vivo (TomTom)</span>
+                  </label>
                 </div>
               </div>
-              <input id="gh-route-apikey" type="password" class="form-control" placeholder="Chave do Google Maps Routes (opcional se já salva em Conexões)" />
-              <button type="button" class="btn btn-sm btn-primary" onclick="calculateCommuteRoute()">
+              <button type="button" class="btn btn-sm btn-primary" data-gh-action="check-commute-route">
                 <svg class="ui-icon icon-sm" aria-hidden="true"><use href="#icon-zap"></use></svg>
-                <span>Calcular Tempo de Deslocamento</span>
+                <span>Calcular Deslocamento &amp; Abrir Rotas</span>
               </button>
               <div class="gh-result-box is-hidden" id="gh-route-result"></div>
             </div>
@@ -911,6 +922,19 @@
                 <svg class="ui-icon icon-sm" aria-hidden="true"><use href="#icon-database"></use></svg>
                 <span>Enviar para Quick Capture / Notebook</span>
               </button>
+              <div class="gh-two-col u-mt-2">
+                <input id="gh-yt-search-query" type="text" class="form-control" placeholder="Pesquisar vídeos ou Channel ID (UC...)" />
+                <div class="gh-btn-row">
+                  <button type="button" class="btn btn-xs btn-secondary" data-gh-action="youtube-search">
+                    <svg class="ui-icon icon-xs" aria-hidden="true"><use href="#icon-search"></use></svg>
+                    <span>Buscar ($0)</span>
+                  </button>
+                  <button type="button" class="btn btn-xs btn-secondary" data-gh-action="youtube-channel-rss" title="Listar vídeos recentes por Channel ID (RSS gratuito)">
+                    <span>Canal RSS</span>
+                  </button>
+                </div>
+              </div>
+              <div class="gh-list-container gh-scroll-panel-sm is-hidden" id="gh-yt-search-results"></div>
             </div>
           </div>
         </div>

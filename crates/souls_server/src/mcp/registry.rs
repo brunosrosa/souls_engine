@@ -1,6 +1,6 @@
 //! # Canonical MCP Tool Registry (`souls_server::mcp::registry`)
 //!
-//! Exposes all 105 canonical MCP tools, input schemas, namespaces, and Progressive
+//! Exposes all 109 canonical MCP tools, input schemas, namespaces, and Progressive
 //! Tool Disclosure (Level 0 boot compact vs Level 1 dynamic discovery).
 
 use serde_json::{json, Value};
@@ -18,7 +18,7 @@ pub struct ToolMeta {
 
 static ALL_TOOLS: OnceLock<Vec<ToolMeta>> = OnceLock::new();
 
-/// Returns the static repository of all 105 tools.
+/// Returns the static repository of all 109 tools.
 pub fn get_canonical_tools() -> &'static [ToolMeta] {
     ALL_TOOLS.get_or_init(build_canonical_tools)
 }
@@ -1592,6 +1592,70 @@ fn build_canonical_tools() -> Vec<ToolMeta> {
                     "api_base_override": { "type": "string" }
                 },
                 "required": ["query"],
+                "additionalProperties": false
+            }),
+        },
+        ToolMeta {
+            name: "google_commute_check",
+            namespace: "google",
+            description: "Estima tempo de deslocamento em 2 camadas gratuitas (Day-0 Waze/Maps + Photon/ORS e TomTom ao vivo opcional) sem gravar geocoding em SQLite.",
+            is_level_0: false,
+            input_schema: || json!({
+                "type": "object",
+                "properties": {
+                    "origin": { "type": "string" },
+                    "destination": { "type": "string" },
+                    "minutes_until_event": { "type": "integer" },
+                    "force_live": { "type": "boolean", "default": false }
+                },
+                "required": ["origin", "destination"],
+                "additionalProperties": false
+            }),
+        },
+        ToolMeta {
+            name: "google_bridge_invoke",
+            namespace: "google",
+            description: "Invoca ações na Ponte Pessoal Apps Script (Rota B sem GCP/JSON) com governança BMAD para rascunhos/eventos/documentos.",
+            is_level_0: false,
+            input_schema: || json!({
+                "type": "object",
+                "properties": {
+                    "action": { "type": "string", "enum": ["ping", "gmail_list", "gmail_draft", "calendar_list", "calendar_create", "tasks_list", "drive_create_doc", "drive_create_sheet", "drive_create_slide", "contacts_search"], "default": "ping" },
+                    "params": { "type": "object" },
+                    "session_id": { "type": "string" }
+                },
+                "required": ["action"],
+                "additionalProperties": false
+            }),
+        },
+        ToolMeta {
+            name: "google_youtube_search",
+            namespace: "google",
+            description: "Pesquisa vídeos públicos no YouTube (via yt-dlp) ou lista novidades de um canal via RSS ($0 sem chave de API).",
+            is_level_0: false,
+            input_schema: || json!({
+                "type": "object",
+                "properties": {
+                    "query": { "type": "string" },
+                    "channel_id": { "type": "string" },
+                    "limit": { "type": "integer", "default": 6 },
+                    "session_id": { "type": "string" }
+                },
+                "additionalProperties": false
+            }),
+        },
+        ToolMeta {
+            name: "google_calendar_unified",
+            namespace: "google",
+            description: "Unifica compromissos das rotas Google OAuth, Ponte Pessoal Apps Script e feeds iCalendar (.ics) para Hoje, 3 Dias ou Semana.",
+            is_level_0: false,
+            input_schema: || json!({
+                "type": "object",
+                "properties": {
+                    "days": { "type": "integer", "default": 1 },
+                    "account_id": { "type": "string" },
+                    "session_id": { "type": "string" }
+                },
                 "additionalProperties": false
             }),
         },

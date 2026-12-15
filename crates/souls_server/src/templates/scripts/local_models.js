@@ -2447,7 +2447,7 @@
 
         if (resHealth.ok) {
           switchboardHealthData = await resHealth.json();
-          const totalToolsFallback = (cachedToolsData && cachedToolsData.length) || 105;
+          const totalToolsFallback = (cachedToolsData && cachedToolsData.length) || 109;
           const sbTotalTools = switchboardHealthData.total_tools || totalToolsFallback;
           const sbTotalSkills = switchboardHealthData.total_skills || 19;
           const tabBadge = document.getElementById('badge-switchboard-tools-count');
@@ -2686,7 +2686,7 @@
           if (summaryElem) summaryElem.textContent = `${d.matched_count} ferramentas projetadas para o contexto`;
 
           // Economia estimada de tokens
-          const totalTools = (switchboardHealthData && switchboardHealthData.total_tools) || (cachedToolsData && cachedToolsData.length) || 105;
+          const totalTools = (switchboardHealthData && switchboardHealthData.total_tools) || (cachedToolsData && cachedToolsData.length) || 109;
           const count = d.matched_count || (d.tools ? d.tools.length : 5);
           const savedCount = Math.max(0, totalTools - count);
           const tokensSaved = savedCount * 110;

@@ -10603,6 +10603,91 @@
       border-color: var(--border-strong);
       color: var(--text-primary);
     }
+    .u-text-indigo { color: #a5b4fc; }
+    .home-ghost-btn-shutdown {
+      border-color: rgba(165, 180, 252, 0.25);
+      background: rgba(129, 140, 248, 0.08);
+      color: #e0e7ff;
+    }
+    .home-ghost-btn-shutdown:hover {
+      border-color: rgba(165, 180, 252, 0.45);
+      background: rgba(129, 140, 248, 0.16);
+      color: #ffffff;
+    }
+    .home-ghost-btn-life {
+      border-color: rgba(52, 211, 153, 0.28);
+      background: rgba(16, 185, 129, 0.08);
+      color: #d1fae5;
+    }
+    .home-ghost-btn-life:hover {
+      border-color: rgba(52, 211, 153, 0.5);
+      background: rgba(16, 185, 129, 0.16);
+      color: #ffffff;
+    }
+
+    /* Wave 1B: Assistente 3 Rotas & Agenda/Transito 2 Camadas */
+    .route-tabs-bar {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+      margin-bottom: 10px;
+    }
+    .route-tab-btn {
+      padding: 6px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border-subtle);
+      background: rgba(255, 255, 255, 0.025);
+      color: var(--text-secondary);
+      font-size: 11.5px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: all 0.15s ease;
+    }
+    .route-tab-btn.active {
+      border-color: rgba(52, 211, 153, 0.45);
+      background: rgba(16, 185, 129, 0.14);
+      color: #ecfdf5;
+    }
+    .route-panel {
+      display: none;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .route-panel.active {
+      display: flex;
+    }
+    .cal-range-pills {
+      display: inline-flex;
+      gap: 4px;
+      padding: 3px;
+      border-radius: 9px;
+      background: rgba(0, 0, 0, 0.28);
+      border: 1px solid var(--border-subtle);
+    }
+    .cal-range-pill {
+      padding: 3px 9px;
+      border-radius: 6px;
+      border: none;
+      background: transparent;
+      color: var(--text-muted);
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.14s ease;
+    }
+    .cal-range-pill.active {
+      background: rgba(16, 185, 129, 0.18);
+      color: #d1fae5;
+    }
+    .commute-links-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 8px;
+    }
 
     /* SPECULAR CARDS & ICON TILES */
     .home-studio-card {

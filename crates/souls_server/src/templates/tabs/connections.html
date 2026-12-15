@@ -151,87 +151,151 @@
               </div>
             </div>
 
-            <!-- CARD 2: GMAIL, AGENDA, DRIVE & DOCUMENTOS -->
+            <!-- CARD 2: GMAIL, AGENDA, DRIVE & DOCUMENTOS (ASSISTENTE 3 ROTAS) -->
             <div class="conn-step-card">
               <div class="conn-step-card-header">
                 <div class="conn-step-card-title">
                   <svg class="ui-icon icon-sm u-text-green" aria-hidden="true"><use href="#icon-key"></use></svg>
-                  <span>Gmail, Agenda, Drive &amp; Tarefas</span>
+                  <span>Gmail, Agenda, Drive &amp; YouTube</span>
                 </div>
+                <span class="badge badge-lowcost">Sem JSON obrigatório</span>
               </div>
 
               <p class="conn-step-desc">
-                Por privacidade, apps locais no seu PC usam sua própria credencial do Google Cloud (feita 1 única vez em ~2 minutos):
+                Escolha o caminho mais rápido para você — comece em 1 clique sem burocracia:
               </p>
 
-              <ol class="conn-guide-steps">
-                <li>
-                  <a href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noopener noreferrer">
-                    Abrir Google Cloud Console &rarr;
-                  </a>
-                  <span>Crie um <strong>ID do cliente OAuth</strong> &rarr; <strong>App para computador</strong> e baixe o arquivo <code>.json</code>.</span>
-                </li>
-                <li>
-                  <span>Na aba <strong>Público-alvo</strong> (Tela de consentimento), clique em <strong>Publicar aplicativo</strong> para seu login não expirar após 7 dias.</span>
-                </li>
-                <li>
-                  <span>Selecione o arquivo baixado abaixo para abrir o login do Google em 1 clique.</span>
-                </li>
-              </ol>
-
-              <div class="conn-upload-box">
-                <label for="gv2-json-file-input" class="conn-file-label">
-                  <svg class="ui-icon icon-sm" aria-hidden="true"><use href="#icon-upload"></use></svg>
-                  <span>Selecionar client_secret.json e Entrar com Google</span>
-                </label>
-                <input id="gv2-json-file-input" type="file" accept=".json,application/json" class="conn-hidden-input" onchange="handleGoogleSecretFileUpload(this)" />
-                <div class="gh-btn-row">
-                  <button type="button" class="btn btn-xs btn-secondary" onclick="toggleGoogleJsonPaste()">
-                    <span>Ou colar JSON</span>
-                  </button>
-                  <button type="button" class="btn btn-xs btn-secondary" onclick="importGwsCredentials()">
-                    <span>Detectar gws</span>
-                  </button>
-                  <button type="button" class="btn btn-xs btn-secondary" onclick="triggerGwsOneClickLogin()">
-                    <span>Entrar via gws</span>
-                  </button>
-                </div>
-              </div>
-
-              <div class="gh-form-stack is-hidden" id="gv2-json-paste-box">
-                <textarea id="gv2-json-raw" rows="3" class="form-control gh-textarea u-mono" placeholder='Cole aqui o conteúdo do arquivo client_secret_*.json...'></textarea>
-                <button type="button" class="btn btn-sm btn-primary" onclick="uploadGoogleClientJsonAndLogin()">
-                  <svg class="ui-icon icon-sm" aria-hidden="true"><use href="#icon-link"></use></svg>
-                  <span>Salvar JSON e Entrar com Google</span>
+              <div class="route-tabs-bar" id="google-route-tabs">
+                <button type="button" class="route-tab-btn active" data-gh-action="switch-google-route" data-route="route-a">
+                  <span>1. Conexão 1-Clique</span>
+                </button>
+                <button type="button" class="route-tab-btn" data-gh-action="switch-google-route" data-route="route-b">
+                  <span>2. Ponte Pessoal (60s)</span>
+                </button>
+                <button type="button" class="route-tab-btn" data-gh-action="switch-google-route" data-route="route-c">
+                  <span>3. Agenda .ics / Aberta</span>
                 </button>
               </div>
 
-              <div class="gh-two-col">
-                <input id="gv2-oauth-label" type="text" class="form-control" placeholder="Apelido (ex: Pessoal, Trabalho)" />
-                <input id="gv2-oauth-email" type="email" class="form-control" placeholder="Seu e-mail Google (opcional)" />
+              <!-- ROTA A: CONEXAO 1-CLIQUE (ZERO CASA) -->
+              <div class="route-panel active" id="google-route-panel-route-a">
+                <div class="gh-policy-note">
+                  <svg class="ui-icon icon-xs u-text-green" aria-hidden="true"><use href="#icon-check-circle"></use></svg>
+                  <span>Conecta <strong>Agenda, Tarefas, Drive/Docs/Sheets/Slides, Contatos e YouTube</strong> sem auditoria paga do Google.</span>
+                </div>
+                <div class="gh-two-col">
+                  <input id="gv2-oauth-label" type="text" class="form-control" placeholder="Apelido (ex: Pessoal, Trabalho)" />
+                  <input id="gv2-oauth-email" type="email" class="form-control" placeholder="Seu e-mail Google (opcional)" />
+                </div>
+                <div class="gh-two-col">
+                  <select id="gv2-oauth-kind" class="form-control">
+                    <option value="personal_gmail">Conta Pessoal (@gmail.com)</option>
+                    <option value="workspace_enterprise">Google Workspace Empresa</option>
+                    <option value="secondary_sandbox">Conta Secundária</option>
+                  </select>
+                  <select id="gv2-oauth-policy" class="form-control">
+                    <option value="balanced_hotl_hitl" selected>Equilibrado — Pede Confirmação</option>
+                    <option value="read_only">Somente Leitura</option>
+                    <option value="drafts_and_tasks_only">Seguro — Rascunhos e Tarefas</option>
+                    <option value="whitelist_write">Automação Ampla</option>
+                  </select>
+                </div>
+                <button type="button" class="btn btn-sm btn-primary" data-gh-action="start-google-one-click">
+                  <svg class="ui-icon icon-sm" aria-hidden="true"><use href="#icon-zap"></use></svg>
+                  <span>Conectar Conta Google (1 Clique)</span>
+                </button>
               </div>
-              <div class="gh-two-col">
-                <select id="gv2-oauth-kind" class="form-control">
-                  <option value="personal_gmail">Conta Pessoal (@gmail.com)</option>
-                  <option value="workspace_enterprise">Google Workspace Empresa</option>
-                  <option value="secondary_sandbox">Conta Secundária de Testes</option>
-                </select>
-                <select id="gv2-oauth-policy" class="form-control">
-                  <option value="balanced_hotl_hitl" selected>Equilibrado — Pede Confirmação (Recomendado)</option>
-                  <option value="read_only">Somente Leitura</option>
-                  <option value="drafts_and_tasks_only">Seguro — Rascunhos e Tarefas</option>
-                  <option value="whitelist_write">Automação Ampla</option>
-                </select>
+
+              <!-- ROTA B: PONTE PESSOAL 60s (APPS SCRIPT SEM GCP/JSON) -->
+              <div class="route-panel" id="google-route-panel-route-b">
+                <div class="gh-policy-note">
+                  <svg class="ui-icon icon-xs u-text-cyan" aria-hidden="true"><use href="#icon-sparkles"></use></svg>
+                  <span>Libera <strong>Gmail, Agenda e criação de Docs/Planilhas</strong> rodando na sua própria conta Google — zero projeto no Cloud!</span>
+                </div>
+                <ol class="conn-guide-steps">
+                  <li>
+                    <button type="button" class="btn btn-xs btn-primary" data-gh-action="generate-copy-bridge">
+                      <svg class="ui-icon icon-xs" aria-hidden="true"><use href="#icon-copy"></use></svg>
+                      <span>1. Gerar &amp; Copiar Script + Abrir script.new &rarr;</span>
+                    </button>
+                  </li>
+                  <li>
+                    <span>Cole no editor, clique em <strong>Implantar &rarr; Nova implantação &rarr; App da Web</strong> (<em>Executar como: Eu</em>, <em>Quem pode acessar: Qualquer pessoa</em>).</span>
+                  </li>
+                  <li>
+                    <span>Cole abaixo a URL terminada em <code>/exec</code>:</span>
+                  </li>
+                </ol>
+                <div class="conn-key-inline">
+                  <input id="gv2-bridge-url" type="url" class="form-control conn-key-input u-mono" placeholder="https://script.google.com/macros/s/.../exec" />
+                  <button type="button" class="btn btn-xs btn-primary" data-gh-action="save-bridge-config">Salvar &amp; Testar</button>
+                </div>
+                <div class="gh-result-box is-hidden" id="gv2-bridge-status-box"></div>
+              </div>
+
+              <!-- ROTA C: AGENDA .ICS / CALDAV / IMAP -->
+              <div class="route-panel" id="google-route-panel-route-c">
+                <div class="gh-policy-note">
+                  <svg class="ui-icon icon-xs u-text-amber" aria-hidden="true"><use href="#icon-calendar"></use></svg>
+                  <span>Cole o link secreto <code>.ics</code> da sua Google Agenda (ou Apple/Outlook/Nextcloud) para sincronizar compromissos em 10 segundos.</span>
+                </div>
+                <div class="gh-two-col">
+                  <input id="gv2-ics-label" type="text" class="form-control" placeholder="Nome (ex: Agenda Pessoal)" />
+                  <input id="gv2-ics-url" type="url" class="form-control u-mono" placeholder="https://calendar.google.com/calendar/ical/.../basic.ics" />
+                </div>
+                <button type="button" class="btn btn-xs btn-primary" data-gh-action="add-ics-feed">
+                  <svg class="ui-icon icon-xs" aria-hidden="true"><use href="#icon-plus"></use></svg>
+                  <span>Adicionar Feed de Agenda (.ics)</span>
+                </button>
+                <div class="gh-list-container gh-scroll-panel-sm" id="gv2-ics-feeds-list">
+                  <div class="gh-empty-state">Nenhum feed externo conectado ainda.</div>
+                </div>
               </div>
 
               <details class="lab-drawer">
                 <summary class="lab-drawer-header">
                   <span class="lab-drawer-title">
                     <svg class="ui-icon icon-xs lab-drawer-chevron" aria-hidden="true"><use href="#icon-chevron-right"></use></svg>
-                    <span>Informar Client ID e Secret manualmente</span>
+                    <span>Opções Avançadas: Credencial Google Cloud (.json) &amp; CLI gws</span>
                   </span>
                 </summary>
                 <div class="lab-drawer-body gh-form-stack">
+                  <ol class="conn-guide-steps">
+                    <li>
+                      <a href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noopener noreferrer">
+                        Abrir Google Cloud Console &rarr;
+                      </a>
+                      <span>Crie um <strong>ID do cliente OAuth</strong> &rarr; <strong>App para computador</strong> e baixe o <code>.json</code>.</span>
+                    </li>
+                    <li>
+                      <span>Na aba <strong>Público-alvo</strong>, clique em <strong>Publicar aplicativo</strong> para o login não expirar em 7 dias.</span>
+                    </li>
+                  </ol>
+                  <div class="conn-upload-box">
+                    <label for="gv2-json-file-input" class="conn-file-label">
+                      <svg class="ui-icon icon-sm" aria-hidden="true"><use href="#icon-upload"></use></svg>
+                      <span>Selecionar client_secret.json e Entrar com Google</span>
+                    </label>
+                    <input id="gv2-json-file-input" type="file" accept=".json,application/json" class="conn-hidden-input" onchange="handleGoogleSecretFileUpload(this)" />
+                    <div class="gh-btn-row">
+                      <button type="button" class="btn btn-xs btn-secondary" onclick="toggleGoogleJsonPaste()">
+                        <span>Ou colar JSON</span>
+                      </button>
+                      <button type="button" class="btn btn-xs btn-secondary" onclick="importGwsCredentials()">
+                        <span>Detectar gws</span>
+                      </button>
+                      <button type="button" class="btn btn-xs btn-secondary" onclick="triggerGwsOneClickLogin()">
+                        <span>Entrar via gws</span>
+                      </button>
+                    </div>
+                  </div>
+                  <div class="gh-form-stack is-hidden" id="gv2-json-paste-box">
+                    <textarea id="gv2-json-raw" rows="3" class="form-control gh-textarea u-mono" placeholder='Cole aqui o conteúdo do arquivo client_secret_*.json...'></textarea>
+                    <button type="button" class="btn btn-sm btn-primary" onclick="uploadGoogleClientJsonAndLogin()">
+                      <svg class="ui-icon icon-sm" aria-hidden="true"><use href="#icon-link"></use></svg>
+                      <span>Salvar JSON e Entrar com Google</span>
+                    </button>
+                  </div>
                   <input id="gv2-oauth-client-id" type="text" class="form-control u-mono" placeholder="Client ID (opcional se enviou JSON)" />
                   <input id="gv2-oauth-client-secret" type="password" class="form-control u-mono" placeholder="Client Secret (opcional)" />
                   <div class="gh-btn-row">
@@ -250,12 +314,12 @@
               <div class="gh-result-box is-hidden" id="gv2-oauth-result"></div>
             </div>
 
-            <!-- CARD 3: CHAVES EXTRAS DO GOOGLE, CONTAS CONECTADAS & DIAGNOSTICO -->
+            <!-- CARD 3: CHAVES GRATUITAS, TRANSITO & DIAGNOSTICO -->
             <div class="conn-step-card" id="google-doctor-panel">
               <div class="conn-step-card-header">
                 <div class="conn-step-card-title">
                   <svg class="ui-icon icon-sm u-text-amber" aria-hidden="true"><use href="#icon-stethoscope"></use></svg>
-                  <span>Chaves Google &amp; Diagnóstico</span>
+                  <span>Chaves Gratuitas &amp; Diagnóstico</span>
                 </div>
                 <span class="badge badge-dominated" id="gv2-doctor-status-badge">Verificando...</span>
               </div>
@@ -263,7 +327,7 @@
               <div class="conn-key-row">
                 <div class="conn-key-row-top">
                   <span class="conn-key-title">Google Gemini API</span>
-                  <span class="badge badge-dominated" id="conn-gemini-key-badge">Opcional</span>
+                  <span class="badge badge-lowcost" id="conn-gemini-key-badge">Plano Gratuito</span>
                 </div>
                 <a class="conn-external-link gh-text-xs" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">
                   Obter chave gratuita no Google AI Studio &rarr;
@@ -276,17 +340,37 @@
 
               <div class="conn-key-row">
                 <div class="conn-key-row-top">
-                  <span class="conn-key-title">Previsão de Trânsito (Google Maps)</span>
-                  <span class="badge badge-dominated" id="conn-maps-key-badge">Opcional</span>
+                  <span class="conn-key-title">Trânsito ao Vivo Grátis (TomTom)</span>
+                  <span class="badge badge-value" id="conn-tomtom-key-badge">Day-0 já ativo · 20k grátis</span>
                 </div>
-                <a class="conn-external-link gh-text-xs" href="https://console.cloud.google.com/google/maps-apis/credentials" target="_blank" rel="noopener noreferrer">
-                  Ativar Routes API no Google Cloud &rarr;
+                <div class="u-text-muted gh-text-xs">Estimativa local + links Waze/Maps já funcionam grátis. Para trânsito em tempo real (sem cartão):</div>
+                <a class="conn-external-link gh-text-xs" href="https://developer.tomtom.com/user/register" target="_blank" rel="noopener noreferrer">
+                  Criar chave grátis no TomTom (20 mil rotas/mês) &rarr;
                 </a>
                 <div class="conn-key-inline">
-                  <input id="conn-maps-key-input" type="password" class="form-control conn-key-input" placeholder="Cole sua chave Maps Routes (AIza...)" />
-                  <button type="button" class="btn btn-xs btn-primary" onclick="saveInlineApiKey('GOOGLE_MAPS_API_KEY', 'conn-maps-key-input')">Salvar</button>
+                  <input id="conn-tomtom-key-input" type="password" class="form-control conn-key-input" placeholder="Cole sua API Key gratuita TomTom" />
+                  <button type="button" class="btn btn-xs btn-primary" data-gh-action="save-tomtom-key">Salvar e Testar</button>
                 </div>
               </div>
+
+              <details class="lab-drawer">
+                <summary class="lab-drawer-header">
+                  <span class="lab-drawer-title">
+                    <svg class="ui-icon icon-xs lab-drawer-chevron" aria-hidden="true"><use href="#icon-chevron-right"></use></svg>
+                    <span>Trânsito Avançado (Google Maps — exige faturamento)</span>
+                  </span>
+                  <span class="badge badge-dominated" id="conn-maps-key-badge">Legado</span>
+                </summary>
+                <div class="lab-drawer-body gh-form-stack">
+                  <a class="conn-external-link gh-text-xs" href="https://console.cloud.google.com/google/maps-apis/credentials" target="_blank" rel="noopener noreferrer">
+                    Abrir Google Cloud Maps Credentials &rarr;
+                  </a>
+                  <div class="conn-key-inline">
+                    <input id="conn-maps-key-input" type="password" class="form-control conn-key-input" placeholder="Cole sua chave Google Maps (AIza...)" />
+                    <button type="button" class="btn btn-xs btn-primary" onclick="saveInlineApiKey('GOOGLE_MAPS_API_KEY', 'conn-maps-key-input')">Salvar</button>
+                  </div>
+                </div>
+              </details>
 
               <div class="u-d-flex u-justify-between u-items-center u-mt-1">
                 <span class="gh-field-label u-m-0">Contas Google Conectadas</span>
@@ -361,12 +445,11 @@
                   <div class="u-mb-2">
                     <label class="u-d-block u-text-muted u-mb-1 u-s-a768c1">Ação Desejada:</label>
                     <select id="google-rpc-select" class="form-control u-w-full u-text-white u-s-15be8a">
-                      <option value="wXbhsf">Listar e Gerenciar Cadernos</option>
-                      <option value="QA9ei">Pesquisa Profunda Automática na Web</option>
-                      <option value="orqRsd">Consulta com Fontes Citadas</option>
-                      <option value="R7cb6c">Gerar Áudio ou Estúdio</option>
-                      <option value="FLmJqe">Sincronizar Fontes do Google Drive</option>
-                      <option value="s07Lfd">Listar Cadernos (Modo Legado)</option>
+                      <option value="list_notebooks">Listar e Gerenciar Cadernos</option>
+                      <option value="deep_research">Pesquisa Profunda Automática na Web</option>
+                      <option value="query_rag">Consulta com Fontes Citadas</option>
+                      <option value="studio_create">Gerar Áudio ou Estúdio</option>
+                      <option value="sync_drive">Sincronizar Fontes do Google Drive</option>
                     </select>
                   </div>
                   <div class="u-mb-2">
