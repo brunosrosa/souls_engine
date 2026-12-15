@@ -562,7 +562,7 @@ fn should_skip_upstream_in_test() -> bool {
 }
 
 /// Ensures an upstream warm `llama-server --jinja` is ready (if available and not in test mode).
-async fn ensure_upstream_warm_server_endpoint(
+pub(crate) async fn ensure_upstream_warm_server_endpoint(
     state: &AppState,
     client: &reqwest::Client,
     model_name: &str,

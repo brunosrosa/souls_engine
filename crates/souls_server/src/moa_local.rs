@@ -447,7 +447,7 @@ async fn call_openai_chat_once(
     let resp = client
         .post(&url)
         .json(&body)
-        .timeout(std::time::Duration::from_secs(90))
+        .timeout(std::time::Duration::from_secs(120))
         .send()
         .await
         .map_err(|e| format!("Falha ao chamar '{model}': {e}"))?;
@@ -727,12 +727,48 @@ pub async fn handle_moa_chat_completion(
     let preset_name = raw_model.trim().strip_prefix("souls/moa:").unwrap_or("self_moa_fast");
     let data_dir = crate::resolve_data_dir();
     let presets = load_moa_presets(&data_dir);
-    let preset = presets
+    let mut preset = presets
         .into_iter()
         .find(|p| p.name.eq_ignore_ascii_case(preset_name))
         .unwrap_or_else(|| default_moa_presets().remove(0));
 
-    let endpoint = if preset.local_mode.eq_ignore_ascii_case("sequential") {
+    let is_sequential = preset.local_mode.eq_ignore_ascii_case("sequential");
+    if !is_sequential {
+        preset.aggregator_model = crate::routes::chat::resolve_souls_auto_worker_model(
+            &state,
+            Some(&preset.aggregator_model),
+            false,
+            256,
+            "chat",
+        )
+        .await;
+        for adv in &mut preset.advisors {
+            if !adv.enabled {
+                continue;
+            }
+            if adv.model.trim().is_empty()
+                || adv.model.eq_ignore_ascii_case("souls/auto-worker")
+                || adv.model.eq_ignore_ascii_case("auto")
+                || adv.model.eq_ignore_ascii_case("souls-auto")
+                || adv.model.eq_ignore_ascii_case("cpu-compact-slm")
+            {
+                adv.model = if adv.model.eq_ignore_ascii_case("cpu-compact-slm") {
+                    crate::routes::chat::resolve_auto_local_model(None, false, 256, "chat")
+                } else {
+                    crate::routes::chat::resolve_souls_auto_worker_model(
+                        &state,
+                        Some(&adv.model),
+                        false,
+                        256,
+                        "chat",
+                    )
+                    .await
+                };
+            }
+        }
+    }
+
+    let endpoint = if is_sequential {
         let specs = ensure_sequential_router_specs(&preset);
         if !specs.is_empty() {
             let runtime_dir = data_dir.join("runtime");
@@ -750,7 +786,16 @@ pub async fn handle_moa_chat_completion(
             crate::routes::chat::resolve_llama_server_endpoint()
         }
     } else {
-        crate::routes::chat::resolve_llama_server_endpoint()
+        let primary_model = preset
+            .advisors
+            .iter()
+            .find(|a| a.enabled)
+            .map(|a| a.model.clone())
+            .unwrap_or_else(|| preset.aggregator_model.clone());
+        let client = reqwest::Client::new();
+        crate::routes::chat::ensure_upstream_warm_server_endpoint(&state, &client, &primary_model)
+            .await
+            .unwrap_or_else(crate::routes::chat::resolve_llama_server_endpoint)
     };
 
     let user_messages: Vec<Value> = payload

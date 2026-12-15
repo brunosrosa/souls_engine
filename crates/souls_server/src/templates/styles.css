@@ -10370,16 +10370,19 @@
     .home-deck-input-wrap {
       position: relative;
       flex: 1;
-      min-width: 140px;
+      min-width: 0;
       display: flex;
       align-items: center;
+      overflow: hidden;
     }
     .home-deck-input {
       position: relative;
       z-index: 2;
       width: 100%;
       flex: 1;
-      min-width: 140px;
+      min-width: 0;
+      padding-right: 6px;
+      text-overflow: ellipsis;
       background: transparent;
       border: none;
       outline: none;
@@ -10699,7 +10702,9 @@
       display: flex;
       flex-direction: column;
       gap: 12px;
+      min-width: 0;
     }
+    #home-day-card { overflow: hidden; }
     .home-ico-tile {
       width: 30px;
       height: 30px;
@@ -10904,12 +10909,17 @@
       cursor: pointer;
     }
 
-    .home-day-stack { display: flex; flex-direction: column; gap: 14px; }
+    .home-day-stack { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
     .home-day-stack.is-hidden { display: none; }
     .home-day-connected-cols {
       display: grid;
-      grid-template-columns: 1fr 1fr;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
       gap: 14px;
+      min-width: 0;
+    }
+    .home-day-connected-cols > div {
+      min-width: 0;
+      overflow: hidden;
     }
     .home-day-invite {
       position: relative;
@@ -11032,17 +11042,20 @@
     }
     .home-ev-main { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
     .home-ev-time { font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: 12px; font-weight: 600; color: var(--accent-primary); flex-shrink: 0; }
-    .home-ev-title { font-size: 13px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .home-ev-meta { font-size: 11.5px; color: var(--text-muted); white-space: nowrap; }
+    .home-ev-title { font-size: 13px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 1; }
+    .home-ev-meta { font-size: 11.5px; color: var(--text-muted); white-space: nowrap; flex-shrink: 0; }
 
     .home-tasks-progress-wrap { display: flex; align-items: center; gap: 10px; }
     .home-tasks-progress-track { width: 82px; height: 5px; border-radius: 999px; background: rgba(255, 255, 255, 0.08); overflow: hidden; }
     .home-tasks-progress-fill { height: 100%; width: 0%; background: var(--status-ok); transition: width 0.32s cubic-bezier(0.16, 1, 0.3, 1); }
-    .home-clean-list { display: flex; flex-direction: column; gap: 5px; }
+    .home-clean-list { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
     .home-clean-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 2px; border-top: 1px solid var(--border-subtle); }
     .home-clean-row:first-child { border-top: none; padding-top: 3px; }
     .home-task-row {
       width: 100%;
+      max-width: 100%;
+      min-width: 0;
+      overflow: hidden;
       display: flex;
       align-items: center;
       justify-content: space-between;
@@ -11250,12 +11263,14 @@
       color: var(--text-secondary);
     }
     .home-assistant-adv-btns { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .home-assistant-card .home-section-head { flex-wrap: wrap; gap: 8px 10px; }
     .home-assistant-heading-wrap { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
     .home-assistant-subrole {
       font-size: 11px;
       font-weight: 500;
       color: var(--text-muted);
       letter-spacing: 0.01em;
+      white-space: nowrap;
     }
     .home-head-badges { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; }
     .home-moa-badge {
@@ -12740,10 +12755,13 @@
       align-items: center;
       gap: 6px;
       margin-top: 8px;
+      min-width: 0;
+      width: 100%;
     }
     .home-task-quick-input {
       flex: 1;
       min-width: 0;
+      width: 100%;
       height: 30px;
       padding: 0 10px;
       border-radius: 8px;

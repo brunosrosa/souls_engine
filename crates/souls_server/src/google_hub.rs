@@ -1189,7 +1189,7 @@ impl GoogleHubService {
                 }
             } else {
                 notes.push(
-                    "Geolocated events detected; configure ROUTES_API_KEY and SOULS_COMMUTE_ORIGIN for live traffic-aware departure alerts."
+                    "Compromissos com endereço detectados — links de rota (Waze/Maps) ativos; configure sua origem ou TomTom grátis ($0) em Contas & Conexões para alertas de trânsito ao vivo."
                         .to_string(),
                 );
             }

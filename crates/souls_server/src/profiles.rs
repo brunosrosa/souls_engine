@@ -2076,7 +2076,23 @@ pub async fn inspect_hermes_customs_with_options(
         .and_then(|v| v.get("credential_pool"))
         .and_then(|c| c.get("copilot"))
         .and_then(|n| n.as_array())
-        .map(|a| a.len())
+        .map(|a| {
+            a.iter()
+                .filter(|entry| {
+                    if let Some(obj) = entry.as_object() {
+                        let disabled = obj.get("disabled").and_then(|d| d.as_bool()).unwrap_or(false);
+                        let src = obj.get("source").and_then(|s| s.as_str()).unwrap_or("");
+                        let lbl = obj.get("label").and_then(|s| s.as_str()).unwrap_or("");
+                        // Hermes mirrors generic env:GITHUB_TOKEN into credential_pool.copilot; ignore non-Copilot mirrors.
+                        !disabled
+                            && !src.eq_ignore_ascii_case("env:GITHUB_TOKEN")
+                            && !lbl.eq_ignore_ascii_case("GITHUB_TOKEN")
+                    } else {
+                        entry.as_str().is_some_and(|s| !s.trim().is_empty())
+                    }
+                })
+                .count()
+        })
         .unwrap_or(0);
     // Only accept explicit Copilot pool session or dedicated COPILOT_GITHUB_TOKEN (never generic GITHUB_TOKEN).
     let copilot_token = env_map.get("COPILOT_GITHUB_TOKEN");
@@ -3270,6 +3286,11 @@ fallback_providers:
         )
         .unwrap();
         fs::write(dir.join(".env"), "GITHUB_TOKEN=ghp_not_copilot_token\n").unwrap();
+        fs::write(
+            dir.join("auth.json"),
+            r#"{"credential_pool":{"copilot":[{"label":"GITHUB_TOKEN","source":"env:GITHUB_TOKEN","auth_type":"api_key"}]}}"#,
+        )
+        .unwrap();
 
         let report_only_gh = inspect_hermes_customs_with_options(&dir, false).await;
         let copilot_gw = report_only_gh

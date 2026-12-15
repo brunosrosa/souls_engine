@@ -370,6 +370,21 @@
   }
   window.triageGmail = triageGmail;
 
+  function formatHumanEmailSnippet(raw) {
+    let text = String(raw || '');
+    text = text.replace(/\[SECURITY NOTICE:[^\]]*\]\s*/gi, '');
+    text = text.replace(/<<<SOULS_UNTRUSTED_DATA:[^>]*>>>\s*/gi, '');
+    text = text.replace(/\s*<<<END_SOULS_UNTRUSTED_DATA:[^>]*>>>/gi, '');
+    text = text
+      .replace(/&#39;|&#x27;|&apos;/gi, "'")
+      .replace(/&quot;/gi, '"')
+      .replace(/&lt;/gi, '<')
+      .replace(/&gt;/gi, '>')
+      .replace(/&amp;/gi, '&')
+      .trim();
+    return text;
+  }
+
   function renderGmailList(messages, accountEmail) {
     const listEl = document.getElementById('gh-gmail-list');
     if (!listEl) return;
@@ -384,7 +399,7 @@
           <span class="badge badge-champion">${escapeHtml(m.category || 'prioridade')}</span>
         </div>
         <div class="gh-item-meta">${escapeHtml(m.from || accountEmail)} &bull; Score ${(m.priority_score || 0).toFixed(2)}</div>
-        <div class="gh-item-sub">${escapeHtml(m.snippet || '')}</div>
+        <div class="gh-item-sub">${escapeHtml(formatHumanEmailSnippet(m.snippet || ''))}</div>
         <div class="gh-btn-row u-mt-2">
           <button type="button" class="btn btn-xs btn-secondary" data-idx="${idx}" data-gh-action="prefill-gmail-reply" data-from="${escapeHtml(m.from || '')}" data-subject="${escapeHtml(m.subject || '')}">
             ${icon('edit', 'icon-xs')} <span>Preparar Rascunho</span>
