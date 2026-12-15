@@ -1210,3 +1210,362 @@ fn parse_process_dto(val: &Value) -> AppsScriptProcessDto {
             .map(ToString::to_string),
     }
 }
+
+// ============================================================================
+// 5. Souls Personal Bridge (`doPost` Zero-GCP / Zero-CASA Route B)
+// ============================================================================
+
+/// Generates a clean, auditable Google Apps Script (`Code.gs`) that users paste into
+/// `script.new` and deploy as a Personal Web App (`Execute as: Me`, `Who has access: Anyone`).
+///
+/// The shared `bridge_secret` is verified in the JSON body (Apps Script strips custom HTTP
+/// headers on `doPost`) and write mutations acquire `LockService.getScriptLock()`.
+pub fn generate_souls_personal_bridge_code(secret_placeholder: &str) -> String {
+    let escaped_secret = secret_placeholder
+        .replace('\\', "\\\\")
+        .replace('\'', "\\'")
+        .replace(['\r', '\n'], "");
+
+    format!(
+        r#"/**
+ * Souls Personal Bridge (Rota B — Sem Google Cloud / Sem JSON)
+ * Como ativar em 60s:
+ * 1. Abra https://script.new e cole este arquivo inteiro no editor.
+ * 2. Clique em "Implantar" > "Nova implantação" > Tipo: "App da Web".
+ * 3. Em "Executar como": Eu | Em "Quem pode acessar": Qualquer pessoa.
+ * 4. Autorize uma única vez na sua conta Google e cole a URL /exec no Souls Engine.
+ */
+
+var SOULS_DEFAULT_SECRET_ = '{escaped_secret}';
+
+function constantTimeEquals_(a, b) {{
+  if (typeof a !== 'string' || typeof b !== 'string') return false;
+  var maxLen = Math.max(a.length, b.length);
+  var diff = a.length ^ b.length;
+  for (var i = 0; i < maxLen; i++) {{
+    var ca = i < a.length ? a.charCodeAt(i) : 0;
+    var cb = i < b.length ? b.charCodeAt(i) : 0;
+    diff |= (ca ^ cb);
+  }}
+  return diff === 0;
+}}
+
+function jsonOut_(obj) {{
+  return ContentService.createTextOutput(JSON.stringify(obj))
+    .setMimeType(ContentService.MimeType.JSON);
+}}
+
+function doPost(e) {{
+  try {{
+    if (!e || !e.postData || !e.postData.contents) {{
+      return jsonOut_({{ ok: false, error: 'missing_post_body' }});
+    }}
+    var body = JSON.parse(e.postData.contents);
+    var expected = PropertiesService.getScriptProperties().getProperty('SOULS_BRIDGE_SECRET')
+      || SOULS_DEFAULT_SECRET_;
+    if (!expected || !constantTimeEquals_(String(body.bridge_secret || ''), String(expected))) {{
+      return jsonOut_({{ ok: false, error: 'unauthorized' }});
+    }}
+
+    var action = String(body.action || 'ping');
+    var p = body.params || {{}};
+
+    if (action === 'ping') {{
+      return jsonOut_({{
+        ok: true,
+        email: Session.getActiveUser().getEmail() || null,
+        timezone: Session.getScriptTimeZone(),
+        version: 'souls_personal_bridge_v1'
+      }});
+    }}
+
+    if (action === 'gmail_list') {{
+      var query = String(p.query || 'in:inbox');
+      var max = Math.min(Number(p.max_results || 15), 50);
+      var threads = GmailApp.search(query, 0, max);
+      var items = threads.map(function(t) {{
+        var msgs = t.getMessages();
+        var last = msgs[msgs.length - 1];
+        return {{
+          thread_id: t.getId(),
+          subject: t.getFirstMessageSubject(),
+          from: last ? last.getFrom() : '',
+          date: last ? last.getDate().toISOString() : null,
+          unread: t.isUnread(),
+          snippet: last ? last.getPlainBody().slice(0, 240) : ''
+        }};
+      }});
+      return jsonOut_({{ ok: true, items: items }});
+    }}
+
+    if (action === 'calendar_list') {{
+      var start = p.start_iso ? new Date(p.start_iso) : new Date();
+      var end = p.end_iso ? new Date(p.end_iso) : new Date(start.getTime() + 7 * 86400000);
+      var cal = CalendarApp.getDefaultCalendar();
+      var events = cal.getEvents(start, end).map(function(ev) {{
+        return {{
+          id: ev.getId(),
+          title: ev.getTitle(),
+          start_iso: ev.getStartTime().toISOString(),
+          end_iso: ev.getEndTime().toISOString(),
+          location: ev.getLocation() || null,
+          all_day: ev.isAllDayEvent()
+        }};
+      }});
+      return jsonOut_({{ ok: true, events: events }});
+    }}
+
+    if (action === 'tasks_list') {{
+      return jsonOut_({{ ok: true, note: 'Use OAuth 1-Clique (Route A) or Tasks REST API when available.', tasks: [] }});
+    }}
+
+    if (action === 'contacts_search') {{
+      var q = String(p.query || '').trim();
+      var matches = q ? ContactsApp.getContactsByName(q) : ContactsApp.getContacts().slice(0, 20);
+      var out = matches.slice(0, 20).map(function(c) {{
+        return {{
+          name: c.getFullName(),
+          emails: c.getEmails().map(function(em) {{ return em.getAddress(); }})
+        }};
+      }});
+      return jsonOut_({{ ok: true, contacts: out }});
+    }}
+
+    // Write mutations protected by LockService
+    var lock = LockService.getScriptLock();
+    if (!lock.tryLock(15000)) {{
+      return jsonOut_({{ ok: false, error: 'lock_timeout' }});
+    }}
+    try {{
+      if (action === 'gmail_draft') {{
+        var draft = GmailApp.createDraft(String(p.to || ''), String(p.subject || ''), String(p.body || ''));
+        return jsonOut_({{ ok: true, draft_id: draft.getId() }});
+      }}
+      if (action === 'calendar_create') {{
+        var calW = CalendarApp.getDefaultCalendar();
+        var ev = calW.createEvent(String(p.title || 'Evento'), new Date(p.start_iso), new Date(p.end_iso), {{
+          location: p.location || '',
+          description: p.description || ''
+        }});
+        return jsonOut_({{ ok: true, event_id: ev.getId() }});
+      }}
+      if (action === 'drive_create_doc') {{
+        var doc = DocumentApp.create(String(p.title || 'Novo Documento'));
+        if (p.body) doc.getBody().setText(String(p.body));
+        doc.saveAndClose();
+        return jsonOut_({{ ok: true, id: doc.getId(), url: doc.getUrl() }});
+      }}
+      if (action === 'drive_create_sheet') {{
+        var ss = SpreadsheetApp.create(String(p.title || 'Nova Planilha'));
+        return jsonOut_({{ ok: true, id: ss.getId(), url: ss.getUrl() }});
+      }}
+      if (action === 'drive_create_slide') {{
+        var pres = SlidesApp.create(String(p.title || 'Nova Apresentacao'));
+        return jsonOut_({{ ok: true, id: pres.getId(), url: pres.getUrl() }});
+      }}
+      return jsonOut_({{ ok: false, error: 'unknown_action', action: action }});
+    }} finally {{
+      lock.releaseLock();
+    }}
+  }} catch (err) {{
+    return jsonOut_({{ ok: false, error: String(err && err.message ? err.message : err) }});
+  }}
+}}
+"#
+    )
+}
+
+/// Client for invoking the user's personal Google Apps Script Web App (`doPost`),
+/// handling Google's `302 Found` redirect to `script.googleusercontent.com` safely.
+#[derive(Debug, Clone)]
+pub struct SoulsPersonalBridgeClient {
+    http: reqwest::Client,
+}
+
+impl Default for SoulsPersonalBridgeClient {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl SoulsPersonalBridgeClient {
+    /// Builds an SSRF-safe client with bounded redirect hops to Google Apps Script origins.
+    pub fn new() -> Self {
+        let policy = reqwest::redirect::Policy::custom(|attempt| {
+            if attempt.previous().len() >= 5 {
+                return attempt.error("Too many redirects from Apps Script bridge");
+            }
+            let url = attempt.url();
+            let host = url.host_str().unwrap_or_default().to_ascii_lowercase();
+            let scheme = url.scheme();
+            let allowed_prod = scheme == "https"
+                && (host == "script.google.com"
+                    || host == "script.googleusercontent.com"
+                    || host.ends_with(".googleusercontent.com"));
+            let allowed_test = cfg!(test)
+                && scheme == "http"
+                && (host == "127.0.0.1" || host == "localhost");
+            if allowed_prod || allowed_test {
+                attempt.follow()
+            } else {
+                attempt.error("Blocked redirect target outside script.google(usercontent).com")
+            }
+        });
+
+        let http = reqwest::Client::builder()
+            .timeout(Duration::from_secs(25))
+            .redirect(policy)
+            .build()
+            .unwrap_or_default();
+        Self { http }
+    }
+
+    /// Validates that a personal Apps Script Web App URL uses the official Apps Script prefix.
+    pub fn validate_web_app_url(raw_url: &str) -> Result<String, CoreError> {
+        let trimmed = raw_url.trim();
+        let parsed = reqwest::Url::parse(trimmed).map_err(|e| {
+            CoreError::SubprocessError(format!("URL do Apps Script invalida: {e}"))
+        })?;
+        let scheme = parsed.scheme();
+        let host = parsed.host_str().unwrap_or_default().to_ascii_lowercase();
+        let path = parsed.path();
+
+        #[cfg(test)]
+        if scheme == "http" && (host == "127.0.0.1" || host == "localhost") {
+            return Ok(parsed.to_string());
+        }
+
+        if scheme != "https" || host != "script.google.com" {
+            return Err(CoreError::SubprocessError(
+                "A URL da ponte pessoal deve iniciar com https://script.google.com/macros/s/".to_string(),
+            ));
+        }
+        if !path.starts_with("/macros/s/") || !(path.ends_with("/exec") || path.ends_with("/dev")) {
+            return Err(CoreError::SubprocessError(
+                "A URL deve apontar para uma implantacao Web App (/macros/s/.../exec).".to_string(),
+            ));
+        }
+        Ok(parsed.to_string())
+    }
+
+    /// Invokes an action on the user's Apps Script Web App sending `bridge_secret` inside JSON body.
+    pub async fn invoke(
+        &self,
+        web_app_url: &str,
+        bridge_secret: &str,
+        action: &str,
+        params: Value,
+    ) -> Result<Value, CoreError> {
+        let validated_url = Self::validate_web_app_url(web_app_url)?;
+        if bridge_secret.trim().is_empty() {
+            return Err(CoreError::SubprocessError(
+                "bridge_secret obrigatorio para autenticar na ponte Apps Script.".to_string(),
+            ));
+        }
+        let body = json!({
+            "bridge_secret": bridge_secret,
+            "action": action,
+            "params": params,
+        });
+
+        let resp = self
+            .http
+            .post(&validated_url)
+            .header("Content-Type", "application/json")
+            .json(&body)
+            .send()
+            .await
+            .map_err(|e| CoreError::SubprocessError(format!("Apps Script bridge invoke failed: {e}")))?;
+
+        let status = resp.status();
+        let text = resp.text().await.map_err(|e| {
+            CoreError::SubprocessError(format!("Apps Script bridge read failed: {e}"))
+        })?;
+        if !status.is_success() {
+            return Err(CoreError::SubprocessError(format!(
+                "Apps Script bridge returned HTTP {status}: {text}"
+            )));
+        }
+
+        let parsed: Value = serde_json::from_str(&text).map_err(|e| {
+            CoreError::SubprocessError(format!(
+                "Apps Script bridge returned non-JSON payload ({e}): {}",
+                text.chars().take(200).collect::<String>()
+            ))
+        })?;
+        if parsed.get("ok").and_then(|v| v.as_bool()) == Some(false) {
+            let err = parsed
+                .get("error")
+                .and_then(|v| v.as_str())
+                .unwrap_or("bridge_error");
+            return Err(CoreError::SubprocessError(format!(
+                "Apps Script bridge error: {err}"
+            )));
+        }
+        Ok(parsed)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpListener;
+
+    #[tokio::test]
+    async fn test_personal_bridge_302_redirect_and_code_generation() {
+        let code = generate_souls_personal_bridge_code("test_secret_abc_123");
+        assert!(code.contains("LockService.getScriptLock()"));
+        assert!(code.contains("body.bridge_secret"));
+        assert!(code.contains("PropertiesService.getScriptProperties()"));
+        assert!(code.contains("gmail_draft"));
+        assert!(code.contains("drive_create_doc"));
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let base = format!("http://{addr}");
+
+        let srv = tokio::spawn(async move {
+            for _ in 0..2 {
+                let (mut sock, _) = listener.accept().await.unwrap();
+                let mut buf = vec![0u8; 4096];
+                let n = sock.read(&mut buf).await.unwrap();
+                let req_str = String::from_utf8_lossy(&buf[..n]).to_string();
+                if req_str.starts_with("POST /macros/s/demo/exec") {
+                    assert!(req_str.contains("super_secret_xyz"));
+                    let resp = format!(
+                        "HTTP/1.1 302 Found\r\nLocation: {base}/googleusercontent_echo\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                    );
+                    sock.write_all(resp.as_bytes()).await.unwrap();
+                } else if req_str.starts_with("GET /googleusercontent_echo") {
+                    let body = json!({
+                        "ok": true,
+                        "email": "bridge@example.com",
+                        "version": "souls_personal_bridge_v1"
+                    })
+                    .to_string();
+                    let resp = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        body.len(),
+                        body
+                    );
+                    sock.write_all(resp.as_bytes()).await.unwrap();
+                }
+            }
+        });
+
+        let client = SoulsPersonalBridgeClient::new();
+        let res = client
+            .invoke(
+                &format!("http://{addr}/macros/s/demo/exec"),
+                "super_secret_xyz",
+                "ping",
+                json!({}),
+            )
+            .await
+            .expect("bridge 302 follow must succeed");
+        assert_eq!(res["ok"], true);
+        assert_eq!(res["email"], "bridge@example.com");
+        srv.abort();
+    }
+}

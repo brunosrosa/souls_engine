@@ -297,6 +297,36 @@ pub fn recommended_scopes_for_kind(kind: GoogleAccountKind) -> Vec<String> {
     scopes
 }
 
+/// Returns strictly free, zero-CASA scopes (`calendar.events`, `tasks`,
+/// `contacts.readonly`, `drive.file`, `youtube.readonly`) suitable for 1-click
+/// personal onboarding without triggering Google's paid security audit.
+pub fn recommended_zero_casa_scopes() -> Vec<String> {
+    [
+        "openid",
+        "email",
+        "profile",
+        "https://www.googleapis.com/auth/calendar.events",
+        "https://www.googleapis.com/auth/tasks",
+        "https://www.googleapis.com/auth/contacts.readonly",
+        "https://www.googleapis.com/auth/drive.file",
+        "https://www.googleapis.com/auth/youtube.readonly",
+    ]
+    .iter()
+    .map(|s| (*s).to_string())
+    .collect()
+}
+
+/// Evaluates whether an OAuth account genuinely faces the 7-day Testing-mode refresh expiry.
+pub fn oauth_testing_mode_warning_applies(
+    is_byo_testing_app: bool,
+    refresh_token_expires_in_secs: Option<i64>,
+) -> bool {
+    if is_byo_testing_app {
+        return true;
+    }
+    refresh_token_expires_in_secs.is_some_and(|secs| secs > 0 && secs <= 604_860)
+}
+
 /// Computes which v0.9.2.1 incremental scopes (Apps Script, Forms, and Chat for Enterprise)
 /// are missing from `granted`.
 pub fn missing_v0921_scopes(granted: &[String], kind: GoogleAccountKind) -> Vec<String> {
@@ -1048,4 +1078,25 @@ pub fn find_binary_on_path(name: &str) -> Option<PathBuf> {
     }
 
     find_binary_in_dirs(name, &search_dirs)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_recommended_zero_casa_scopes_excludes_restricted_scopes() {
+        let scopes = recommended_zero_casa_scopes();
+        assert!(scopes.iter().any(|s| s.ends_with("/calendar.events")));
+        assert!(scopes.iter().any(|s| s.ends_with("/drive.file")));
+        assert!(scopes.iter().any(|s| s.ends_with("/tasks")));
+        assert!(scopes.iter().any(|s| s.ends_with("/youtube.readonly")));
+        assert!(!scopes.iter().any(|s| s.contains("gmail.")));
+        assert!(!scopes.iter().any(|s| s.ends_with("/auth/drive")));
+        assert!(!scopes.iter().any(|s| s.ends_with("/auth/calendar")));
+
+        assert!(!oauth_testing_mode_warning_applies(false, None));
+        assert!(oauth_testing_mode_warning_applies(false, Some(604_800)));
+        assert!(oauth_testing_mode_warning_applies(true, None));
+    }
 }

@@ -4,20 +4,25 @@
 //! - Google Maps Routes API v2 (`TRAFFIC_AWARE` + `X-Goog-FieldMask`) + commute departure alerts
 //! - YouTube Innertube transcript extraction + pure-Rust XML/SRV3 parser + disk cache
 
-use super::oauth::percent_encode;
+use super::oauth::{find_binary_on_path, percent_encode};
 use super::security::sanitize_for_external_llm;
 use super::session::{generate_entropy_bytes, write_bytes_atomic, write_json_atomic_lf};
 use super::workspace::parse_json_response;
 use crate::error::CoreError;
 use chrono::{Datelike, DateTime, Duration as ChronoDuration, NaiveDate, Utc};
+use dashmap::DashMap;
 use serde_json::{json, Value};
 use souls_protocol::google::{
-    CommuteRouteAlertDto, ContactCardDto, GoogleAccountKind, GoogleTaskDto,
+    CommuteCheckRequestDto, CommuteCheckResponseDto, CommuteProviderKind, CommuteRouteAlertDto,
+    ContactCardDto, GoogleAccountKind, GoogleTaskDto, YouTubeSearchItemDto,
     YouTubeVideoSummaryDto,
 };
 use std::fs;
+use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::process::{Command, Stdio};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 // ============================================================================
 // 1. Google Tasks + Obsidian Quick Capture + Keep Enterprise Eligibility
@@ -1056,4 +1061,783 @@ pub fn decode_xml_entities(input: &str) -> String {
     }
 
     out
+}
+
+// ============================================================================
+// 5. Tráfego em 2 Camadas (Day-0 Free + TomTom Live RAM-Only) & YouTube $0
+// ============================================================================
+
+#[derive(Debug, Clone, Copy)]
+struct CachedGeoPoint {
+    lat: f64,
+    lon: f64,
+    cached_at: Instant,
+}
+
+/// Builds 1-click navigation deep links for Waze and Google Maps without requiring API keys.
+pub fn build_navigation_deep_links(origin: &str, destination: &str) -> (String, String) {
+    let dest_enc = percent_encode(destination.trim());
+    let orig_trimmed = origin.trim();
+    let waze_url = format!("https://waze.com/ul?q={dest_enc}&navigate=yes");
+    let google_maps_url = if orig_trimmed.is_empty() {
+        format!("https://www.google.com/maps/dir/?api=1&destination={dest_enc}&travelmode=driving")
+    } else {
+        format!(
+            "https://www.google.com/maps/dir/?api=1&origin={}&destination={dest_enc}&travelmode=driving",
+            percent_encode(orig_trimmed)
+        )
+    };
+    (waze_url, google_maps_url)
+}
+
+/// Unified 2-layer commute estimator:
+/// - Layer 1 (Day-0 zero-key, always available): Waze/Maps 1-click links + Photon/ORS + Haversine.
+/// - Layer 2 (Optional $0 live traffic via TomTom): strict RAM-only TTL geocoding cache (zero SQLite persistence per TomTom ToS).
+/// - Layer 3 (Legacy Advanced): Google Routes API v2 fallback when `ROUTES_API_KEY` is provided.
+#[derive(Debug, Clone)]
+pub struct UnifiedCommuteClient {
+    http: reqwest::Client,
+    photon_base_url: String,
+    tomtom_base_url: String,
+    ors_base_url: String,
+    google_routes_base_url: Option<String>,
+    /// Transient RAM-only cache (never written to disk/SQLite to respect TomTom ToS).
+    ram_geo_cache: Arc<DashMap<String, CachedGeoPoint>>,
+}
+
+impl Default for UnifiedCommuteClient {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl UnifiedCommuteClient {
+    /// Creates a production 2-layer commute client.
+    pub fn new() -> Self {
+        let http = reqwest::Client::builder()
+            .timeout(Duration::from_secs(12))
+            .user_agent("SoulsEngine/0.9 (Personal Assistant)")
+            .build()
+            .unwrap_or_default();
+        Self {
+            http,
+            photon_base_url: "https://photon.komoot.io".to_string(),
+            tomtom_base_url: "https://api.tomtom.com".to_string(),
+            ors_base_url: "https://api.openrouteservice.org".to_string(),
+            google_routes_base_url: None,
+            ram_geo_cache: Arc::new(DashMap::new()),
+        }
+    }
+
+    /// Creates a commute client pointing to local mock endpoints for deterministic tests.
+    pub fn with_endpoints(
+        photon_base_url: impl Into<String>,
+        tomtom_base_url: impl Into<String>,
+        ors_base_url: impl Into<String>,
+    ) -> Self {
+        let mut client = Self::new();
+        client.photon_base_url = photon_base_url.into().trim_end_matches('/').to_string();
+        client.tomtom_base_url = tomtom_base_url.into().trim_end_matches('/').to_string();
+        client.ors_base_url = ors_base_url.into().trim_end_matches('/').to_string();
+        client
+    }
+
+    /// Overrides the Google Routes API v2 base URL (legacy Layer 3 mock support).
+    pub fn with_google_routes_base_url(mut self, base_url: impl Into<String>) -> Self {
+        self.google_routes_base_url = Some(base_url.into().trim_end_matches('/').to_string());
+        self
+    }
+
+    /// Computes a commute estimate with automatic graceful degradation to Day-0 deep links.
+    pub async fn check_commute(
+        &self,
+        req: &CommuteCheckRequestDto,
+        tomtom_api_key: Option<&str>,
+        ors_api_key: Option<&str>,
+        google_routes_api_key: Option<&str>,
+    ) -> CommuteCheckResponseDto {
+        let (waze_url, google_maps_url) = build_navigation_deep_links(&req.origin, &req.destination);
+        let origin_clean = req.origin.trim().to_string();
+        let dest_clean = req.destination.trim().to_string();
+
+        if origin_clean.is_empty() || dest_clean.is_empty() {
+            return CommuteCheckResponseDto {
+                provider: CommuteProviderKind::Day0Estimate,
+                provider_label_pt: "Links diretos (Waze / Maps)".to_string(),
+                origin: origin_clean,
+                destination: dest_clean,
+                distance_km: None,
+                duration_minutes: None,
+                duration_in_traffic_minutes: None,
+                traffic_delay_minutes: None,
+                waze_url,
+                google_maps_url,
+                advisory_pt: "Informe origem e destino para estimar o tempo; os links ao vivo já estão prontos.".to_string(),
+                live_traffic: false,
+            };
+        }
+
+        // Layer 2: Optional $0 Live Traffic via TomTom (triggered < 90 min before event or force_live)
+        let within_live_window = req.force_live || req.minutes_until_event.is_none_or(|m| m <= 90);
+        if within_live_window {
+            if let Some(tt_key) = tomtom_api_key.map(str::trim).filter(|k| !k.is_empty()) {
+                if let Ok(live) = self
+                    .try_tomtom_live(
+                        tt_key,
+                        &origin_clean,
+                        &dest_clean,
+                        &waze_url,
+                        &google_maps_url,
+                    )
+                    .await
+                {
+                    return live;
+                }
+            }
+        }
+
+        // Layer 3 (Legacy): Google Routes API v2 if explicitly configured
+        if let Some(g_key) = google_routes_api_key.map(str::trim).filter(|k| !k.is_empty()) {
+            let client = match &self.google_routes_base_url {
+                Some(base) => RoutesV2Client::with_base_url(base.clone()),
+                None => RoutesV2Client::new(),
+            };
+            if let Ok(route) = client
+                .compute_route(g_key, &origin_clean, &dest_clean)
+                .await
+            {
+                let base_mins = (route.static_duration_seconds as f64 / 60.0).ceil() as u32;
+                let traffic_mins = (route.duration_seconds as f64 / 60.0).ceil() as u32;
+                let delay_mins = traffic_mins.saturating_sub(base_mins);
+                let dist_km = ((route.distance_meters as f64 / 100.0).round()) / 10.0;
+                return CommuteCheckResponseDto {
+                    provider: CommuteProviderKind::GoogleRoutesV2,
+                    provider_label_pt: "Trânsito ao vivo (Google Maps)".to_string(),
+                    origin: origin_clean,
+                    destination: dest_clean,
+                    distance_km: Some(dist_km),
+                    duration_minutes: Some(base_mins),
+                    duration_in_traffic_minutes: Some(traffic_mins),
+                    traffic_delay_minutes: Some(delay_mins),
+                    waze_url,
+                    google_maps_url,
+                    advisory_pt: format!(
+                        "Estimativa com trânsito: ~{} min ({:.1} km). Confira a rota ao vivo no Waze ou Maps.",
+                        traffic_mins, dist_km
+                    ),
+                    live_traffic: true,
+                };
+            }
+        }
+
+        // Layer 1B: Optional OpenRouteService (free OSM key, CC-BY-SA)
+        if let Some(ors_key) = ors_api_key.map(str::trim).filter(|k| !k.is_empty()) {
+            if let Ok(ors_res) = self
+                .try_ors_route(
+                    ors_key,
+                    &origin_clean,
+                    &dest_clean,
+                    &waze_url,
+                    &google_maps_url,
+                )
+                .await
+            {
+                return ors_res;
+            }
+        }
+
+        // Layer 1A: Day-0 Zero-Key Photon/OSM + Haversine urban estimate
+        if let (Some(orig_pt), Some(dest_pt)) = (
+            self.geocode_photon_ram(&origin_clean).await,
+            self.geocode_photon_ram(&dest_clean).await,
+        ) {
+            let straight_km = haversine_km(orig_pt.0, orig_pt.1, dest_pt.0, dest_pt.1);
+            let road_km = (straight_km * 1.32).max(0.5);
+            let est_minutes = ((road_km / 28.0) * 60.0).ceil().clamp(5.0, 480.0) as u32;
+            let rounded_km = (road_km * 10.0).round() / 10.0;
+            return CommuteCheckResponseDto {
+                provider: CommuteProviderKind::Day0Estimate,
+                provider_label_pt: "Estimativa local (gratuita)".to_string(),
+                origin: origin_clean,
+                destination: dest_clean,
+                distance_km: Some(rounded_km),
+                duration_minutes: Some(est_minutes),
+                duration_in_traffic_minutes: None,
+                traffic_delay_minutes: None,
+                waze_url,
+                google_maps_url,
+                advisory_pt: format!(
+                    "Trajeto estimado em ~{} min ({:.1} km sem dados de trânsito em tempo real). Abra no Waze para ver o trânsito agora.",
+                    est_minutes, rounded_km
+                ),
+                live_traffic: false,
+            };
+        }
+
+        // Offline / Geocoding fallback: still deliver ready-to-tap 1-click navigation links
+        CommuteCheckResponseDto {
+            provider: CommuteProviderKind::Day0Estimate,
+            provider_label_pt: "Rotas rápidas (Waze / Maps)".to_string(),
+            origin: origin_clean,
+            destination: dest_clean,
+            distance_km: None,
+            duration_minutes: None,
+            duration_in_traffic_minutes: None,
+            traffic_delay_minutes: None,
+            waze_url,
+            google_maps_url,
+            advisory_pt: "Não foi possível estimar a distância agora. Use os botões Waze ou Google Maps para ver a rota ao vivo.".to_string(),
+            live_traffic: false,
+        }
+    }
+
+    fn cache_get_ram(&self, cache_key: &str) -> Option<(f64, f64)> {
+        let entry = self.ram_geo_cache.get(cache_key)?;
+        if entry.cached_at.elapsed() <= Duration::from_secs(15 * 60) {
+            Some((entry.lat, entry.lon))
+        } else {
+            drop(entry);
+            self.ram_geo_cache.remove(cache_key);
+            None
+        }
+    }
+
+    fn cache_put_ram(&self, cache_key: String, lat: f64, lon: f64) {
+        self.ram_geo_cache.insert(
+            cache_key,
+            CachedGeoPoint {
+                lat,
+                lon,
+                cached_at: Instant::now(),
+            },
+        );
+    }
+
+    async fn geocode_photon_ram(&self, query: &str) -> Option<(f64, f64)> {
+        let key = format!("photon:{}", query.trim().to_ascii_lowercase());
+        if let Some(hit) = self.cache_get_ram(&key) {
+            return Some(hit);
+        }
+        let url = format!("{}/api/?q={}&limit=1", self.photon_base_url, percent_encode(query));
+        let resp = self.http.get(&url).send().await.ok()?;
+        if !resp.status().is_success() {
+            return None;
+        }
+        let val: Value = resp.json().await.ok()?;
+        let coords = val
+            .pointer("/features/0/geometry/coordinates")
+            .and_then(|v| v.as_array())?;
+        let lon = coords.first()?.as_f64()?;
+        let lat = coords.get(1)?.as_f64()?;
+        self.cache_put_ram(key, lat, lon);
+        Some((lat, lon))
+    }
+
+    async fn geocode_tomtom_ram_only(&self, api_key: &str, query: &str) -> Option<(f64, f64)> {
+        let key = format!("tomtom_ram:{}", query.trim().to_ascii_lowercase());
+        if let Some(hit) = self.cache_get_ram(&key) {
+            return Some(hit);
+        }
+        let url = format!(
+            "{}/search/2/geocode/{}.json?limit=1&key={}",
+            self.tomtom_base_url,
+            percent_encode(query),
+            percent_encode(api_key)
+        );
+        let resp = self.http.get(&url).send().await.ok()?;
+        if !resp.status().is_success() {
+            return None;
+        }
+        let val: Value = resp.json().await.ok()?;
+        let pos = val.pointer("/results/0/position")?;
+        let lat = pos.get("lat")?.as_f64()?;
+        let lon = pos.get("lon")?.as_f64()?;
+        // Transient RAM cache only (15m TTL) — never persisted to SQLite/disk per TomTom ToS.
+        self.cache_put_ram(key, lat, lon);
+        Some((lat, lon))
+    }
+
+    async fn try_tomtom_live(
+        &self,
+        api_key: &str,
+        origin: &str,
+        destination: &str,
+        waze_url: &str,
+        google_maps_url: &str,
+    ) -> Result<CommuteCheckResponseDto, CoreError> {
+        let (orig_lat, orig_lon) = self
+            .geocode_tomtom_ram_only(api_key, origin)
+            .await
+            .ok_or_else(|| CoreError::WebExtractionError("TomTom origin geocode miss".to_string()))?;
+        let (dest_lat, dest_lon) = self
+            .geocode_tomtom_ram_only(api_key, destination)
+            .await
+            .ok_or_else(|| CoreError::WebExtractionError("TomTom destination geocode miss".to_string()))?;
+
+        let url = format!(
+            "{}/routing/1/calculateRoute/{orig_lat},{orig_lon}:{dest_lat},{dest_lon}/json?traffic=true&travelMode=car&key={}",
+            self.tomtom_base_url,
+            percent_encode(api_key)
+        );
+        let resp = self
+            .http
+            .get(&url)
+            .send()
+            .await
+            .map_err(|e| CoreError::WebExtractionError(format!("TomTom route failed: {e}")))?;
+        let val = parse_json_response(resp, &url).await?;
+        let summary = val.pointer("/routes/0/summary").ok_or_else(|| {
+            CoreError::WebExtractionError("TomTom missing routes[0].summary".to_string())
+        })?;
+
+        let traffic_secs = summary
+            .get("travelTimeInSeconds")
+            .and_then(|v| v.as_u64())
+            .unwrap_or(0);
+        let no_traffic_secs = summary
+            .get("noTrafficTravelTimeInSeconds")
+            .and_then(|v| v.as_u64())
+            .unwrap_or(traffic_secs);
+        let delay_secs = summary
+            .get("trafficDelayInSeconds")
+            .and_then(|v| v.as_u64())
+            .unwrap_or_else(|| traffic_secs.saturating_sub(no_traffic_secs));
+        let length_meters = summary
+            .get("lengthInMeters")
+            .and_then(|v| v.as_u64())
+            .unwrap_or(0);
+
+        let base_mins = ((no_traffic_secs as f64) / 60.0).ceil() as u32;
+        let traffic_mins = ((traffic_secs as f64) / 60.0).ceil() as u32;
+        let delay_mins = ((delay_secs as f64) / 60.0).round() as u32;
+        let dist_km = ((length_meters as f64 / 100.0).round()) / 10.0;
+
+        let advisory_pt = if delay_mins >= 10 {
+            format!(
+                "Trânsito pesado (+{} min): previsão de {} min ({:.1} km). Recomendado sair antes.",
+                delay_mins, traffic_mins, dist_km
+            )
+        } else if delay_mins >= 3 {
+            format!(
+                "Trânsito moderado (+{} min): cerca de {} min ({:.1} km).",
+                delay_mins, traffic_mins, dist_km
+            )
+        } else {
+            format!(
+                "Via livre no momento: cerca de {} min ({:.1} km).",
+                traffic_mins, dist_km
+            )
+        };
+
+        Ok(CommuteCheckResponseDto {
+            provider: CommuteProviderKind::TomTomLive,
+            provider_label_pt: "Trânsito ao vivo (TomTom)".to_string(),
+            origin: origin.to_string(),
+            destination: destination.to_string(),
+            distance_km: Some(dist_km),
+            duration_minutes: Some(base_mins),
+            duration_in_traffic_minutes: Some(traffic_mins),
+            traffic_delay_minutes: Some(delay_mins),
+            waze_url: waze_url.to_string(),
+            google_maps_url: google_maps_url.to_string(),
+            advisory_pt,
+            live_traffic: true,
+        })
+    }
+
+    async fn try_ors_route(
+        &self,
+        ors_key: &str,
+        origin: &str,
+        destination: &str,
+        waze_url: &str,
+        google_maps_url: &str,
+    ) -> Result<CommuteCheckResponseDto, CoreError> {
+        let (orig_lat, orig_lon) = self
+            .geocode_photon_ram(origin)
+            .await
+            .ok_or_else(|| CoreError::WebExtractionError("Photon miss for ORS origin".to_string()))?;
+        let (dest_lat, dest_lon) = self
+            .geocode_photon_ram(destination)
+            .await
+            .ok_or_else(|| CoreError::WebExtractionError("Photon miss for ORS destination".to_string()))?;
+
+        let url = format!("{}/v2/directions/driving-car", self.ors_base_url);
+        let resp = self
+            .http
+            .post(&url)
+            .header("Authorization", ors_key)
+            .json(&json!({
+                "coordinates": [[orig_lon, orig_lat], [dest_lon, dest_lat]]
+            }))
+            .send()
+            .await
+            .map_err(|e| CoreError::WebExtractionError(format!("ORS route failed: {e}")))?;
+        let val = parse_json_response(resp, &url).await?;
+        let summary = val.pointer("/routes/0/summary").ok_or_else(|| {
+            CoreError::WebExtractionError("ORS missing routes[0].summary".to_string())
+        })?;
+        let duration_secs = summary
+            .get("duration")
+            .and_then(|v| v.as_f64())
+            .unwrap_or(0.0);
+        let distance_m = summary
+            .get("distance")
+            .and_then(|v| v.as_f64())
+            .unwrap_or(0.0);
+        let mins = (duration_secs / 60.0).ceil().max(1.0) as u32;
+        let dist_km = ((distance_m / 100.0).round()) / 10.0;
+
+        Ok(CommuteCheckResponseDto {
+            provider: CommuteProviderKind::OpenRouteService,
+            provider_label_pt: "Rota viária gratuita (OpenRouteService)".to_string(),
+            origin: origin.to_string(),
+            destination: destination.to_string(),
+            distance_km: Some(dist_km),
+            duration_minutes: Some(mins),
+            duration_in_traffic_minutes: None,
+            traffic_delay_minutes: None,
+            waze_url: waze_url.to_string(),
+            google_maps_url: google_maps_url.to_string(),
+            advisory_pt: format!(
+                "Rota calculada pelas vias: ~{} min ({:.1} km). Confira ao vivo no Waze ou Maps.",
+                mins, dist_km
+            ),
+            live_traffic: false,
+        })
+    }
+}
+
+fn haversine_km(lat1: f64, lon1: f64, lat2: f64, lon2: f64) -> f64 {
+    let r = 6371.0_f64;
+    let d_lat = (lat2 - lat1).to_radians();
+    let d_lon = (lon2 - lon1).to_radians();
+    let a = (d_lat / 2.0).sin().powi(2)
+        + lat1.to_radians().cos() * lat2.to_radians().cos() * (d_lon / 2.0).sin().powi(2);
+    let c = 2.0 * a.sqrt().atan2((1.0 - a).sqrt());
+    r * c
+}
+
+impl YouTubeClient {
+    /// Parses a public YouTube Atom RSS feed XML (`https://www.youtube.com/feeds/videos.xml?channel_id=...`).
+    pub fn parse_youtube_rss_xml(xml: &str) -> Vec<YouTubeSearchItemDto> {
+        let mut out = Vec::new();
+        let channel_author = extract_xml_tag_bodies(xml, "name")
+            .into_iter()
+            .next()
+            .map(|s| decode_xml_entities(s.trim()));
+
+        for entry in extract_xml_tag_bodies(xml, "entry") {
+            let video_id = extract_xml_tag_bodies(&entry, "yt:videoId")
+                .into_iter()
+                .next()
+                .map(|s| s.trim().to_string())
+                .unwrap_or_default();
+            if video_id.is_empty() {
+                continue;
+            }
+            let title = extract_xml_tag_bodies(&entry, "title")
+                .into_iter()
+                .next()
+                .map(|s| decode_xml_entities(s.trim()))
+                .unwrap_or_else(|| format!("Video {video_id}"));
+            let author = extract_xml_tag_bodies(&entry, "name")
+                .into_iter()
+                .next()
+                .map(|s| decode_xml_entities(s.trim()))
+                .or_else(|| channel_author.clone());
+            let published_at = extract_xml_tag_bodies(&entry, "published")
+                .into_iter()
+                .next()
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty());
+
+            out.push(YouTubeSearchItemDto {
+                url: format!("https://www.youtube.com/watch?v={video_id}"),
+                video_id,
+                title,
+                channel: author,
+                published_at,
+                duration_seconds: None,
+                source: "rss".to_string(),
+            });
+        }
+        out
+    }
+
+    /// Fetches recent videos from a public YouTube channel RSS feed ($0, zero API key required).
+    pub async fn fetch_channel_rss_feed(
+        &self,
+        channel_id: &str,
+    ) -> Result<Vec<YouTubeSearchItemDto>, CoreError> {
+        let clean = channel_id.trim();
+        if clean.is_empty()
+            || !clean
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+        {
+            return Err(CoreError::WebExtractionError(
+                "channel_id do YouTube invalido.".to_string(),
+            ));
+        }
+        let url = format!("{}/feeds/videos.xml?channel_id={clean}", self.base_url);
+        let resp = self
+            .http
+            .get(&url)
+            .send()
+            .await
+            .map_err(|e| CoreError::WebExtractionError(format!("YouTube RSS failed: {e}")))?;
+        let status = resp.status();
+        let xml = resp
+            .text()
+            .await
+            .map_err(|e| CoreError::WebExtractionError(format!("YouTube RSS read failed: {e}")))?;
+        if !status.is_success() {
+            return Err(CoreError::WebExtractionError(format!(
+                "YouTube RSS returned HTTP {status}"
+            )));
+        }
+        Ok(Self::parse_youtube_rss_xml(&xml))
+    }
+
+    /// Searches public YouTube videos via `yt-dlp` without consuming Google API quota.
+    ///
+    /// Follows `AGENTS.md §8.4`: `Stdio::null()` on stdin, background stdout/stderr drain threads,
+    /// bounded `try_wait()` timeout, and explicit `kill()` + `wait()` on expiration.
+    pub async fn search_public_yt_dlp(
+        &self,
+        query: &str,
+        limit: usize,
+    ) -> Result<Vec<YouTubeSearchItemDto>, CoreError> {
+        let clean_query = query.trim();
+        if clean_query.is_empty() {
+            return Ok(Vec::new());
+        }
+        let capped = limit.clamp(1, 15);
+        let Some(bin) = find_binary_on_path("yt-dlp") else {
+            return Err(CoreError::SubprocessError(
+                "yt-dlp nao encontrado no PATH para busca publica gratuita.".to_string(),
+            ));
+        };
+        let search_arg = format!("ytsearch{capped}:{clean_query}");
+        let query_owned = search_arg;
+
+        tokio::task::spawn_blocking(move || {
+            let mut child = Command::new(bin)
+                .args([
+                    "--skip-download",
+                    "--flat-playlist",
+                    "--dump-json",
+                    "--no-warnings",
+                    &query_owned,
+                ])
+                .stdin(Stdio::null())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .spawn()
+                .map_err(CoreError::Io)?;
+
+            let mut stdout_pipe = child.stdout.take();
+            let mut stderr_pipe = child.stderr.take();
+            let out_handle = std::thread::spawn(move || {
+                let mut buf = Vec::new();
+                if let Some(ref mut p) = stdout_pipe {
+                    let _ = p.read_to_end(&mut buf);
+                }
+                String::from_utf8_lossy(&buf).into_owned()
+            });
+            let err_handle = std::thread::spawn(move || {
+                let mut buf = Vec::new();
+                if let Some(ref mut p) = stderr_pipe {
+                    let _ = p.read_to_end(&mut buf);
+                }
+                String::from_utf8_lossy(&buf).into_owned()
+            });
+
+            let deadline = Instant::now() + Duration::from_secs(20);
+            let exited_ok = loop {
+                match child.try_wait() {
+                    Ok(Some(status)) => break status.success(),
+                    Ok(None) => {
+                        if Instant::now() >= deadline {
+                            let _ = child.kill();
+                            let _ = child.wait();
+                            let _ = out_handle.join();
+                            let _ = err_handle.join();
+                            return Err(CoreError::ExecutionTimeout(20_000));
+                        }
+                        std::thread::sleep(Duration::from_millis(25));
+                    }
+                    Err(e) => {
+                        let _ = child.kill();
+                        let _ = child.wait();
+                        let _ = out_handle.join();
+                        let _ = err_handle.join();
+                        return Err(CoreError::Io(e));
+                    }
+                }
+            };
+
+            let stdout = out_handle.join().unwrap_or_default();
+            let stderr = err_handle.join().unwrap_or_default();
+            if !exited_ok && stdout.trim().is_empty() {
+                return Err(CoreError::SubprocessError(format!(
+                    "yt-dlp falhou: {}",
+                    stderr.trim()
+                )));
+            }
+
+            let mut items = Vec::new();
+            for line in stdout.lines() {
+                let trimmed = line.trim();
+                if trimmed.is_empty() {
+                    continue;
+                }
+                if let Ok(val) = serde_json::from_str::<Value>(trimmed) {
+                    let video_id = val
+                        .get("id")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or_default()
+                        .to_string();
+                    if video_id.is_empty() {
+                        continue;
+                    }
+                    let title = val
+                        .get("title")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("Video sem titulo")
+                        .to_string();
+                    let channel = val
+                        .get("channel")
+                        .or_else(|| val.get("uploader"))
+                        .and_then(|v| v.as_str())
+                        .map(ToString::to_string);
+                    let duration_seconds = val.get("duration").and_then(|v| v.as_u64().or_else(|| v.as_f64().map(|f| f.round() as u64)));
+                    let url = val
+                        .get("webpage_url")
+                        .or_else(|| val.get("url"))
+                        .and_then(|v| v.as_str())
+                        .map(ToString::to_string)
+                        .unwrap_or_else(|| format!("https://www.youtube.com/watch?v={video_id}"));
+                    items.push(YouTubeSearchItemDto {
+                        video_id,
+                        title,
+                        channel,
+                        published_at: None,
+                        duration_seconds,
+                        url,
+                        source: "yt_dlp".to_string(),
+                    });
+                }
+            }
+            Ok(items)
+        })
+        .await
+        .map_err(|e| CoreError::TaskJoinError(format!("yt-dlp task join failed: {e}")))?
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpListener;
+
+    #[tokio::test]
+    async fn test_unified_commute_day0_and_tomtom_ram_only() {
+        let (waze, gmaps) = build_navigation_deep_links("Av Paulista, 1000", "Aeroporto Congonhas");
+        assert!(waze.contains("waze.com/ul?q=Aeroporto%20Congonhas"));
+        assert!(gmaps.contains("google.com/maps/dir/?api=1"));
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let base = format!("http://{addr}");
+
+        let srv = tokio::spawn(async move {
+            loop {
+                let (mut sock, _) = match listener.accept().await {
+                    Ok(v) => v,
+                    Err(_) => break,
+                };
+                let mut buf = vec![0u8; 4096];
+                let n = sock.read(&mut buf).await.unwrap_or(0);
+                let req = String::from_utf8_lossy(&buf[..n]);
+                let body = if req.contains("/api/?q=Origem") {
+                    json!({ "features": [{ "geometry": { "coordinates": [-46.656, -23.561] } }] })
+                        .to_string()
+                } else if req.contains("/api/?q=Destino") {
+                    json!({ "features": [{ "geometry": { "coordinates": [-46.656, -23.626] } }] })
+                        .to_string()
+                } else if req.contains("/search/2/geocode/") {
+                    json!({ "results": [{ "position": { "lat": -23.56, "lon": -46.65 } }] })
+                        .to_string()
+                } else if req.contains("/routing/1/calculateRoute/") {
+                    json!({
+                        "routes": [{
+                            "summary": {
+                                "travelTimeInSeconds": 1860,
+                                "noTrafficTravelTimeInSeconds": 1200,
+                                "trafficDelayInSeconds": 660,
+                                "lengthInMeters": 9400
+                            }
+                        }]
+                    })
+                    .to_string()
+                } else {
+                    "{}".to_string()
+                };
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    body.len(),
+                    body
+                );
+                let _ = sock.write_all(resp.as_bytes()).await;
+            }
+        });
+
+        let client = UnifiedCommuteClient::with_endpoints(&base, &base, &base);
+        let req = CommuteCheckRequestDto {
+            origin: "Origem".to_string(),
+            destination: "Destino".to_string(),
+            minutes_until_event: Some(30),
+            force_live: false,
+        };
+
+        // 1. Day-0 without any key
+        let day0 = client.check_commute(&req, None, None, None).await;
+        assert_eq!(day0.provider, CommuteProviderKind::Day0Estimate);
+        assert!(!day0.live_traffic);
+        assert!(day0.distance_km.unwrap() > 5.0);
+        assert!(day0.duration_minutes.unwrap() >= 10);
+
+        // 2. Layer 2 TomTom Live (RAM cache only, zero disk persistence)
+        let live = client.check_commute(&req, Some("tt_free_key"), None, None).await;
+        assert_eq!(live.provider, CommuteProviderKind::TomTomLive);
+        assert!(live.live_traffic);
+        assert_eq!(live.duration_minutes, Some(20));
+        assert_eq!(live.duration_in_traffic_minutes, Some(31));
+        assert_eq!(live.traffic_delay_minutes, Some(11));
+        assert_eq!(live.distance_km, Some(9.4));
+
+        srv.abort();
+    }
+
+    #[test]
+    fn test_parse_youtube_rss_xml_fixture() {
+        let xml = r#"<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns:yt="http://www.youtube.com/xml/schemas/2015">
+  <author><name>Systems Channel</name></author>
+  <entry>
+    <yt:videoId>dQw4w9WgXcQ</yt:videoId>
+    <title>Bare-Metal Rust &amp; WDDM</title>
+    <author><name>Systems Channel</name></author>
+    <published>2026-12-10T18:00:00+00:00</published>
+  </entry>
+</feed>"#;
+        let items = YouTubeClient::parse_youtube_rss_xml(xml);
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].video_id, "dQw4w9WgXcQ");
+        assert_eq!(items[0].title, "Bare-Metal Rust & WDDM");
+        assert_eq!(items[0].source, "rss");
+    }
 }
