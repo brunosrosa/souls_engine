@@ -137,7 +137,7 @@
 ### 6.3 Bloco C — Dívidas Técnicas Pré-`v1.0` Preservadas (Fora desta Rodada)
 - **`A6` (`souls_anthropophagy`):** auditoria verificada na `v0.9.8+1` (`clippy` 0 warnings, `31/31` testes verdes, fiação MCP/REST íntegra); manifestos higienizados (`19253ce`).
 - **Atualização futura `llama.cpp` além de `b12969`:** `b12969` foi qualificado em GPU ociosa (`4037,8 pp / 136,66 tg` em `LFM3-1.7B` e `2350,49 pp / 90,54 tg` em `Hermes-3-3B`); `b13269` foi rejeitado por travamento sob `-fa auto` na RTX 2060m `sm_75`. Modelos com tensor customizado/fork (`dspark-32K`, `aion`, `dory`) seguem aguardando suporte upstream/fork compatível.
-- **Google OAuth Plug-and-Play (Pós-validação real `v0.9.8+1`):** fluxo BYO `client_secret.json` validado com sucesso (Agenda, Gmail com Taint Guard e Tarefas ativos), porém identificado alto atrito para usuários comuns na etapa do Google Cloud Console — registrado para evolução em `v0.9.9` junto com deduplicação por e-mail e remoção do jargão `POST /api/v1/google/oauth/start` em `Minha Vida`.
+- **Google OAuth Plug-and-Play & Dívidas Registradas para Continuidade (`v0.9.8+3 ➔ v1.0.0`):** fluxo BYO `client_secret.json` e 3-Rotas Zero-CASA/Apps Script 60s/ICS concluídos no código; permanecem abertos: **(1)** revisão humana `?studio=1` nas superfícies `[02]`, `[07]` e `[14]` (já com QA técnico da Wave 4) além de `[03]..[06]`, `[08]..[13]` e `[15]..[23]`, **(2)** publicação de OAuth Client ID oficial Zero-CASA antes da `v1.0.0`, **(3)** bump SemVer dos `Cargo.toml` (`0.9.8+1` ➔ `0.9.8+3`/`0.9.9`), e **(4)** ensaio ao vivo opcional dos modos secundários (MoA `Dual-Silicon`/`Sequencial`, Apps Script Bridge em conta real e TomTom Live com chave real).
 
 ---
 
@@ -154,19 +154,19 @@
 Marque cada superfície após inspeção visual + funcional + JSON de pinos/reordenação no Estúdio `?studio=1`:
 
 - [x] **01.** Início (`#tab-overview`) — Revisão fina final & UX Command Deck (`v0.9.8+2` / Onda 1A + Polimento Pin #2 `Fechar dia`/`Minha Vida` em Onda 1B + Card Unificado **Frota Ativa** & Picker Gemini Free/Paid na Onda 2A; validação e correção de contenção `minmax(0, 1fr)` / filtro Copilot `env:GITHUB_TOKEN` na Wave 4: `v098p3_01`, `v098p3_02`, `v098p3_07`)
-- [x] **02.** Minha Vida (`#tab-google-hub`) — Onda 1B (`Hoje | 3 Dias | Semana`, Deslocamento 2 Camadas Waze/Maps/TomTom, Busca YouTube `$0`) + Wave 4 Alfândega (aviso PT-BR sem jargão de env vars e snippet Gmail sem envelope bruto `SOULS_UNTRUSTED_DATA`: `v098p3_03`, `v098p3_03b`)
+- [ ] **02.** Minha Vida (`#tab-google-hub`) — *(evolução técnica + QA Wave 4 OK; aguarda revisão humana `?studio=1` do Arquiteto)* (`Hoje | 3 Dias | Semana`, Deslocamento 2 Camadas Waze/Maps/TomTom, Busca YouTube `$0`, aviso PT-BR e snippet Gmail limpo: `v098p3_03`, `v098p3_03b`)
 - [ ] **03.** Central de Aprovações (`#tab-agent-inbox`) — Gravity Lock & Myers Diff
 - [ ] **04.** Voz & Visão (`#tab-multimodal`) — Áudio PT-BR & AXTree/SoM
 - [ ] **05.** Pesquisa Profunda (`#tab-research`) — Nova Missão, Missões Ativas, Biblioteca & Qualidade
 - [ ] **06.** Meus Cadernos (`#tab-gemini-notebooks`) — Galeria & Player Range
-- [x] **07.** Meus Modelos (`#tab-local`) — Local Silicon Arena, Starter Pack, Cloud Arena, FinOps & **Frota & Estratégia** (11 Auxiliares em 4 grupos, `souls/auto-worker`, `Plano B` e **Compositor Visual MoA** nas Ondas 2B/3 + validação ao vivo GPU RTX 2060m e `#fleet-optimize-modal` na Wave 4: `v098p3_05`, `v098p3_05b`, `v098p3_06`)
+- [ ] **07.** Meus Modelos (`#tab-local`) — *(evolução técnica + QA Wave 4 OK; aguarda revisão humana `?studio=1` do Arquiteto)* (Local Silicon Arena, Starter Pack, Cloud Arena, FinOps & **Frota & Estratégia** com 11 Auxiliares, `souls/auto-worker`, `Plano B` e **Compositor Visual MoA** validado ao vivo na RTX 2060m: `v098p3_05`, `v098p3_05b`, `v098p3_06`)
 - [ ] **08.** Configurações (`#tab-settings`) — Fluxo macro Simples (4) vs Avançado (9)
 - [ ] **09.** Referências (`#tab-anthropophagy`) — Super-Tabela & Dossiê 360° (Modo Avançado)
 - [ ] **10.** Personalidades (`#tab-personas`) — Galeria, Bancada & Guardião (Modo Avançado)
 - [ ] **11.** Habilidades & MCP (`#tab-skills`) — Catálogo, Quarentena, Forge (Modo Avançado)
 - [ ] **12.** Auto-Aprendizado (`#tab-evolutive-harness`) — Catnap, Cordis, Tombstones (Modo Avançado)
 - [ ] **13.** Subagentes (`#tab-subagents`) — Fila, Handoffs & Matriz (Modo Avançado)
-- [x] **14.** Contas & Conexões (`#tab-connections`) — Onda 1B (Assistente 3 Rotas Zero-CASA/Apps Script 60s/ICS + TomTom `$0`, zero jargão em opções NotebookLM) + validação visual na Wave 4 (`v098p3_04`)
+- [ ] **14.** Contas & Conexões (`#tab-connections`) — *(evolução técnica + QA Wave 4 OK; aguarda revisão humana `?studio=1` do Arquiteto)* (Assistente 3 Rotas Zero-CASA/Apps Script 60s/ICS + TomTom `$0`, zero jargão em opções NotebookLM: `v098p3_04`)
 - [ ] **15.** Sub-aba Assistente & Identidade (`#subtab-brain`)
 - [ ] **16.** Sub-aba Roteador Inteligente (`#subtab-router`, Avançado)
 - [ ] **17.** Sub-aba Raciocínio & Modo Socrático (`#subtab-reasoning`, Avançado)

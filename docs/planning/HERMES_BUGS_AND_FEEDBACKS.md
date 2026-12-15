@@ -1093,6 +1093,14 @@ Auditoria e blindagem final de consumo em repouso (`idle`), governança de recur
   - Daemon release ao vivo (`http://127.0.0.1:9123`, RTX 2060m): `POST /v1/chat/completions` com `souls/moa:self_moa_fast` (`max_tokens: 1024`) sintetizou os 3 pareceres em **8,22 s**, **2.436 MB** VRAM (`<= 5.294 MB` úteis, zero spillover PCIe) e **54°C** (`Nominal`).
   - Browser QA pós-correção: **0** `console.error`, **0** `pageerror`, **0** HTTP `>= 400`, **0** overflow horizontal (`v098p3_01..07`, `03b`, `05b`).
 
+### Dívidas Abertas & Pendências Registradas para Continuidade (`v0.9.8+3 -> v0.9.9 / v1.0.0`)
+
+1. **Revisão humana `?studio=1` (pinos do Arquiteto) pendente em `[02]`, `[07]` e `[14]` + demais blocos:** `[02]` Minha Vida, `[07]` Meus Modelos (`Frota & Estratégia` + MoA) e `[14]` Contas & Conexões receberam evolução de produto nas Ondas 1B–3 e QA visual/funcional na Wave 4, mas **apenas `[01]` Início passou até agora pelos pinos `?studio=1` do Arquiteto**; `[02]`, `[07]`, `[14]`, `[03]..[06]`, `[08]..[13]` e `[15]..[23]` seguem na fila da revisão aba-a-aba.
+2. **Bump formal SemVer nos `Cargo.toml`:** manter ou atualizar `0.9.8+1` ➔ `0.9.8+3` / `0.9.9` (exibido em `/health` e no topo da UI) ao fechar o restante dos blocos da `v0.9.8`.
+3. **Publicação de OAuth Client ID oficial Zero-CASA (`v1.0.0`):** a arquitetura Zero-CASA já está pronta na Rota A, faltando publicar o OAuth Client ID distribuível no Google Cloud Console antes do pacote público `v1.0.0` para que usuários terceiros conectem em 1 clique sem JSON (enquanto isso, **Rota B — Apps Script 60s** e **Rota C — `.ics`/IMAP** já funcionam 100% sem GCP/JSON).
+4. **Validação ao vivo de modos secundários:** MoA `Dual-Silicon` e `Sequencial` (Router Mode) em GPU/CPU reais, **Rota B (Apps Script Bridge)** implantada em conta Google real e **TomTom Live** com API key gratuita real foram validados por testes automatizados/mock, restando ensaio de campo opcional em uso diário.
+5. **Dívidas pré-`v1.0` preservadas:** calibração ao vivo `A4`/`A8` (`souls_arena.exe`) em GPU 100% ociosa (`< 25%` util) e evolução futura acima do `llama.cpp b12969` quando o upstream corrigir o travamento `-fa auto` na Turing RTX 2060m e adicionar suporte às arquiteturas customizadas/fork (`dspark-32K`, `aion`, `dory`).
+
 
 
 
