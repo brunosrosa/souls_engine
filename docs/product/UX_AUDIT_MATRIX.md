@@ -153,13 +153,13 @@
 
 Marque cada superfície após inspeção visual + funcional + JSON de pinos/reordenação no Estúdio `?studio=1`:
 
-- [x] **01.** Início (`#tab-overview`) — Revisão fina final & UX Command Deck (`v0.9.8+2` / Onda 1A + Polimento Pin #2 `Fechar dia`/`Minha Vida` em Onda 1B; em evolução na Onda 2A para Card *Frota Ativa*)
+- [x] **01.** Início (`#tab-overview`) — Revisão fina final & UX Command Deck (`v0.9.8+2` / Onda 1A + Polimento Pin #2 `Fechar dia`/`Minha Vida` em Onda 1B + Card Unificado **Frota Ativa** & Picker Gemini Free/Paid na Onda 2A; validação visual final na Wave 4)
 - [ ] **02.** Minha Vida (`#tab-google-hub`) — Onda 1B código concluído (`Hoje | 3 Dias | Semana`, Deslocamento 2 Camadas Waze/Maps/TomTom, Busca YouTube `$0`); validação visual final na Wave 4
 - [ ] **03.** Central de Aprovações (`#tab-agent-inbox`) — Gravity Lock & Myers Diff
 - [ ] **04.** Voz & Visão (`#tab-multimodal`) — Áudio PT-BR & AXTree/SoM
 - [ ] **05.** Pesquisa Profunda (`#tab-research`) — Nova Missão, Missões Ativas, Biblioteca & Qualidade
 - [ ] **06.** Meus Cadernos (`#tab-gemini-notebooks`) — Galeria & Player Range
-- [ ] **07.** Meus Modelos (`#tab-local`) — Local Silicon Arena, Starter Pack, Cloud Arena & FinOps
+- [ ] **07.** Meus Modelos (`#tab-local`) — Local Silicon Arena, Starter Pack, Cloud Arena, FinOps & **Frota & Estratégia** (11 Auxiliares em 4 grupos, `souls/auto-worker`, `Plano B` e **Compositor Visual MoA** nas Ondas 2B/3; validação visual final na Wave 4)
 - [ ] **08.** Configurações (`#tab-settings`) — Fluxo macro Simples (4) vs Avançado (9)
 - [ ] **09.** Referências (`#tab-anthropophagy`) — Super-Tabela & Dossiê 360° (Modo Avançado)
 - [ ] **10.** Personalidades (`#tab-personas`) — Galeria, Bancada & Guardião (Modo Avançado)
