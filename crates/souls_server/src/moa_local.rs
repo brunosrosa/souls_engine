@@ -458,10 +458,21 @@ async fn call_openai_chat_once(
         .json()
         .await
         .map_err(|e| format!("Resposta inválida de '{model}': {e}"))?;
-    Ok(val
+    let content = val
         .pointer("/choices/0/message/content")
         .and_then(Value::as_str)
         .unwrap_or("")
+        .trim()
+        .to_string();
+    if !content.is_empty() {
+        return Ok(content);
+    }
+    // Fallback if a reasoning model exhausted its token budget inside reasoning_content
+    Ok(val
+        .pointer("/choices/0/message/reasoning_content")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim()
         .to_string())
 }
 
@@ -478,6 +489,24 @@ fn build_sse_delta_event(cid: &str, model_id: &str, created: i64, delta_text: &s
         }]
     });
     Ok(Event::default().data(chunk.to_string()))
+}
+
+fn build_aggregator_messages(user_messages: &[Value], opinions: &[(String, String)]) -> Vec<Value> {
+    let synth_prompt = opinions
+        .iter()
+        .enumerate()
+        .map(|(idx, (role, txt))| format!("### Parecer {} ({})\n{}", idx + 1, role, txt))
+        .collect::<Vec<_>>()
+        .join("\n\n");
+    let mut agg_msgs = user_messages.to_vec();
+    agg_msgs.insert(
+        0,
+        json!({
+            "role": "system",
+            "content": format!("Você é o Agregador do Conselho. Sintetize a melhor resposta final unificando acertos e eliminando contradições destes pareceres:\n\n{synth_prompt}")
+        }),
+    );
+    agg_msgs
 }
 
 /// Core testable executor for `souls/moa:<preset>` against any OpenAI-compatible base endpoint.
@@ -539,18 +568,8 @@ pub async fn execute_moa_sync_against_base(
         }
     }
 
-    // Final Aggregation Pass under GPU lock
-    let synth_prompt = opinions
-        .iter()
-        .enumerate()
-        .map(|(idx, (role, txt))| format!("### Parecer {} ({})\n{}", idx + 1, role, txt))
-        .collect::<Vec<_>>()
-        .join("\n\n");
-    let mut agg_msgs = user_messages.to_vec();
-    agg_msgs.push(json!({
-        "role": "system",
-        "content": format!("Você é o Agregador do Conselho. Sintetize a melhor resposta final unificando acertos e eliminando contradições destes pareceres:\n\n{synth_prompt}")
-    }));
+    // Final Aggregation Pass under GPU lock (system prompt MUST precede user messages for Jinja templates)
+    let agg_msgs = build_aggregator_messages(user_messages, &opinions);
 
     let _g = gpu_lock.lock().await;
     let final_answer = call_openai_chat_once(
@@ -559,7 +578,7 @@ pub async fn execute_moa_sync_against_base(
         &preset.aggregator_model,
         &agg_msgs,
         0.2,
-        max_tokens,
+        max_tokens.max(512),
     )
     .await?;
 
@@ -647,17 +666,7 @@ pub fn execute_moa_stream_against_base(
             ))
             .await;
 
-        let synth_prompt = opinions
-            .iter()
-            .enumerate()
-            .map(|(i, (r, t))| format!("### Parecer {} ({})\n{}", i + 1, r, t))
-            .collect::<Vec<_>>()
-            .join("\n\n");
-        let mut agg_msgs = user_messages;
-        agg_msgs.push(json!({
-            "role": "system",
-            "content": format!("Sintetize a resposta final combinando o melhor destes pareceres:\n\n{synth_prompt}")
-        }));
+        let agg_msgs = build_aggregator_messages(&user_messages, &opinions);
 
         let agg_fut = async {
             let _g = gpu_lock.lock().await;
@@ -667,7 +676,7 @@ pub fn execute_moa_stream_against_base(
                 &preset.aggregator_model,
                 &agg_msgs,
                 0.2,
-                max_tokens,
+                max_tokens.max(512),
             )
             .await
         };
