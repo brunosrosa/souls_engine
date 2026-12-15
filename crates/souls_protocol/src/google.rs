@@ -781,6 +781,109 @@ pub struct DriveNotebookSyncLinkDto {
 }
 
 // ============================================================================
+// 9B. Google 3-Route Plug-and-Play, 2-Layer Commute, ICS & YouTube $0 DTOs
+// ============================================================================
+
+/// Supported connection routes for Google and open personal services.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GoogleConnectionRouteKind {
+    OfficialZeroCasaOAuth,
+    PersonalAppsScriptBridge,
+    OpenStandardsIcsCaldavImap,
+    ByoAdvancedJson,
+}
+
+/// Public-safe status of the user's personal Apps Script bridge (`doPost`).
+///
+/// Never exposes the shared `bridge_secret` in plaintext.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AppsScriptBridgeConfigDto {
+    pub web_app_url: String,
+    pub secret_configured: bool,
+    #[serde(default)]
+    pub enabled_actions: Vec<String>,
+    pub last_ping_ok: Option<bool>,
+    pub last_latency_ms: Option<u64>,
+    pub last_checked_at: Option<String>,
+}
+
+/// Provider tier used to compute a commute ETA.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CommuteProviderKind {
+    Day0Estimate,
+    OpenRouteService,
+    #[serde(rename = "tom_tom_live", alias = "tomtom_live")]
+    TomTomLive,
+    GoogleRoutesV2,
+}
+
+/// Input payload for checking commute time between two points.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CommuteCheckRequestDto {
+    pub origin: String,
+    pub destination: String,
+    #[serde(default)]
+    pub minutes_until_event: Option<i64>,
+    #[serde(default)]
+    pub force_live: bool,
+}
+
+/// Result of a 2-layer commute computation with 1-click navigation deep links.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CommuteCheckResponseDto {
+    pub provider: CommuteProviderKind,
+    pub provider_label_pt: String,
+    pub origin: String,
+    pub destination: String,
+    pub distance_km: Option<f64>,
+    pub duration_minutes: Option<u32>,
+    pub duration_in_traffic_minutes: Option<u32>,
+    pub traffic_delay_minutes: Option<u32>,
+    pub waze_url: String,
+    pub google_maps_url: String,
+    pub advisory_pt: String,
+    pub live_traffic: bool,
+}
+
+/// Public-safe summary of a configured `.ics` or CalDAV open calendar feed.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct OpenCalendarFeedDto {
+    pub id: String,
+    pub label: String,
+    pub feed_url_redacted: String,
+    pub kind: String,
+    pub event_count: usize,
+    pub last_synced_at: Option<String>,
+}
+
+/// Normalized calendar event merged across local, Google OAuth, Bridge and ICS sources.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct UnifiedCalendarEventDto {
+    pub id: String,
+    pub title: String,
+    pub start_iso: String,
+    pub end_iso: Option<String>,
+    pub location: Option<String>,
+    pub source: String,
+    pub source_label_pt: String,
+    pub all_day: bool,
+}
+
+/// Zero-API-key YouTube channel RSS or `yt-dlp` public search hit.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct YouTubeSearchItemDto {
+    pub video_id: String,
+    pub title: String,
+    pub channel: Option<String>,
+    pub published_at: Option<String>,
+    pub duration_seconds: Option<u64>,
+    pub url: String,
+    pub source: String,
+}
+
+// ============================================================================
 // 10. Unit Tests (JSON Round-Trip Verification)
 // ============================================================================
 
@@ -1643,5 +1746,96 @@ mod tests {
         let mut bad = base;
         bad.monitored_form_ids = (0..101).map(|i| format!("form_{i}")).collect();
         assert!(bad.validate().is_err());
+    }
+
+    #[test]
+    fn test_wave1b_google_3route_commute_ics_and_youtube_dtos() {
+        for kind in [
+            GoogleConnectionRouteKind::OfficialZeroCasaOAuth,
+            GoogleConnectionRouteKind::PersonalAppsScriptBridge,
+            GoogleConnectionRouteKind::OpenStandardsIcsCaldavImap,
+            GoogleConnectionRouteKind::ByoAdvancedJson,
+        ] {
+            assert_json_round_trip(&kind);
+        }
+
+        let bridge = AppsScriptBridgeConfigDto {
+            web_app_url: "https://script.google.com/macros/s/AKfycb_test/exec".to_string(),
+            secret_configured: true,
+            enabled_actions: vec!["ping".to_string(), "gmail_list".to_string()],
+            last_ping_ok: Some(true),
+            last_latency_ms: Some(142),
+            last_checked_at: Some("2026-12-15T00:10:00Z".to_string()),
+        };
+        assert_json_round_trip(&bridge);
+        let bridge_json = serde_json::to_string(&bridge).unwrap();
+        assert!(!bridge_json.contains("bridge_secret"));
+        assert!(!bridge_json.contains("SOULS_BRIDGE_SECRET"));
+
+        for provider in [
+            CommuteProviderKind::Day0Estimate,
+            CommuteProviderKind::OpenRouteService,
+            CommuteProviderKind::TomTomLive,
+            CommuteProviderKind::GoogleRoutesV2,
+        ] {
+            assert_json_round_trip(&provider);
+        }
+
+        let commute_req = CommuteCheckRequestDto {
+            origin: "Av. Paulista, 1000".to_string(),
+            destination: "Aeroporto Congonhas".to_string(),
+            minutes_until_event: Some(45),
+            force_live: false,
+        };
+        assert_json_round_trip(&commute_req);
+
+        let commute_res = CommuteCheckResponseDto {
+            provider: CommuteProviderKind::TomTomLive,
+            provider_label_pt: "Trânsito ao vivo (TomTom)".to_string(),
+            origin: "Av. Paulista, 1000".to_string(),
+            destination: "Aeroporto Congonhas".to_string(),
+            distance_km: Some(9.4),
+            duration_minutes: Some(22),
+            duration_in_traffic_minutes: Some(31),
+            traffic_delay_minutes: Some(9),
+            waze_url: "https://waze.com/ul?q=Aeroporto%20Congonhas&navigate=yes".to_string(),
+            google_maps_url: "https://www.google.com/maps/dir/?api=1&origin=Av.%20Paulista&destination=Congonhas&travelmode=driving".to_string(),
+            advisory_pt: "Saia 9 min mais cedo por causa do trânsito.".to_string(),
+            live_traffic: true,
+        };
+        assert_json_round_trip(&commute_res);
+
+        let feed = OpenCalendarFeedDto {
+            id: "ics_1".to_string(),
+            label: "Agenda Pessoal".to_string(),
+            feed_url_redacted: "https://calendar.google.com/calendar/ical/.../basic.ics".to_string(),
+            kind: "ics".to_string(),
+            event_count: 12,
+            last_synced_at: Some("2026-12-15T00:05:00Z".to_string()),
+        };
+        assert_json_round_trip(&feed);
+
+        let unified = UnifiedCalendarEventDto {
+            id: "uid_99".to_string(),
+            title: "Consulta Dentista".to_string(),
+            start_iso: "2026-12-15T15:00:00-03:00".to_string(),
+            end_iso: Some("2026-12-15T16:00:00-03:00".to_string()),
+            location: Some("Pinheiros".to_string()),
+            source: "ics".to_string(),
+            source_label_pt: "Agenda iCal".to_string(),
+            all_day: false,
+        };
+        assert_json_round_trip(&unified);
+
+        let yt = YouTubeSearchItemDto {
+            video_id: "dQw4w9WgXcQ".to_string(),
+            title: "Systems Engineering Talk".to_string(),
+            channel: Some("BareMetal".to_string()),
+            published_at: Some("2026-12-14T12:00:00Z".to_string()),
+            duration_seconds: Some(920),
+            url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ".to_string(),
+            source: "rss".to_string(),
+        };
+        assert_json_round_trip(&yt);
     }
 }
