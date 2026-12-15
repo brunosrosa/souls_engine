@@ -12,7 +12,7 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
@@ -26,10 +26,138 @@ const DEFAULT_WARM_PORT: u16 = 8080;
 const DEFAULT_IDLE_TIMEOUT_SECS: u64 = 300;
 const DEFAULT_PARALLEL_SLOTS: u32 = 2;
 const DEFAULT_STARTUP_TIMEOUT_SECS: u64 = 45;
+const DEFAULT_ROUTER_PARALLEL_SLOTS: u32 = 3;
 const MAX_LOCAL_GPU_CTX: u32 = 16_384;
 const MAX_CPU_FALLBACK_CTX: u32 = 8_192;
 const KV_AND_RUNTIME_OVERHEAD_MB: u32 = 450;
 const STDERR_RING_CAP: usize = 32;
+const THERMAL_GUARD_CELSIUS: f32 = 75.0;
+
+static ASYNC_GPU_EXECUTION_LOCK: OnceLock<Arc<tokio::sync::Mutex<()>>> = OnceLock::new();
+
+/// Process-wide async serialization lock protecting RTX 2060m / WDDM VRAM from
+/// concurrent multi-model requests (e.g. Hermes `moa_loop.py` `ThreadPoolExecutor`).
+#[must_use]
+pub fn gpu_async_execution_lock() -> Arc<tokio::sync::Mutex<()>> {
+    Arc::clone(ASYNC_GPU_EXECUTION_LOCK.get_or_init(|| Arc::new(tokio::sync::Mutex::new(()))))
+}
+
+/// Model entry rendered into `models-preset.ini` for `llama-server b12969` Router Mode.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct RouterPresetModelSpec {
+    pub alias: String,
+    pub model_path: PathBuf,
+    pub ctx_size: u32,
+    pub cpu_only: bool,
+}
+
+/// Builds the `models-preset.ini` content for `llama-server` Router Mode (pure LF).
+///
+/// Enforces:
+/// - **Rule A7:** `cache-type-k = q8_0` & `cache-type-v = q8_0` when `vram_total_mb <= 6500` and `ctx_size >= 8192`.
+/// - **Thermal Guard:** `n-gpu-layers = 0` when `gpu_temp_c >= 75.0` or `cpu_only` or `OperationalZone::Critical`.
+/// - Prompt cache (`cache-prompt = true`) and Flash Attention (`flash-attn = auto`).
+#[must_use]
+pub fn generate_router_models_preset_ini(
+    models: &[RouterPresetModelSpec],
+    hw_snap: &HardwareSnapshot,
+) -> String {
+    let mut lines = vec![
+        "; Souls Engine llama-server b12969 Router Mode Preset".to_string(),
+        "[*]".to_string(),
+        "jinja = true".to_string(),
+        "flash-attn = auto".to_string(),
+        "cache-prompt = true".to_string(),
+        "".to_string(),
+    ];
+
+    let thermal_tripped = hw_snap.gpu_temp_c >= THERMAL_GUARD_CELSIUS
+        || hw_snap.operational_zone == OperationalZone::Critical
+        || hw_snap.vram_total_mb == 0;
+
+    for spec in models {
+        let alias = spec.alias.trim();
+        if alias.is_empty() {
+            continue;
+        }
+        let clean_path = strip_windows_unc_prefix(&spec.model_path);
+        let eff_ctx = spec.ctx_size.max(512);
+        let force_cpu = spec.cpu_only || thermal_tripped;
+        let gpu_layers = if force_cpu { 0 } else { 99 };
+        let apply_a7 = !force_cpu
+            && hw_snap.vram_total_mb > 0
+            && hw_snap.vram_total_mb <= 6_500
+            && eff_ctx >= 8_192;
+
+        lines.push(format!("[{alias}]"));
+        lines.push(format!("model = {clean_path}"));
+        lines.push(format!("ctx-size = {eff_ctx}"));
+        lines.push(format!("n-gpu-layers = {gpu_layers}"));
+        lines.push("flash-attn = auto".to_string());
+        lines.push("cache-prompt = true".to_string());
+        if apply_a7 {
+            lines.push("cache-type-k = q8_0".to_string());
+            lines.push("cache-type-v = q8_0".to_string());
+        }
+        lines.push(String::new());
+    }
+
+    lines.join("\n")
+}
+
+/// Writes `<runtime_dir>/models-preset.ini` atomically in pure LF UTF-8 without BOM.
+pub fn write_router_models_preset_ini(
+    runtime_dir: &Path,
+    models: &[RouterPresetModelSpec],
+    hw_snap: &HardwareSnapshot,
+) -> Result<PathBuf, InferenceError> {
+    std::fs::create_dir_all(runtime_dir).map_err(|e| {
+        InferenceError::LlamaCppError(format!("Failed to create runtime dir: {e}"))
+    })?;
+    let ini_path = runtime_dir.join("models-preset.ini");
+    let tmp_path = runtime_dir.join("models-preset.ini.tmp");
+    let body = generate_router_models_preset_ini(models, hw_snap);
+    std::fs::write(&tmp_path, body.as_bytes()).map_err(|e| {
+        InferenceError::LlamaCppError(format!("Failed to write models-preset.ini.tmp: {e}"))
+    })?;
+    let _ = std::fs::remove_file(&ini_path);
+    std::fs::rename(&tmp_path, &ini_path).map_err(|e| {
+        InferenceError::LlamaCppError(format!("Failed to rename models-preset.ini: {e}"))
+    })?;
+    Ok(ini_path)
+}
+
+/// Builds deterministic CLI arguments for `llama-server b12969` Router Mode.
+#[must_use]
+pub fn build_router_mode_args(
+    preset_ini_path: &Path,
+    host: &str,
+    port: u16,
+    wddm_reserve_mb: u32,
+    parallel_slots: u32,
+    sleep_idle_secs: u32,
+) -> Vec<String> {
+    vec![
+        "--models-preset".to_string(),
+        strip_windows_unc_prefix(preset_ini_path),
+        "--models-max".to_string(),
+        "1".to_string(),
+        "--models-memory-margin".to_string(),
+        wddm_reserve_mb.to_string(),
+        "--sleep-idle-seconds".to_string(),
+        sleep_idle_secs.to_string(),
+        "--parallel".to_string(),
+        parallel_slots.max(DEFAULT_ROUTER_PARALLEL_SLOTS).to_string(),
+        "--host".to_string(),
+        host.to_string(),
+        "--port".to_string(),
+        port.to_string(),
+        "--jinja".to_string(),
+        "--flash-attn".to_string(),
+        "auto".to_string(),
+        "--cache-prompt".to_string(),
+    ]
+}
 
 /// Parses a KV cache quantization label (`f16`, `q8_0`, `q4_0`).
 #[must_use]
@@ -382,6 +510,7 @@ pub struct ManagedLlamaServer {
     inner: Arc<tokio::sync::Mutex<WarmServerInner>>,
     watchdog: Arc<Mutex<HardwareWatchdog>>,
     config: WarmServerConfig,
+    gpu_execution_lock: Arc<tokio::sync::Mutex<()>>,
 }
 
 impl ManagedLlamaServer {
@@ -392,7 +521,14 @@ impl ManagedLlamaServer {
             inner: Arc::new(tokio::sync::Mutex::new(WarmServerInner::new())),
             watchdog,
             config,
+            gpu_execution_lock: gpu_async_execution_lock(),
         }
+    }
+
+    /// Returns the shared async GPU serialization lock used to guard multi-model calls.
+    #[must_use]
+    pub fn async_gpu_lock(&self) -> Arc<tokio::sync::Mutex<()>> {
+        Arc::clone(&self.gpu_execution_lock)
     }
 
     /// Returns configured HTTP endpoint (`http://127.0.0.1:<port>`).
@@ -523,9 +659,105 @@ impl ManagedLlamaServer {
             );
         }
 
-        // 4. Spawn bounded child process (Stdio::null() stdin/stdout + drained stderr ring buffer)
-        let mut cmd = Command::new(&server_bin);
-        cmd.args(&plan.args)
+        // 4 & 5. Spawn bounded child process + wait for /health readiness
+        let _gpu_guard = self.gpu_execution_lock.lock().await;
+        self.spawn_and_wait_ready(
+            &mut guard,
+            &server_bin,
+            &plan.args,
+            Some(canonical_target),
+            model_slug,
+            requested_kv_sig,
+            plan.gpu_layers,
+            plan.context_size,
+            plan.cpu_fallback_active,
+        )
+        .await
+    }
+
+    /// Ensures `llama-server b12969` is running in Router Mode (`--models-preset`, `--models-max 1`)
+    /// for multi-model sequential execution within WDDM VRAM bounds.
+    pub async fn ensure_router_mode_ready(
+        &self,
+        runtime_dir: &Path,
+        models: &[RouterPresetModelSpec],
+        wddm_reserve_mb: u32,
+    ) -> Result<WarmServerStatus, InferenceError> {
+        let _gpu_guard = self.gpu_execution_lock.lock().await;
+        let snap = {
+            let wd = self
+                .watchdog
+                .lock()
+                .map_err(|_| InferenceError::OnnxError("Watchdog lock poisoned".to_string()))?;
+            wd.snapshot()
+        };
+        let ini_path = write_router_models_preset_ini(runtime_dir, models, &snap)?;
+        let router_sig = format!("router_mode:{}:{}", models.len(), wddm_reserve_mb);
+        let mut guard = self.inner.lock().await;
+
+        if let Some(child) = guard.child.as_mut() {
+            match child.try_wait() {
+                Ok(None) if guard.active_kv_signature.as_deref() == Some(&router_sig) => {
+                    let h = self.config.host.clone();
+                    let p = self.config.port;
+                    let healthy = tokio::task::spawn_blocking(move || probe_local_llama_server_health(&h, p))
+                        .await
+                        .unwrap_or(false);
+                    if healthy {
+                        guard.last_used = Instant::now();
+                        return Ok(self.snapshot_from_guard(&guard, true));
+                    }
+                    guard.kill_and_reap("router_unhealthy");
+                }
+                _ => {
+                    guard.kill_and_reap("router_reconfigure");
+                }
+            }
+        }
+
+        let server_bin = resolve_llama_server_binary().ok_or_else(|| {
+            InferenceError::LlamaCppError("llama-server binary not found on host".to_string())
+        })?;
+        let args = build_router_mode_args(
+            &ini_path,
+            &self.config.host,
+            self.config.port,
+            wddm_reserve_mb,
+            DEFAULT_ROUTER_PARALLEL_SLOTS,
+            self.config.idle_timeout_secs.max(60) as u32,
+        );
+        let cpu_only = snap.gpu_temp_c >= THERMAL_GUARD_CELSIUS
+            || snap.operational_zone == OperationalZone::Critical;
+        let max_ctx = models.iter().map(|m| m.ctx_size).max().unwrap_or(8_192);
+        self.spawn_and_wait_ready(
+            &mut guard,
+            &server_bin,
+            &args,
+            Some(ini_path),
+            "router-mode",
+            router_sig,
+            if cpu_only { 0 } else { 99 },
+            max_ctx,
+            cpu_only,
+        )
+        .await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn spawn_and_wait_ready(
+        &self,
+        guard: &mut WarmServerInner,
+        server_bin: &Path,
+        args: &[String],
+        active_path: Option<PathBuf>,
+        model_slug: &str,
+        kv_signature: String,
+        gpu_layers: u32,
+        context_size: u32,
+        cpu_fallback_active: bool,
+    ) -> Result<WarmServerStatus, InferenceError> {
+        let mut cmd = Command::new(server_bin);
+        cmd.args(args)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::piped());
@@ -566,16 +798,17 @@ impl ManagedLlamaServer {
 
         guard.child = Some(child);
         guard.job_guard = job_guard;
-        guard.active_model_path = Some(canonical_target);
+        guard.active_model_path = active_path;
         guard.active_model_slug = Some(model_slug.to_string());
-        guard.active_kv_signature = Some(requested_kv_sig);
-        guard.gpu_layers = plan.gpu_layers;
-        guard.context_size = plan.context_size;
-        guard.cpu_fallback_active = plan.cpu_fallback_active;
+        guard.active_kv_signature = Some(kv_signature);
+        guard.gpu_layers = gpu_layers;
+        guard.context_size = context_size;
+        guard.cpu_fallback_active = cpu_fallback_active;
         guard.stderr_tail = stderr_tail;
         guard.last_used = Instant::now();
 
-        // 5. Readiness loop checking child.try_wait() + HTTP /health
+        let host = self.config.host.clone();
+        let port = self.config.port;
         let deadline = Instant::now() + Duration::from_secs(self.config.startup_timeout_secs);
         loop {
             if let Some(child_ref) = guard.child.as_mut() {
@@ -607,10 +840,10 @@ impl ManagedLlamaServer {
                     "Warm llama-server ready on {} (model='{}', ngl={}, ctx={}).",
                     self.config.endpoint(),
                     model_slug,
-                    plan.gpu_layers,
-                    plan.context_size
+                    gpu_layers,
+                    context_size
                 );
-                return Ok(self.snapshot_from_guard(&guard, true));
+                return Ok(self.snapshot_from_guard(guard, true));
             }
 
             if Instant::now() >= deadline {
@@ -818,5 +1051,82 @@ mod tests {
         );
         assert!(auto_plan.args.windows(2).any(|w| w == ["--cache-type-k", "q8_0"]));
         assert!(auto_plan.args.windows(2).any(|w| w == ["--cache-type-v", "q8_0"]));
+    }
+
+    #[tokio::test]
+    async fn test_wave3_router_preset_ini_rule_a7_thermal_guard_and_async_gpu_lock() {
+        let mut snap_nominal = simulated_rtx2060m_snapshot();
+        snap_nominal.gpu_temp_c = 52.0;
+        snap_nominal.vram_total_mb = 6_144;
+        snap_nominal.operational_zone = OperationalZone::Nominal;
+
+        let specs = vec![
+            RouterPresetModelSpec {
+                alias: "qwen-coder-4b".to_string(),
+                model_path: PathBuf::from(r"\\?\Z:\models\qwen-coder-4b.gguf"),
+                ctx_size: 8_192,
+                cpu_only: false,
+            },
+            RouterPresetModelSpec {
+                alias: "cpu-slm-1b".to_string(),
+                model_path: PathBuf::from(r"Z:\models\cpu-slm.gguf"),
+                ctx_size: 4_096,
+                cpu_only: true,
+            },
+        ];
+
+        let ini_nominal = generate_router_models_preset_ini(&specs, &snap_nominal);
+        assert!(!ini_nominal.contains('\r'));
+        assert!(!ini_nominal.contains(r"\\?\"));
+        assert!(ini_nominal.contains("[qwen-coder-4b]"));
+        assert!(ini_nominal.contains("n-gpu-layers = 99"));
+        assert!(ini_nominal.contains("cache-type-k = q8_0"));
+        assert!(ini_nominal.contains("cache-type-v = q8_0"));
+        assert!(ini_nominal.contains("flash-attn = auto"));
+        assert!(ini_nominal.contains("cache-prompt = true"));
+        assert!(ini_nominal.contains("[cpu-slm-1b]\nmodel = Z:\\models\\cpu-slm.gguf\nctx-size = 4096\nn-gpu-layers = 0"));
+
+        // Thermal guard >= 75C MUST force n-gpu-layers = 0 even when cpu_only = false
+        let mut snap_hot = snap_nominal.clone();
+        snap_hot.gpu_temp_c = 76.5;
+        let ini_hot = generate_router_models_preset_ini(&specs, &snap_hot);
+        assert!(!ini_hot.contains("n-gpu-layers = 99"));
+        assert!(ini_hot.contains("n-gpu-layers = 0"));
+
+        // Router mode args verification
+        let args = build_router_mode_args(
+            Path::new(r"\\?\Z:\data\runtime\models-preset.ini"),
+            "127.0.0.1",
+            8080,
+            850,
+            3,
+            300,
+        );
+        assert!(args.windows(2).any(|w| w == ["--models-max", "1"]));
+        assert!(args.windows(2).any(|w| w == ["--models-memory-margin", "850"]));
+        assert!(args.windows(2).any(|w| w == ["--sleep-idle-seconds", "300"]));
+        assert!(args.windows(2).any(|w| w == ["--parallel", "3"]));
+        assert!(!args.iter().any(|a| a.contains(r"\\?\")));
+
+        // Verify 3 concurrent tasks serialize strictly under gpu_async_execution_lock
+        let active = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let max_concurrent = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let mut handles = Vec::new();
+        for _ in 0..3 {
+            let lock = gpu_async_execution_lock();
+            let active_c = Arc::clone(&active);
+            let max_c = Arc::clone(&max_concurrent);
+            handles.push(tokio::spawn(async move {
+                let _g = lock.lock().await;
+                let now = active_c.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+                max_c.fetch_max(now, std::sync::atomic::Ordering::SeqCst);
+                tokio::time::sleep(Duration::from_millis(20)).await;
+                active_c.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+            }));
+        }
+        for h in handles {
+            h.await.unwrap();
+        }
+        assert_eq!(max_concurrent.load(std::sync::atomic::Ordering::SeqCst), 1);
     }
 }

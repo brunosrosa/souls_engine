@@ -82,10 +82,11 @@ pub use vision_ephemeral::{
     EPHEMERAL_VLM_MAX_TEMP_C, EPHEMERAL_VLM_MAX_VRAM_USED_MB,
 };
 pub use warm_server::{
-    compute_warm_server_plan, compute_warm_server_plan_with_alias,
-    compute_warm_server_plan_with_config, parse_kv_cache_type, probe_local_llama_server_health,
-    strip_windows_unc_prefix, ManagedLlamaServer, WarmServerConfig, WarmServerLaunchPlan,
-    WarmServerStatus,
+    build_router_mode_args, compute_warm_server_plan, compute_warm_server_plan_with_alias,
+    compute_warm_server_plan_with_config, generate_router_models_preset_ini,
+    gpu_async_execution_lock, parse_kv_cache_type, probe_local_llama_server_health,
+    strip_windows_unc_prefix, write_router_models_preset_ini, ManagedLlamaServer,
+    RouterPresetModelSpec, WarmServerConfig, WarmServerLaunchPlan, WarmServerStatus,
 };
 pub use souls_protocol::{
     DynamicReasoningRecommendation, ProviderReasoningPayloads, ReasoningEffortLevel,
