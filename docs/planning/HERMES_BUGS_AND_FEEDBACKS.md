@@ -1101,6 +1101,26 @@ Auditoria e blindagem final de consumo em repouso (`idle`), governança de recur
 4. **Validação ao vivo de modos secundários:** MoA `Dual-Silicon` e `Sequencial` (Router Mode) em GPU/CPU reais, **Rota B (Apps Script Bridge)** implantada em conta Google real e **TomTom Live** com API key gratuita real foram validados por testes automatizados/mock, restando ensaio de campo opcional em uso diário.
 5. **Dívidas pré-`v1.0` preservadas:** calibração ao vivo `A4`/`A8` (`souls_arena.exe`) em GPU 100% ociosa (`< 25%` util) e evolução futura acima do `llama.cpp b12969` quando o upstream corrigir o travamento `-fa auto` na Turing RTX 2060m e adicionar suporte às arquiteturas customizadas/fork (`dspark-32K`, `aion`, `dory`).
 
+---
+
+## ENSAIO EMPÍRICO DEEP / TIER 2 — `QWEN4-35B-A3B` (`llama.cpp b12969` vs `Strata v0.2.32`) & ALERTAS DE SILÍCIO (`2026-12-15`)
+
+* **Motivação & Hardware Real Medido:** Avaliar execução local particionada (VRAM + RAM DDR4 + NVMe PLE) de um MoE esparso de 35B (`3B` ativos/token) na Máquina de Referência (**Intel Core i9-9980HK 8C/16T AVX2**, **32 GB DDR4-2667** medidos em `~20,4 GB/s` / `10,14 tok/s` em 3B Q4_K_M CPU, **RTX 2060m 6 GB `sm_75`** / teto WDDM `5.294 MiB`, **PCIe 3.0 x8**, **Samsung PM981 NVMe** em `C:` NTFS).
+* **Artefatos Validados Byte-a-Byte em `C:\Users\rosas\llm_local_models\tier_2_background_ram\qwen4-35b-a3b-gsq-rco-iq3-xxs-abliterated\`:**
+  * `Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-abliterated-00001-of-00002.gguf` (`15.537.914.144` bytes / `14,47 GiB`);
+  * `ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf` (`21.760.487.616` bytes / `20,27 GiB`) + hard link NTFS de 0 bytes `-00002-of-00002.gguf`;
+  * `Strata CLI v0.2.32` (`build 0.1.82` + engine `0.1.81 windows-x86_64-cuda-cuda13`, 100% headless via `--no-tui`, `download.gb = 0` reaproveitando o GGUF local in-place).
+* **Placar Medido a Frio (`reused=0`, `-c 32768`, `6` threads CPU, `KV int8/q8_0`):**
+  * **`llama.cpp` b12969 (`--n-cpu-moe 40`, sem MTP):** VRAM `3.609–3.688 MiB` (`2.268 MiB` livres), RAM `15,62 GB`, GPU `58,0 °C` (`27,4 W`), decode curto mediana **`9,28 tok/s`** (`TTFT` `2,14 s` após `117,85 s` no 1º turno), `thinking=low` `9,26 tok/s`, Tool Call `10,4 tok/s` PASS, `4,3K` PT-BR prefill `201,3 tok/s` / decode `10,29 tok/s` PASS, `15,1K` PT-BR prefill `226,8 tok/s` / decode `9,83 tok/s` PASS, non-refusal `0%`.
+  * **`Strata v0.2.32` (`STRATA_BF16_TC=1`, `STRATA_RESIDENT_HEADROOM_GIB=3`, `--mtp on`):** VRAM `4.823–4.876 MiB` (`1.080 MiB` livres), RAM `11,82 GB` (`arena_mib = 11.353`, `3,18 MB` totais lidos de disco), GPU `58,9 °C` (`38,9–49,3 W`), decode curto mediana **`25,3 tok/s`** (**`2,73×`** sobre `llama.cpp`; hit rate cache adaptativo na VRAM **`65%–72%`**, `drafts_accepted = 40/108`), `TTFT` `2,02 s` (`2,47 s` no 1º turno), `thinking=low` `23,8 tok/s`, Tool Call `20,6 tok/s` PASS, `4,3K` PT-BR prefill `215,1 tok/s` / decode `21,1 tok/s` PASS, `15,1K` PT-BR prefill `236,9 tok/s` / decode `23,0 tok/s` PASS, non-refusal `0%`.
+* **5 Alertas & Bugs de Infraestrutura Capturados (Endereçados em `ADR-039` / `v0.9.90`):**
+  1. **`STRATA_RESIDENT_HEADROOM_GIB=3` vs. Default `10 GiB`:** Sem esse ajuste em 32 GB RAM, o Strata reduziu `arena_mib` para `7.301 MiB` e leu `~35%` dos experts do disco (`file_blobs: 105`). Exige gate estrito **`ram_free >= 14.000 MiB`** antes da subida.
+  2. **Cold Page-Fault `mmap` no `llama.cpp`:** 1º turno após boot levou **`117,85 s`** paginando experts sob demanda (`--lazy-mode auto` requer `mmap`).
+  3. **Spillover PCIe & MTP no `llama.cpp` b12969:** `--n-cpu-moe 36` estourou VRAM (`5.623 MiB`, `333 MiB` livres ➔ `3,25–7,41 tok/s`); `--spec-type draft-mtp` com `--n-cpu-moe 40` aceitou `31,7%` e reduziu decode para `6,06–6,50 tok/s`.
+  4. **Exaustão de `max_tokens` com `thinking` Ativo:** `max_tokens=512` com `reasoning_effort=low` esgotou os 512 tokens dentro de `reasoning` (`content=""`) nos dois motores ➔ impor **`min_max_tokens >= 2048`** quando `reasoning_effort != off`.
+  5. **Gap pré-existente em `scanner.rs` / `hermes_link.rs` (`souls_llm_local_arena`):** Ainda não filtra shards `*-00002-of-0000N.gguf` / `ngram/` nem lê `extra_shards` do manifesto — **`souls_arena sync` deve aguardar a Fase 1 da `v0.9.90`** para não registrar o PLE como modelo duplicado.
+* **Desdobramento Formal:** Criado [ADR-039](file:///Z:/souls_engine/docs/decisions/adrs/ADR-039-Taxonomia-Semantica-ModelClass-Dual-Engine-Strata-e-Deep-Hibrido.md) e Milestone **`v0.9.90`** (nova taxonomia `Pulse ➔ Utility ➔ Live ➔ Deep ➔ Frontier`, `Strata` confinado em `<data_dir>/runtime/strata`, `GpuLeaseController`, `Engine Canary Gate` e Crítico Offline no Catnap).
+
 
 
 

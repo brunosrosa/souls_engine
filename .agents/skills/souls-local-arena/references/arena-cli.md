@@ -49,9 +49,15 @@ Para VLM:
 }
 ```
 
-O scanner lê `model_id`, `tier`, `parameters`, `quantization`, `has_mmproj`, `mmproj_filename`. Valores de `tier`: `0`, `0.5`, `1`, `2`, `3`, `4`. Com `has_mmproj: true` ele usa `mmproj_filename` em vez do fallback de buscar um sidecar no diretório.
+O scanner lê `model_id`, `class` (`pulse`/`utility`/`live`/`deep`/`frontier`) + `tier`/`legacy_tier`, `parameters`, `quantization`, `modalities`, `has_mmproj`, `mmproj_filename`, `extra_shards` (`ADR-039`). Valores legados de `tier`: `0`, `0.5`, `1`, `2`, `3`, `4`. Com `has_mmproj: true` ele usa `mmproj_filename` em vez do fallback de buscar um sidecar no diretório.
 
-**Taxonomia de tiers:** `0` bootstrap CPU (<350 MB, 0 VRAM); `0.5` sensor epistêmico CPU (360M–2B); `1` master/agentes na dGPU (limitado em runtime por `/health.hardware.vram_usable_mb`); `2` MoE pesado em RAM; `3` VLM com `--mmproj`; `4` drafters especulativos (α ≥ 55%).
+**Taxonomia Canônica (`ADR-039` -> `v0.9.90`, com aliases legados):**
+- `pulse` (ex-`0`/`0.5`): CPU AVX2 `<= 1B`, `0 MB VRAM`, `< 50 ms` (triagem, classificação, probes).
+- `utility` (`1B–2.5B`): CPU AVX2 ou GPU leve, tarefas determinísticas em rajada (`BurstQuotaGuard`).
+- `live` (ex-`1`): `3B–8B` residente em dGPU (`ToolCapableGate`, motor padrão *on-the-fly* e sessões com handover).
+- `deep` (ex-`2`): `14B–40B+` Sparse-MoE híbrido VRAM+RAM+NVMe (`strata-cuda` / `llama-cuda`, `32K–128K ctx`, exclusivo na GPU; exige gate `ram_free >= 14.000 MiB` + `4–6` threads CPU).
+- `frontier`: APIs remotas Cloud Arena.
+- **Multimodal & Plugins:** visão é capacidade (`modalities: ["text","vision"]` + `mmproj` anexo, nunca um Tier isolado); drafters externos (`plugins/draft/`, ex-`4`) e sensores (`plugins/sensors/` `embed`/`audio` a `0 MB VRAM`) atuam como plugins acoplados.
 
 ## As 5 baterias
 
@@ -67,7 +73,7 @@ Ordem recomendada para uma leva nova: `Type 1` em todos → `Type 2` nos candida
 
 ## Hard links
 
-Origem `%USERPROFILE%\llm_local_models\<tier>\<modelo>\`, destino `%LOCALAPPDATA%\hermes\models\`. Mesmo volume → `os.link(src, dst)` (Python) ou `std::fs::hard_link` (Rust), 0 bytes adicionais. Nunca copie o GGUF. O scanner ignora arquivos com `mmproj` no nome como modelo primário, mas o sincronizador cria link para o projetor também.
+Origem `%USERPROFILE%\llm_local_models\<classe_ou_tier>\<modelo>\`, destino `%LOCALAPPDATA%\hermes\models\`. Mesmo volume → `os.link(src, dst)` (Python) ou `std::fs::hard_link` (Rust), 0 bytes adicionais. Nunca copie o GGUF. O scanner ignora arquivos com `mmproj` no nome como modelo primário, mas o sincronizador cria link para o projetor também. Para modelos `Deep` multi-shard com PLE/n-grama (`-00001-of-00002.gguf` + `ngram/*`), crie hard link de 0 bytes para `-00002-of-00002.gguf` e aguarde o suporte a `extra_shards` em `scanner.rs` (`v0.9.90` Fase 1) antes de executar `souls_arena sync`.
 
 ## Load-check (antes de qualquer bateria)
 

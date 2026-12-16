@@ -1,10 +1,10 @@
 # SOULS_ENGINE_ROADMAP_NEXT_DELIVERIES.md — Roadmap Canônico de Entregas & Evolução Rumo à v1.0
 
 > **STATUS DO DOCUMENTO:** CANÔNICO & VINCULANTE (DOCS-AS-GUARDRAILS)
-> **VERSÃO CONSOLIDADA:** v0.9.8+1 (Dezembro/2026 — Estabilização, Hotfix Hermes Desktop, Verdade Cloud Arena & Quitação `A4`/`A8`/`A6` Entregues; aberto para revisões `?studio=1` aba-a-aba) ➔ Próxima: **v0.9.9** (Primeiro Contato) ➔ Meta Final: v1.0.0 Real
+> **VERSÃO CONSOLIDADA:** v0.9.8+3 (Dezembro/2026 — Estabilização, Hotfix Hermes Desktop, Wave 1A/1B, Frota Unificada, MoA & 109 Tools MCP) ➔ Próxima trilha atômica: **`v0.9.90` (`ADR-039`) ➔ `v0.9.91` ➔ `v0.9.99` (`+1/+2/...`)** ➔ **`v1.0.0-rc`** ➔ **Meta Final: `v1.0.0 REAL`**
 > **ARQUITETURA:** 11 Crates Canônicas Bare-Metal (Rust/Tokio) • Loopback HTTP/SSE `127.0.0.1:9123`  
 > **SIMBIOSE:** Hermes Agent Desktop (Python 3.11) + Antigravity CLI + Web Dashboard SPA  
-> **SSOT DE DADOS:** `Z:\souls_engine\.souls_data\db\souls_memory.db` + `souls_anthropophagy.db` (FrankenSQLite STRICT WAL)
+> **SSOT DE DADOS:** Resolvido de forma agnóstica via `souls_core::paths` (`SOULS_DATA_DIR` ➔ dev `Z:\souls_engine\.souls_data\db\` ➔ prod `%LOCALAPPDATA%\SoulsEngine\data\db\`, contendo `souls_memory.db` + `souls_anthropophagy.db` em FrankenSQLite STRICT WAL)
 
 ---
 
@@ -49,7 +49,7 @@ flowchart TD
 ```
 
 ### As 6 Linhas Vermelhas (AGENTS.md)
-1. **Zero Desktop UI Local / Systray:** O binário `souls_server.exe` / `souls_engine.exe` é 100% headless. A observabilidade visual pertence ao Web Dashboard SPA servido na porta `9123`.
+1. **Zero Desktop UI no Daemon (Companion Desacoplado Permitido — `ADR-038`):** O binário `souls_server.exe` / `souls_engine.exe` é 100% headless. A observabilidade visual pertence ao Web Dashboard SPA servido na porta `9123` e integrado ao Hermes Agent. Por força do `ADR-038`, autoriza-se exclusivamente um **companion de bandeja desacoplado** em processo separado (`souls_launcher`), restrito a indicar status, abrir o painel web e iniciar/parar o daemon.
 2. **Nenhum Proxy L7 para o Chat Mestre:** O Hermes Agent resolve suas APIs de nuvem diretamente, preservando o *prefix caching*.
 3. **Nenhum Chaveamento Intradiálogo:** O ParetoBandit atua exclusivamente em subagentes (`delegate_task`) e tarefas de suporte (`auxiliary.*`).
 4. **Sem Poluição fora do Diretório Canônico de Dados:** No ambiente de desenvolvimento, reside em `Z:\souls_engine\.souls_data\`; em ambientes de produção/distribuição universal, resolve de forma agnóstica via `SOULS_DATA_DIR` (`%LOCALAPPDATA%\SoulsEngine\data\` no Windows, `~/.local/share/souls_engine/` no Linux, `~/Library/Application Support/SoulsEngine/` no macOS), sem nunca espalhar arquivos temporários soltos.
@@ -99,40 +99,74 @@ Até a consolidação da **Milestone v0.6.0**, todo o ciclo fundacional de infra
 | **Milestone v0.9.4** | **Souls Evolutive Harness (Cordis, Catnap, Tombstones & The Ralph Loop)** | **100% CONCLUÍDO** | **v0.9.4+2 Oficial (ADR-034 / `version = "0.9.4+2"` — Auditoria & Hardening Final):** Pinagem SHA-256 LF sobre os 4 arquivos `c1` sob `%LOCALAPPDATA%\hermes` (`AGENTS.md` + `SOUL.md` em `fail_closed`, `MEMORY.md` + `USER.md` em `watch` + botão `POST /api/v1/harness/pins/resign`), normalização estrita POSIX `/` e `SCRUB_ENV`; **Microkernel Reversível DeepSeek Cordis** (`c2`/`c5`/`c7`/`c8` em pilha LIFO `< 1 ms`, reativação 1-clique, `cordis_fibers.json`, coefeitos reativos e guarda Split-Brain em `drift_streak >= 3 || ema < 0.40`) com injeção *prefix-cache-safe* **contextual à intenção** via `/api/v1/harness/cues` em `prefetch()` e `route_subtask`; **Cognitive Catnap Protocol** (loop `45s` round-robin, idle `>= 180s` com `PassiveConnectionGuard` sem auto-contagem, GPU `<= 62.0°C` + histerese `+5.0°C` e `<= 68.0°C` CPU-light, preempção `< 1 ms`, `$0.00` padrão, *Quiet Hours* configurável, backoff isolado e `runmark.fingerprint`); **Tombstones Lógicos JIT** (`action="preview"` somente leitura por padrão, blindagem total de `STABLE` em varreduras automáticas, causalidade temporal anti-ciclo, parser `k: v` sem falsos positivos em `http://`/`2e:`, `LadybugDB` limpo ao restaurar); **Fecho de Loop & DX (`v0.9.4+2`)**: `telemetry_events` no DDL `STRICT`, `sub_agent(complete)` integrando `weevolve_ratings` + `telemetry_events` + `pareto_bandit_priors` (`-32013 ResourceNotFound` sem panic), `route_subtask` diferenciando `-32012 TokenBudgetExceeded` de `-32002 VramThermalThrottled`, **The Ralph Loop -> Quarentena & Chave Top-Level `"quarantine"`**, **96** ferramentas MCP (5 `harness_*` unificadas em `ops`) / **18** skills Switchboard, **19** tabelas `STRICT`, **13** rotas `/api/v1/harness/*`, UI zero-jargão e **Companion Systray Desacoplado** não-bloqueante (`souls_icon_gray.ico` quando parado + *takeover* limpo no atalho). |
 | **Milestone v0.9.5** | **Souls Anthropophagy, SAST Estático, Dossiê 360° & Alfândega Geral** | **100% CONCLUÍDO** | **v0.9.5 Oficial ([ADR-036](file:///Z:/souls_engine/docs/decisions/adrs/ADR-036-Souls-Anthropophagy-Motor-Engenharia-Reversa-e-Dossie-360.md)):** Motor nativo `souls_anthropophagy` com banco isolado `souls_anthropophagy.db` (**10** tabelas `STRICT` + FTS5 + **3** views), Radar GitHub ETag (`$0.00`), parser recursivo descendente SPDX bloqueando extração de código para `CopyleftViral` e `Restrictive`, **11** recortes canônicos (`CANONICAL_BLOB_TYPES`) + **4** sidecars SAST (`opengrep`, `biome`, `ruff`, `oxlint` sob `WindowsJobGuard`), Debate 3 Lentes + SGR 5 Blocos + Anti-Homogenização + Embargo, Matriz 7 slots + FinOps pré-voo, Catnap `anthropophagy_drift_check` (`$0.00`), **5** tools MCP (**104** canônicas = **8** Boot Nível 0 + **96** progressivas) / **19** skills Switchboard (`souls-anthropophagy`), **7º Pilar SPA (`Antropofagia Digital`)** com Super-Tabela, Triagem Relâmpago, Comparador e Dossiê 360° (8 abas) e **descomissionamento definitivo do `_donor/`**. |
 | **Milestone v0.9.6** | **Fundação Modo Produto, NTFS Agnóstico, LLM Wiki & Branding MCP** | **100% CONCLUÍDO** | **v0.9.6 Oficial ([ADR-038](file:///Z:/souls_engine/docs/decisions/adrs/ADR-038-Modo-Produto-Distribuicao-Universal-v1.md)):** Emendas constitucionais no `AGENTS.md`, `souls_core::paths` + gate 11/11 zero `Z:` em produção (`no_hardcoded_z_drive_gate`), suporte NTFS de primeira classe (`VACUUM INTO` + PRAGMAs adaptativos) e guarda anti-OneDrive para GGUFs; quitação de `BUG-001/002`, `A1–A3`, `A9` + Whisper-Quiet SSE; **LLM Wiki** em `Documentos\Souls Engine\LLM Wiki` (`souls_core::llm_wiki` com `SCHEMA.md`/`index.md`/`log.md` na raiz + Obsidian Bases `.base` + sync L3 `syntheses`/`daily`/`<!-- human-lock -->` + vínculo Hermes `WIKI_PATH` em `/api/v1/llm-wiki/*`); galeria pública com **8 personas** (incluindo **Finanças Pessoais** e **Patrimônio & Investimentos** com privacidade estrita); ícones oficiais embutidos via `include_bytes!` (MCP `serverInfo.icons` em base64, `/favicon.ico`, `/apple-touch-icon.png` e plugin Hermes). |
+| **Milestone v0.9.7** | **Silício Universal (`CUDA`/`Vulkan`/`CPU`), `llama.cpp` Auto & `v0.9.7+1`** | **100% CONCLUÍDO** | **v0.9.7 / v0.9.7+1:** Profiler DXGI + NVML + Registro (`CpuOnly` a `DedicatedHigh`), gerenciador automático de `llama.cpp` (CUDA 12 / Vulkan / CPU AVX2 + digest SHA-256 + anti-Zip-Slip + fallback automático), Starter Packs por faixa de hardware, separação `A5`, A/B `A7` (KV `q8_0/q8_0`), encoder PT-BR `A10` (`Qwen3-Embedding-0.6B-Q8_0` 0 MB VRAM), Alfândega de Pseudonimização Reversível (`105` tools MCP), e `HostResourceGovernor` com `0,0938%` CPU em repouso + `607` testes PASS e `0` warnings. |
+| **Milestone v0.9.8** | **Cara de Produto ("Monolith Noir"), Redesign Hermes-Native & Wave 1A/1B (`+1/+2`)** | **100% CONCLUÍDO** | **v0.9.8 / v0.9.8+1 / v0.9.8+2:** `DESIGN.md`, `souls-product-craft`, Dual-Mode `Essencial`/`Avançado`, área segura embarcada + hotfix CSS `.codicon-souls-ghost` no plugin Desktop, transparência Cloud Arena (`Gratuitos ($0)`, `Ofertas`, `ZDR`, `Raio-X do Score`, `Novos` e ordenação por uso real via `hermes_usage_ledger`), base `i18n.js` (`130+` chaves), fatiamento inicial JS em 5 módulos, overlay `?studio=1`, paleta semântica Wave 1A e Google 3-rotas Plug-and-Play sem CASA + tráfego 2 camadas Wave 1B (**109** ferramentas MCP), plano multi-gateway (`HERMES_GATEWAY_UNIFICATION_PLAN.md`) e quitação empírica `A4`/`A8`/`A6`. |
 
-### 2.2 Inventário de Ativos Consolidados na `v0.9.6`
+### 2.2 Inventário de Ativos Consolidados na `v0.9.8+2`
 * **Topologia de Crates:** 11 Crates canônicas estritamente sincronizadas via `[workspace.dependencies]` (`_donor/` removido permanentemente).
-* **Catálogo MCP:** **104** Ferramentas canônicas (**8** Boot Nível 0 com `tool_dispatch` + **96** sob revelação progressiva) divididas nos namespaces (`code.*`, `context.*`, `memory.*`, `think.*`, `ops.*`, `sys.*`, `research.*`, `google.*`, `inbox.*`, `ui.*`, `harness_*`, `anthropophagy.*`).
-* **Persistência & Skills:** **20** tabelas `STRICT` em `souls_memory.db` + **10** tabelas `STRICT` em `souls_anthropophagy.db`, **19** skills canônicas no Switchboard (`23` diretórios de skills em `.agents/skills/` sincronizáveis via `tools/sync_skills.ps1`) e sub-perfis Hermes sincronizados em PT-BR (`default`, `financas`, `hiperfocos`, `saude`).
+* **Catálogo MCP:** **109** Ferramentas canônicas (**8** Boot Nível 0 com `tool_dispatch` + **101** sob revelação progressiva) divididas nos namespaces (`code.*`, `context.*`, `memory.*`, `think.*`, `ops.*`, `sys.*`, `research.*`, `google.*`, `inbox.*`, `ui.*`, `harness_*`, `anthropophagy.*`).
+* **Persistência, Silício & UI:** **20** tabelas `STRICT` em `souls_memory.db` + **10** tabelas `STRICT` em `souls_anthropophagy.db`, **19** skills canônicas no Switchboard (`23` diretórios em `.agents/skills/`), **57** arquivos em `crates/souls_server/src/templates/`, Profiler 2.0 (DXGI + NVML + CPU AVX2 + `llama.cpp` auto), Google 3-rotas sem CASA (Wave 1B), `souls_core::paths` (gate zero `Z:` em Rust), LLM Wiki e sub-perfis Hermes sincronizados em PT-BR (`default`, `financas`, `hiperfocos`, `saude`).
 * **Binários de Produção:** `souls_server.exe` / `souls_engine.exe` / `souls_arena.exe` compilados em release MSVC, com gateway OpenAI `/v1/*` + `/mcp` + `/api/v1/harness/*` + `/api/v1/anthropophagy/*` operando em `127.0.0.1:9123` (`Nominal`).
 
 ---
 
-## 3. MATRIZ DE DEMANDAS, SCRATCHPAD & ANÁLISE DE GAPS
+## 3. MATRIZ DE DEMANDAS, SCRATCHPAD, AUDITORIA & ANÁLISE DE GAPS
 
-Cruzamento do draft [`docs/reference/lembretes.txt`](file:///Z:/souls_engine/docs/reference/lembretes.txt) e dos documentos de pesquisa com o estado do repositório:
+Cruzamento do draft [`docs/reference/lembretes.txt`](file:///Z:/souls_engine/docs/reference/lembretes.txt), dos documentos de pesquisa e da **Auditoria Empírica Pré-v0.9.9x (2026-12-15)** sobre o código real das 11 crates e a instalação viva do Hermes Agent:
 
-| Item do Lembrete | Descrição Sintética | Estado Atual | Destino no Roadmap & Referência |
+| Item do Lembrete / Auditoria | Descrição Sintética | Estado Real no Código (`v0.9.8+2`) | Destino Atômico & Referência |
 | :--- | :--- | :---: | :--- |
-| **#1 Refatoração de UI** | Quebrar monólito HTML em módulos para manutenção ágil | **JÁ REALIZADO (v0.5.0)** | Concluído via ADR-012 (25 parciais atômicos sob `templates/`). |
-| **#2 Revisão de Deps Rust** | Unificar versões e auditar flags de compilação | **JÁ REALIZADO (v0.5.0)** | Concluído via SSOT em `[workspace.dependencies]`. |
-| **#3 Skills Hub & Forge** | Visualização, descoberta, busca em APIs e criação agêntica local de skills | **CONCLUÍDO (v0.6.0)** | Concluído em `souls_server`: 4 sub-abas, índice RAM 101k+, Auto-Fix seguro, Pausar/Excluir com backup e Estúdio Forge. |
-| **#4 Perfis do Hermes** | Inspecionar/editar `AGENTS.md`, `SOUL.md` e configs dos perfis no Dashboard | **CONCLUÍDO (v0.6.0)** | Concluído em `souls_server`: Aba `🎭 Personas`, Guardião de Privacidade & Coerência em 1 clique, Bancada Dupla, Estúdio Criar/Clonar e Comparador Myers Diff. |
-| **#5 Deep Research Engine** | Capability/Tool base de pesquisa profunda em árvore com síntese e fontes | **GAP IDENTIFICADO** | **Milestone v0.7.0** ➔ Ref.: [Deep Research para o Ecossistema Hermes Agent e Souls Engine.md](file:///Z:/souls_engine/docs/reference/Deep%20Research%20para%20o%20Ecossistema%20Hermes%20Agent%20e%20Souls%20Engine.md). |
-| **#6 Gateway Cloud Multi-Provedor** | Universalizar despacho de subagentes para além de OpenAI/Claude/Gemini | **GAP IDENTIFICADO** | **Milestone v0.7.0** (DeepSeek API, Groq, Together, Bedrock). |
-| **#13 Precision Dark UI & SVG Icons** | Purga de 3.070 inline styles, ícones SVG, gavetas de simuladores e eliminação de hardware fixo na UI | **CONCLUÍDO (v0.9.1)** | **Milestone v0.9.1** (Maturidade Visual, Design System Canônico, Auto-Save 400ms & Zero Layout Shift). |
-| **#12 Google Personal & Life Hub** | Workspace (Gmail/Agenda/Docs/Sheets), Gemini Notebooks UI no Dashboard, Tasks/Quick Capture, Contacts, Routes v2 e Gems | **CONCLUÍDO (v0.9.2)** | **Milestone v0.9.2** ➔ Concluído (ADR-030, 80 MCP tools, BMAD Agent Inbox com Myers Diff & Gravity Lock, Google Life Hub & Gemini Notebooks UI). |
-| **#11 Percepção Multimodal Híbrida** | AXTree O(1) + On-Demand Snapshots (Canvas/Figma) + Áudio Soberano Local na CPU i9 (0 MB VRAM) | **CONCLUÍDO (v0.9.3)** | **Milestone v0.9.3** ➔ Concluído (ADR-033, 91 MCP tools, 17ª skill `souls-multimodal-perception`, `ui_inspect`/`ui_interact`/`ui_diff`/`ui_snapshot` com SoM + SHA-256 + `EphemeralVisionRunner` sob Watchdog NVML, Áudio CPU `0 MB VRAM` PCOMP/SenseVoice/Prosódia/Kokoro->Piper->SAPI, Gateway OpenAI `/v1/audio/*`, Rapport Polivagal EMA $\alpha=0.15$ em `prefetch()`, Hermes Voice Customs e sub-aba Cockpit **Voz & Visão Híbrida**). |
-| **#10 Souls Evolutive Harness** | Auto-evolução contínua, Cordis Microkernel, 8 componentes (`c1`–`c8`) e Catnap Protocol | **CONCLUÍDO (v0.9.4)** | **Milestone v0.9.4** ➔ Concluído ([ADR-034](file:///Z:/souls_engine/docs/decisions/adrs/ADR-034-Souls-Evolutive-Harness-Cordis-Catnap-Tombstone-e-Ralph-Loop.md), **96** MCP tools, **18** Switchboard skills, **19** tabelas STRICT, sub-aba **Auto-Evolução & Aprendizado**). |
-| **#8 Souls Anthropophagy** | Radar GitHub, 11 recortes + SAST estático, Dossiê 360°, 80+ colunas na Super-Tabela SPA & Firewall SPDX | **CONCLUÍDO (v0.9.5)** | **Milestone v0.9.5** ➔ Concluído ([ADR-036](file:///Z:/souls_engine/docs/decisions/adrs/ADR-036-Souls-Anthropophagy-Motor-Engenharia-Reversa-e-Dossie-360.md), **104** MCP tools, **19** Switchboard skills, **10** tabelas `STRICT` em `souls_anthropophagy.db` e **7º Pilar SPA `Antropofagia Digital`**). |
-| **#14 Revisões & Refinamentos** | Baterias de testes integrados, correções de feedback real, refinamentos de UX e novas funcionalidades pré-v1 | **BACKLOG ATIVO** | **Milestones v0.9.6 a v0.9.9** (Ciclo de Estabilização & Hardening Contínuo). |
-| **#9 Universal Installer & Hardware Adaptability** | Instalador zero-atrito, piso mínimo na 2060m adaptável a qualquer hardware | **GAP IDENTIFICADO** | **Milestone v1.0.0** (Universal Installer & Release Oficial). |
+| **#1 Refatoração de UI** | Quebrar monólito HTML/JS/CSS em módulos para manutenção ágil | **PARCIAL (Fase 1 v0.5.0; nova escala)** | `templates/` tem 57 parciais, mas surgiram novos mini-monólitos (`styles.css` 409 KB, `local_models.js` 215 KB, `google_hub.js` 156 KB, `settings.js` 138 KB, `main.rs` 426 KB) ➔ Fatiamento cirúrgico em **`v0.9.93`**. |
+| **#2 Revisão de Deps Rust** | Unificar versões, podar excessos e auditar segurança/tamanho | **PARCIAL (SSOT v0.5.0; falta poda)** | `[workspace.dependencies]` ativo, mas `tiktoken` (ADR-011) segue vivo, `lopdf` duplicado, `tokio/full` global, `Cargo.lock` com múltiplos `hashbrown`/`base64`/`syn`, `strip = "none"` (binário 173 MB) e falta `cargo audit`/`deny` ➔ **`v0.9.93`**. |
+| **#3 Skills Hub & Forge** | Visualização, descoberta, busca em APIs e criação agêntica local de skills | **CONCLUÍDO (v0.6.0 / v0.9.4)** | `skills_hub.rs` (165 KB), 101k+ RAM, Quarentena, Ralph Loop e Forge; extensão futura com `hermes skills tap` e Portable Agent Plugins v1. |
+| **#4 Perfis Hermes (`SOUL.md` vs `AGENTS.md`)** | Inspecionar/editar identidade e configs dos perfis + contratos de projeto no Dashboard | **PARCIAL (GAP `c1` / `AGENTS.md`)** | `personas_hub.rs` gerencia `SOUL.md`, `config.yaml`, `profile.yaml` e `MEMORY/USER.md` RO. **Falta:** re-assinatura `c1` (`pins/resign`) integrada ao salvar `SOUL.md` + Inspetor/Editor separado de `AGENTS.md` de Workspaces ➔ **`v0.9.92`**. |
+| **#5 Deep Research Engine** | Capability/Tool base de pesquisa profunda em árvore com síntese e fontes | **CONCLUÍDO c/ GAP DE PUSH** | `research_hub.rs` + Tier 0 BM25 + Tier 1 MinionS + 5 sub-abas entregues (`v0.7.x`), mas execução ainda é *Pull-only* (`claim_queued_mission`) ➔ Disparador ativo **Push 1-clique** em **`v0.9.95`**. |
+| **#6 Gateway Cloud Multi-Provedor** | Universalizar subagentes e Cloud Arena além de Nous/OpenRouter | **PARCIAL (16 ativos; plano p/ 35+)** | Fallback Chains e Cloud Arena 2.0 prontos, mas schema ainda usa colunas rígidas `nous_*`/`or_*` e não lê assinaturas `$0` marginais do Hermes (`openai-codex`, `google` AI Ultra, `xai-oauth`, etc.) ➔ **`v0.9.94`**. |
+| **#7 / #12 Google Universe & Life Hub** | Workspace, Gemini Notebooks, Tasks/Obsidian, Routes v2, Apps Script, MinionS & 3 Rotas | **QUASE CONCLUÍDO (Wave 1B)** | 109 MCP tools, Pulse 24/7, BMAD Inbox e 3 Rotas Plug-and-Play sem CASA entregues ➔ Falta validação E2E real com conta Google autenticada nas 3 rotas ➔ **`v0.9.92`**. |
+| **#8 / #10 Souls Evolutive Harness** | Google Harness², Cordis Microkernel, `c1`–`c8`, Catnap e Tombstones | **CONCLUÍDO (v0.9.4 — ADR-034)** | Núcleo completo operacional (96+ tools, 19 tabelas `STRICT`, Catnap `<1ms`, Cordis LIFO); itens de 2ª ordem (AutoScientists/ELO Bradley-Terry, Logit Probing `<150µs`, RLM Rust) na trilha `v1.1+`. |
+| **#9 Versão Universal, Hardware Adaptável & Instalador** | Piso 16 GB RAM, CUDA/Vulkan/CPU, instalador zero-atrito e onboarding | **EM ANDAMENTO (`v0.9.6–v0.9.8` ok)** | `paths`, NTFS, Profiler DXGI/NVML/llama.cpp e Monolith Noir prontos. **Falta:** `souls_engine_setup.iss` (ainda na `v0.9.5` com `Z:\`), Hermes 1-clique e Onboarding "WOW" ➔ **`v0.9.98`–`v1.0.0`**. |
+| **#11 Souls Anthropophagy** | Blobs ➔ Essências ➔ Enxame ➔ Tabela 85+ cols ➔ **Deep Analysis ➔ Evolução Contínua** | **FASE 1 PRONTA; FASE 2 AUSENTE** | `v0.9.5` (`ADR-036`) entregou `souls_anthropophagy.db` (77 cols em `solutions` / 95+ na Super-Tabela), SPDX, 4 SAST, Debate e Dossiê 360°. **Falta:** pipeline **"Deep Analysis de Evolução"** (gerar Pacote SDD / Fibra Cordis / Skill candidata para evoluir o harness) ➔ **`v0.9.96`** (+ SAST 174 MB sob demanda em **`v0.9.93`**). |
+| **#13 Precision Dark UI & SVG Icons** | Purga de inline styles, OKLCH, ícones SVG, Dual-Mode & 23 superfícies | **CONCLUÍDO (v0.9.1 / v0.9.8)** | Monolith Noir Vivo consolidado; fechar pinos finais `?studio=1` em `UX_AUDIT_MATRIX.md` ➔ **`v0.9.92`**. |
+| **#14 Revisões, Hardening & Pré-RC** | VM limpa Windows 11, Soak Test multi-dia e hotfixes de estabilidade | **PLANEJADO** | Alfândega Geral Pré-RC com trilha `v0.9.99+1/+2/...` antes de `v1.0.0-rc` ➔ **`v0.9.99`**. |
+| **#15 Hermes SDK, Limpeza & Plugin Unificado `souls-engine`** | Auditar SDK, criar skill `hermes-sdk`, limpar plugins legados/quebrados e unificar pacote | **GAP IDENTIFICADO** | Limpar `solstice/`, bug do `install_hermes_plugins.ps1` (`Z:\` + `desktop-plugins/hermes_memory_souls/`), branding/copy v2 sem jargão, pacote unificado `plugins/souls-engine/` (`desktop/plugin.js`) e certificação `hermes plugins validate/doctor` ➔ **`v0.9.91`**. |
+| **#16 Leitor Visual da LLM Wiki** | Navegador humano das notas `wiki/` no Dashboard (complementar ao `memory-wiki`) | **GAP IDENTIFICADO** | Hoje o Souls só provisiona/sincroniza `Documentos\Souls Engine\LLM Wiki`, sem leitor visual; `memory-wiki` lê sessões `state.db` (complementar) ➔ Sub-aba **"Meu Conhecimento (Wiki)"** em **`v0.9.92`**. |
+| **#17 Simbiose Profunda via SDK** | `DelegationProvider` no `delegate_task`, Ponte Mobile e `ContextEngine` spike | **GAP IDENTIFICADO** | Plugue direto do ParetoBandit no `delegate_task`, eventos BMAD/Pulse no `hermes-mobile-app-connector` e spike de `ctx.register_context_engine()` ➔ **`v0.9.95`**. |
+| **#18 Ecossistema Catálogo Hermes (3.068 Plugins)** | Triângulo *Adotar / Integrar / Antropofagizar* + recomendação BMAD 1-clique | **GAP IDENTIFICADO** | Índice RAM (Windows + Official-first + `Disclosure` + `removed.yaml`), aprovação BMAD 1-clique c/ `plugins_install_scan` e `requires_env` guiado, + feed no Radar de Antropofagia ➔ **`v0.9.96`**. |
+| **#19 Motor de Atuação Real na Tela (OS/GUI)** | Evoluir `ui_interact` de `hit_test` read-only para atuação real segura em apps Windows | **MEIA-VERDADE (Visão OK; Mãos 0%)** | `ui_inspect`/`ui_diff`/`ui_snapshot` estão prontos (`v0.9.3`), mas `ui_interact` hoje só faz `hit_test(x, y)`. Auditar `plugins/computer_use/cua` + UIA Patterns + freio BMAD + `Esc` ➔ **`v0.9.97`**. |
+| **#20 Dieta de Distribuição, Backup 1-Clique & Assinatura** | Enxugar instalador (`~350 MB` ➔ `<90 MB`), Backup/Restore `.zip` e SmartScreen | **GAP IDENTIFICADO** | `strip="symbols"` + SAST sob demanda (`v0.9.93`), Backup/Restore `.zip` (`v0.9.98`), assinatura digital SignPath/Azure + submissão ao catálogo oficial (`v1.0.0`). |
+| **#21 Taxonomia Semântica, Strata Dual-Engine & `Deep` Híbrido** | Substituir `Tier 0..4` por `Pulse → Utility → Live → Deep → Frontier`, suportar multi-shard/PLE, `Strata` headless em `<data_dir>/runtime/strata` e `Deep` no Catnap/Cerca/MoA | **ESPECIFICADO (`ADR-039` — Validado no Silício)** | `Qwen4-35B-A3B` medido a `25,3 tok/s` no `Strata v0.2.32` (`2,73×` sobre `llama.cpp`). Refatoração em 5 fases atômicas ➔ **`v0.9.90`**. |
+
+### 3.1 Decisões Arquiteturais Consolidadas na Auditoria Pré-v0.9.9x (2026-12-15)
+
+Estas seis decisões passam a vigorar como **Docs-as-Guardrails** para toda a trilha `v0.9.91` ➔ `v1.0.0`:
+
+1. **`memory-wiki` vs. LLM Wiki do Souls Engine (Camadas Complementares):** O plugin oficial `memory-wiki` do Hermes é um *retrovisor determinístico* (read-only sobre `state.db`, agrupando sessões por assunto e diários) e **não conflita** com o cofre destilado em `Documentos\Souls Engine\LLM Wiki`. Portanto, pode ser mantido opcionalmente pelo operador, enquanto o Souls Engine entregará seu próprio **Leitor Visual da LLM Wiki** (`v0.9.92`) para quem não utiliza Obsidian.
+2. **Empacotamento Unificado `souls-engine` (Unified Agent + Desktop Package):** O Hermes suporta nativamente pacotes unificados em `<home>/plugins/souls-engine/` contendo `plugin.yaml` v2, `__init__.py` (metade Python: `MemoryProvider`, `DelegationProvider`, hooks, `ctx.register_skill`) e `desktop/plugin.js` (reconciliado automaticamente para `desktop-plugins/souls-engine/` via `desktop_plugin_halves.py` com marcador `.hermes-package.json`). Por força da **Regra #3 do catálogo oficial do Hermes (*No self-updating code*)**, o plugin é uma ponte fina e **jamais contém código de auto-atualização próprio** — todo Auto-Update reside exclusivamente no binário nativo `souls_engine.exe` (`v0.9.98`).
+3. **Separação Estrita entre `SOUL.md` (Perfil) e `AGENTS.md` (Workspace):** Conforme o `prompt_builder.py` do Hermes Agent, `SOUL.md` é a identidade do perfil carregada de `HERMES_HOME/SOUL.md` e `profiles/<nome>/SOUL.md`, enquanto `AGENTS.md` (`AGENTS.override.md`) é contrato de projeto carregado dinamicamente da raiz Git até o `cwd` (e **nunca** de pastas de perfil). Assim, perfis de vida (`default`, `financas`, `hiperfocos`, `saude`) usam `SOUL.md` + `config.yaml` + `profile.yaml`; a **evolução contínua** opera nas camadas reversíveis `c2`–`c8` (Fibras Cordis em `prefetch()` preservando >95% de *prefix cache*, e Skills via Ralph Loop), sem mutar `c1` automaticamente.
+4. **Integração do Catálogo Hermes (3.068 Plugins) em 3 Camadas (*Triângulo de Decisão Estratégica*):**
+
+```mermaid
+flowchart TD
+    Cat["Catálogo Hermes (3.068 YAMLs c/ repo + SHA-40 + Disclosure)"]
+    Cat --> Radar["1. Feed do Radar da Antropofagia ($0.00)"]
+    Cat --> Index["2. Índice Vivo no Souls (Windows + Official-first)"]
+    Cat --> Prov["3. Descoberta Passiva de Model-Providers"]
+
+    Radar --> Tri{"Triângulo de Decisão (Dossiê 360° + SPDX)"}
+    Tri -->|"Conector periférico / SaaS"| Adopt["VIA A: ADOTAR — Não codar em Rust; indicar via BMAD 1-Clique"]
+    Tri -->|"Subsistema central / Auth / Mobile"| Bridge["VIA B: INTEGRAR — Ler credenciais e eventos (AI Ultra, Mobile, CUA)"]
+    Tri -->|"Núcleo bare-metal / latência / privacidade"| Cannib["VIA C: ANTROPOFAGIZAR — Deep Analysis SPDX -> Pacote SDD / Cordis"]
+```
+
+   * **Zero auto-instalação silenciosa:** por segurança Zero-Trust, agentes **nunca** instalam plugins sem consentimento. Propostas geram um cartão humano no BMAD Inbox (exibindo `tier`, `Disclosure`, `known_issues`, `capabilities` e `requires_env`), executam `hermes plugins install --no-enable` + `plugins_install_scan` + formulário guiado de credenciais e só então habilitam o plugin.
+5. **Motor de Atuação Real na Tela (`Olhos AXTree O(1) + Mãos Seguras`):** O `ui_interact` atual realiza apenas `hit_test(x, y)`. Na `v0.9.97`, uniremos os olhos baratos do Souls (`ui_inspect` LEAN + `ui_diff` + `ui_snapshot` SoM) a um atuador real — priorizando Windows UIA Patterns (`InvokePattern`/`ValuePattern`/`TogglePattern`, sem roubar o cursor) e integrando/auditando o driver nativo [`plugins/computer_use/cua`](file:///C:/Users/rosas/AppData/Local/hermes/hermes-agent/plugins/computer_use/cua/plugin.yaml) via `ctx.register_computer_use_provider()`, com trava BMAD em ações destrutivas e botão de pânico `Esc`.
+6. **Escala de Versionamento Atômico Pré-v1.0 (`v0.9.91` ➔ `v0.9.99` e `+1/+2/...`):** Mantém estrita precedência crescente em SemVer 2.0 (`AGENTS.md §8.6`), dividindo o que restava em 9 entregas atômicas independentes até `v1.0.0-rc` ➔ `v1.0.0 REAL`.
 
 ---
 
 ## 4. A TRILHA CANÔNICA RUMO À VERSÃO 1.0 REAL
 
-A jornada da versão 0.5.0 até a 1.0.0 é dividida em **Milestones Sequenciais**, integrando os estudos de pesquisa aprofundada:
+A jornada da versão 0.5.0 até a 1.0.0 é dividida em **Milestones Sequenciais Atômicas**, integrando os estudos de pesquisa aprofundada e a auditoria pré-v1.0:
 
 ```
 ┌──────────────────────────────────────────────────────────────────────────────────┐
@@ -178,15 +212,33 @@ A jornada da versão 0.5.0 até a 1.0.0 é dividida em **Milestones Sequenciais*
 ├───────────────┼──────────────────────────────────┼───────────────────────────────┤
 │ v0.9.6        │ Fundação Modo Produto            │ [CONCLUÍDO] ADR-038+Paths+NTFS│
 ├───────────────┼──────────────────────────────────┼───────────────────────────────┤
-│ v0.9.7        │ Silício Universal                │ CUDA/Vulkan/CPU + llama Auto  │
+│ v0.9.7 (+1)   │ Silício Universal & Governor     │ [CONCLUÍDO] CUDA/Vulkan/CPU+A10│
 ├───────────────┼──────────────────────────────────┼───────────────────────────────┤
-│ v0.9.8        │ Cara de Produto & 23 Telas       │ Hermes-Native + Matriz 4-Dim  │
+│ v0.9.8 (+1/+2)│ Cara de Produto, Wave 1A & 1B    │ [CONCLUÍDO] Monolith Noir+109T│
 ├───────────────┼──────────────────────────────────┼───────────────────────────────┤
-│ v0.9.9        │ Primeiro Contato ("WOW")         │ Installer .exe + Onboard LLM  │
+│ v0.9.90       │ Taxonomia + Strata + Deep Híbrido│ ADR-039: Pulse->Frontier+Lease│
 ├───────────────┼──────────────────────────────────┼───────────────────────────────┤
-│ v1.0.0-rc     │ Beta Pública & Soak Test         │ Multi-HW + Relatório Anônimo  │
+│ v0.9.91       │ Hermes SDK & Plugin `souls-engine`│ Skill + Limpeza + Pacote Único│
 ├───────────────┼──────────────────────────────────┼───────────────────────────────┤
-│ v1.0.0 REAL   │ Lançamento Oficial               │ Auto-Update, Assinatura & Docs│
+│ v0.9.92       │ Wiki UI, `c1`/AGENTS.md & QA     │ Leitor Wiki + Google Real E2E │
+├───────────────┼──────────────────────────────────┼───────────────────────────────┤
+│ v0.9.93       │ Dieta Rust, Deps & Fatiamento UI │ strip + SAST On-Demand + CSS  │
+├───────────────┼──────────────────────────────────┼───────────────────────────────┤
+│ v0.9.94       │ Unificação Multi-Gateway (35+)   │ `gateway_offerings` + Catálogo│
+├───────────────┼──────────────────────────────────┼───────────────────────────────┤
+│ v0.9.95       │ Simbiose SDK & Research Push     │ DelegationProvider + Mobile   │
+├───────────────┼──────────────────────────────────┼───────────────────────────────┤
+│ v0.9.96       │ Catálogo 3k + Antropofagia Fase 2│ BMAD 1-Clique + Deep Evolution│
+├───────────────┼──────────────────────────────────┼───────────────────────────────┤
+│ v0.9.97       │ Motor de Atuação Real na Tela    │ Windows UIA Patterns + CUA    │
+├───────────────┼──────────────────────────────────┼───────────────────────────────┤
+│ v0.9.98       │ Primeiro Contato ("WOW")         │ .exe Universal + Onboard + Bkp│
+├───────────────┼──────────────────────────────────┼───────────────────────────────┤
+│ v0.9.99 (+n)  │ Alfândega Pré-RC & VM Limpa      │ Hyper-V Win11 + Soak Test     │
+├───────────────┼──────────────────────────────────┼───────────────────────────────┤
+│ v1.0.0-rc     │ Beta Pública & Assinatura        │ Multi-HW + Relatório Anônimo  │
+├───────────────┼──────────────────────────────────┼───────────────────────────────┤
+│ v1.0.0 REAL   │ Lançamento Oficial               │ SmartScreen + Catálogo Hermes │
 └───────────────┴──────────────────────────────────┴───────────────────────────────┘
 ```
 
@@ -741,39 +793,180 @@ flowchart LR
 5. **Indicador Visual do `HostResourceGovernor`, Fix `last_task_at` & Calibrações `A4` / `A8` — Entregue (`v0.9.8`):**
    * Popover `PC livre` com explicação `(i)` do governador de recursos, normalização `last_task_at` (`i64` + ISO) e rubricas `A4` + telemetria `A8` implementadas e testadas em `souls_llm_local_arena` (`27/27`, compiladas em `souls_arena.exe 0.9.8`).
 6. **Fechamento Pré-v1.0 & Hotfix (`v0.9.8+1` — Entregue em 2026-12-14):**
-   * Hotfix CSS puro `.codicon-souls-ghost` no plugin do Hermes Desktop (eliminando crash React `removeChild`); correção estrita por gateway de modelos gratuitos (`1` Nous + `14` OpenRouter, `0` meta-roteadores) com toggle opcional para gateways sem chave; vitrine compacta `#cloud-spotlight-strip` (**Novos**, **Gratuitos ($0)**, **Promoções**) e ordenações **`Mais utilizados`** (`hermes_usage_ledger`) + **`Mais recentes`** (`released_at`); correção do fallback em `runtime_engine.rs`; quitação empírica na GPU de `A8` (`LFM3` `110,9 TPS`, `Hermes-3-3B` `78,3 TPS`) e `A4` (`Qwen3.5-4B-Coder` `42,0%` vs `Phi-4-Mini` `60,0%`) fixado em `b12144` (devido à regressão 76× de prefill do `b12969` em Turing `sm_75`); auditoria limpa de `A6` (`souls_anthropophagy` `31/31`, `0` warnings); plano [HERMES_GATEWAY_UNIFICATION_PLAN.md](file:///Z:/souls_engine/docs/planning/HERMES_GATEWAY_UNIFICATION_PLAN.md) para os 35 provedores do Hermes + `hermes model --refresh`. Trilha pronta para as revisões visuais `?studio=1` aba-a-aba do Arquiteto antes de iniciar `v0.9.9`.
+   * Hotfix CSS puro `.codicon-souls-ghost` no plugin do Hermes Desktop (eliminando crash React `removeChild`); correção estrita por gateway de modelos gratuitos (`1` Nous + `14` OpenRouter, `0` meta-roteadores) com toggle opcional para gateways sem chave; vitrine compacta `#cloud-spotlight-strip` (**Novos**, **Gratuitos ($0)**, **Promoções**) e ordenações **`Mais utilizados`** (`hermes_usage_ledger`) + **`Mais recentes`** (`released_at`); correção do fallback em `runtime_engine.rs`; quitação empírica na GPU de `A8` (`LFM3` `110,9 TPS`, `Hermes-3-3B` `78,3 TPS`) e `A4` (`Qwen3.5-4B-Coder` `42,0%` vs `Phi-4-Mini` `60,0%`) fixado em `b12144` (devido à regressão 76× de prefill do `b12969` em Turing `sm_75`); auditoria limpa de `A6` (`souls_anthropophagy` `31/31`, `0` warnings); plano [HERMES_GATEWAY_UNIFICATION_PLAN.md](file:///Z:/souls_engine/docs/planning/HERMES_GATEWAY_UNIFICATION_PLAN.md) para os 35 provedores do Hermes + `hermes model --refresh`.
+7. **Paleta Semântica Wave 1A & Google 3-Rotas Plug-and-Play Wave 1B (`v0.9.8+2` — Entregue em 2026-12-15):**
+   * Aplicação da paleta semântica de domínio no `DESIGN.md` / Dashboard (`Command Deck` e `Seu Dia`), além da entrega em `souls_protocol` / `souls_core` / `souls_server` das **3 Rotas Google Plug-and-Play sem CASA** (1-Clique Zero-CASA, Ponte Pessoal Apps Script 60s, Padrões Abertos `.ics`/CalDAV/IMAP), Tráfego & Deslocamento em 2 Camadas Gratuitas e YouTube, expandindo o catálogo MCP para **109 ferramentas canônicas**.
 
 ---
 
-### MILESTONE v0.9.9: PRIMEIRO CONTATO (INSTALADOR `.exe` + ONBOARDING "WOW")
+### MILESTONE v0.9.90: TAXONOMIA SEMÂNTICA (`PULSE ➔ FRONTIER`), DUAL-ENGINE `STRATA` & MODELO `DEEP` HÍBRIDO (`ADR-039`)
 
-**Meta para o usuário:** *"Baixei o instalador, dei dois cliques e em ~10–15 minutos estava conversando com a minha IA local."*
+**Meta para o usuário:** *"Entender de relance para que serve cada modelo local (`Pulso`, `Utilitário`, `Ao Vivo`, `Profundo`, `Fronteira`) sem jargão de Tiers quebrados e rodar modelos profundos de 35B+ 100% privados na minha máquina em 20–26 tok/s com 1 clique."*
 
-1. **Instalador `.exe` Universal (Inno Setup Refeito):**
+* **Base Empírica Validada no Silício (`2026-12-15`):** `Qwen4-35B-A3B GSQ-RCO-IQ3_XXS-abliterated` (`14,47 GiB` + PLE `Q8_0` `20,27 GiB` no NVMe) alcançou **`25,3 tok/s`** no `Strata v0.2.32` (`4,87 GB` VRAM, `11,8 GB` RAM com `STRATA_RESIDENT_HEADROOM_GIB=3`, `58,9 °C`, `23,0 tok/s` em `15,1K` tokens, `2,73×` mais rápido que `llama.cpp` b12969).
+* **Execução em 5 Fases Atômicas (Onda Transversal `ADR-039` / 1 Commit por Crate):**
+  1. **Fase 1 — Contratos, Runtime Inventory & Local Arena (`souls_protocol` ➔ `souls_llm_inventory` ➔ `souls_llm_local_arena`):**
+     * Introduzir `ModelClass` (`Pulse`, `Utility`, `Live`, `Deep`, `Frontier` com aliases legados `0..4`), `ModelModality`, `PluginRole` e `RuntimeEngineKind`.
+     * Confinar `Strata` headless em `<data_dir>/runtime/strata` (`STRATA_DATA_DIR` + `STRATA_NO_PATH=1`, fallback `%LOCALAPPDATA%\Strata`), detectar elegibilidade `Deep` (`RAM >= 24 GB`, GPU `>= 6 GB VRAM`, `>= 40 GB` livres) e estender `evaluate_runtime_ab_qualification` para o **Engine Canary Gate** (`update --check` / `update --yes` / `components rollback`).
+     * Atualizar `scanner.rs` + `hermes_link.rs` para `model_manifest.json` v2, pastas `01_pulse..04_deep` + `plugins/` (mantendo fallback às pastas `tier_*`), suporte multi-shard/PLE sem duplicação no catálogo, `EngineType::StrataCuda`, `Type 5` até `32K/64K` e `ALTER TABLE` aditivos em `vault.rs`.
+  2. **Fase 2 — Runtime Dual-Engine (`souls_inference_runtime`):**
+     * Implementar `GpuLeaseController` unificado (`None | LlamaCpp | Strata`) com `evict()` obrigatório na troca de motor, gate triplo (`vram_free >= 4.400 MiB`, `ram_free >= 14.000 MiB`, `gpu_temp < 75°C`), `STRATA_RESIDENT_HEADROOM_GIB` dinâmico, teto de `4–6` threads CPU, `idle_unload` (`180–300 s`) e aplicação automática de `sampling_profiles` + `min_max_tokens >= 2048` com `thinking`.
+  3. **Fase 3 — Roteamento, Catnap & Crítico Offline (`souls_core` ➔ `souls_model_router`):**
+     * Integrar `Deep` à Cerca Local (`local_only` para `finance`/`wealth` e LLM Wiki), `Utility` ao `BurstQuotaGuard` e `Live` ao `ToolCapableGate`; habilitar `Deep` como **Crítico Offline (`\$0,00`)** no `Cognitive Catnap` (Cordis + Ralph Loop) e disparador do `Engine Canary Gate`.
+  4. **Fase 4 — API REST, MoA & Interface Dual-Mode (`souls_server` + Templates SPA):**
+     * Expor `/api/v1/runtime/strata/{status,install,update,rollback}`, integrar `Deep` como **Árbitro Final** no `moa_local.rs` sequencial, e atualizar `local_models.{html,js}`, `fleet_strategy.js`, `settings.js`, `subagents.js` e `i18n.js` com agrupamento humano, badges de modalidade, botão 1-clique **"Ativar Motor Profundo (Strata)"** e comparador multi-motor no Modo Avançado (`100%` XSS-free).
+  5. **Fase 5 — Validação Real End-to-End no Silício:**
+     * `CARGO_INCREMENTAL=0`, `cargo test --workspace`, `cargo test -p souls_server -- --test-threads=1`, alternância ao vivo `Live ➔ Deep ➔ idle_unload ➔ Live` em `:9123` e slice real do Catnap com preempção `< 1 ms`.
+* **Gate de Pronto:** `souls_arena sync` + bateria real do `Qwen4-35B-A3B` (`--engine strata-cuda` e `--engine llama-cuda`) gravada no Vault + zero regressão no Modo Simples/Avançado.
+
+---
+
+### MILESTONE v0.9.91: HERMES SDK, SKILL `hermes-sdk`, LIMPEZA & PLUGIN UNIFICADO `souls-engine`
+
+**Meta para o usuário:** *"O Souls aparece dentro do Hermes Desktop como um produto oficial unificado, sem lixo legado, sem jargão técnico e compatível com múltiplos perfis."*
+
+1. **Estudo & Cristalização da Skill `hermes-sdk`:**
+   * Auditar a superfície oficial do Hermes instalado (`plugins/AGENTS.md`, `apps/docs/content/en/developer-guide/plugins/index.md`, `apps/desktop/src/sdk/`, `web/src/plugins/sdk.d.ts`) e destilar o conhecimento operacional em `.agents/skills/hermes-sdk/SKILL.md`.
+2. **Limpeza no Host & Correção de Provisionamento:**
+   * Remover restolhos inválidos no host (`plugins/solstice/` sem manifesto) e o duplicado errado em `desktop-plugins/hermes_memory_souls/`; revisar plugins não utilizados (`qqbot`, `weixin`, etc.); corrigir `tools/install_hermes_plugins.ps1` eliminando qualquer referência a `Z:\`.
+3. **Empacotamento Unificado `souls-engine` & Branding de Produto:**
+   * Unificar `hermes_dashboard_souls` e `hermes_memory_souls` em um pacote único `plugins/souls-engine/` (`plugin.yaml` v2 com `label`, `kind`, `manifest_version: 2`, `requires_hermes`, versão sincronizada, `README.md` de produto, ícones oficiais e copy humana zero-jargão) contendo `__init__.py` + `desktop/plugin.js` reconciliado nativamente via `desktop_plugin_halves.py`.
+   * Auditar compatibilidade multi-perfil e `plugins.isolation: host` (`hermes_home_key()`, `spawn_context_thread`, `get_secret`, zero auto-updater dentro do código do plugin em obediência à Regra #3 do catálogo oficial).
+* **Gate de Pronto:** `hermes plugins validate` e `hermes plugins doctor` 100% verdes para `souls-engine`.
+
+---
+
+### MILESTONE v0.9.92: LEITOR VISUAL DA LLM WIKI, CONTRATOS `SOUL.md`/`AGENTS.md` + `c1` & FECHAMENTO UX/GOOGLE REAL
+
+**Meta para o usuário:** *"Eu consigo ler e navegar toda a minha base de conhecimento aqui dentro mesmo sem Obsidian, editar regras sem travar o sistema e usar minha conta Google conectada de ponta a ponta."*
+
+1. **Sub-Aba "Meu Conhecimento (Wiki)" no Dashboard:**
+   * Leitor Markdown integrado ao cofre `Documentos\Souls Engine\LLM Wiki` (`index.md`, `log.md`, `wiki/{concepts,entities,syntheses,daily}/`) com busca instantânea, links `[[...]]` clicáveis, badge visual de proteção `<!-- human-lock -->` e botão opcional *"Abrir no Obsidian"* (complementar ao `memory-wiki` de sessões `state.db`).
+2. **Contratos `SOUL.md` vs. `AGENTS.md` & Re-Assinatura `c1`:**
+   * Manter `personas_hub.rs` focado em `SOUL.md` + `config.yaml` + `profile.yaml`, acoplando re-assinatura consciente do pino `c1` (`POST /api/v1/harness/pins/resign`) com Myers Diff antes de gravar `SOUL.md`.
+   * Adicionar **Inspetor/Editor de Contratos de Workspace** (separado de Personas) para visualizar e editar `AGENTS.md` / `AGENTS.override.md` dos projetos abertos, integrado ao pino `c1`.
+3. **Fechamento da Auditoria Visual `?studio=1` & Google Real E2E:**
+   * Encerrar pendências visuais das 23 superfícies em `docs/product/UX_AUDIT_MATRIX.md` e executar teste prático completo com conta Google real autenticada nas 3 rotas da Wave 1B.
+* **Gate de Pronto:** `cargo test -p souls_server -- --test-threads=1` verde, `UX_AUDIT_MATRIX.md` 100% `OK` e fluxo Google real validado.
+
+---
+
+### MILESTONE v0.9.93: DIETA BARE-METAL, AUDITORIA DE DEPENDÊNCIAS RUST & FATIAMENTO DE MANUTENÇÃO
+
+**Meta para o usuário:** *"O aplicativo ficou muito mais leve para baixar e instalar, rápido para compilar e seguro contra dependências obsoletas."*
+
+1. **Auditoria & Enxugamento Rust (`Cargo.toml` / `Cargo.lock`):**
+   * Remover `tiktoken = "3.1.4"` (concluindo o ADR-011 em favor de `toktier-gigatoken-core`), centralizar `lopdf` no `[workspace.dependencies]`, substituir `tokio = { features = ["full"] }` pelas features mínimas por crate, ativar `strip = "symbols"` no `[profile.release]`, avaliar upgrade `axum 0.7` ➔ `0.8` e auditar CVEs/licenças via `cargo audit` e `cargo deny`.
+2. **Sidecars SAST Sob Demanda (Redução ~174 MB do Instalador):**
+   * Retirar os 4 binários SAST (`opengrep`, `biome`, `ruff`, `oxlint` em `crates/souls_anthropophagy/bin/`) do pacote base, movendo-os para download sob demanda com verificação SHA-256 quando o usuário ativar o Modo Avançado ▸ Antropofagia Digital.
+3. **Fatiamento Cirúrgico de Manutenção (`souls_server`):**
+   * Decompor `styles.css` (409 KB) em folhas temáticas (`tokens`, `base`, `components`, `tabs`), fatiar os maiores scripts (`local_models.js` 215 KB, `google_hub.js` 156 KB, `settings.js` 138 KB) e extrair handlers residuais de `main.rs` (426 KB) / `routes/dashboard.rs` (208 KB), preservando zero-copy `include_str!`.
+* **Gate de Pronto:** `CARGO_INCREMENTAL=0`, `cargo test --workspace` + `cargo clippy --workspace --all-targets -- -D warnings` + `node --check` 100% verdes, com redução mensurada do release `.exe`.
+
+---
+
+### MILESTONE v0.9.94: UNIFICAÇÃO MULTI-GATEWAY HERMES (35+ PROVEDORES, `gateway_offerings` & ASSINATURAS `$0`)
+
+**Meta para o usuário:** *"Qualquer provedor ou assinatura que eu já conectei no Hermes aparece automaticamente na Cloud Arena e nos Subagentes sem precisar reconfigurar nada."*
+
+1. **Sincronização do Manifesto Vivo do Hermes (`souls_llm_cloud_arena`):**
+   * Executar a Fase 1–2 de [HERMES_GATEWAY_UNIFICATION_PLAN.md](file:///Z:/souls_engine/docs/planning/HERMES_GATEWAY_UNIFICATION_PLAN.md): ingerir `https://hermes-agent.nousresearch.com/docs/api/model-catalog.json` (com fallbacks GitHub raw + ETag/`If-None-Match`) e consultar `/v1/models` ao vivo apenas para provedores autenticados.
+2. **Tabela Relacional `gateway_offerings` & Assinaturas Marginais `$0`:**
+   * Substituir colunas fixas `nous_*` / `or_*` por tabela relacional N-gateways (`gateway_offerings(canonical_id, provider_slug, prompt_price, completion_price, discount_pct, is_free, is_zdr, context_window)`), lendo passivamente em `profiles.rs` provedores e plugins de modelo (`openai-codex`, `xai-oauth`, `google` AI Ultra, `anthropic`, `deepseek`, `bedrock`, `azure-foundry`, `opencode-zen`/`go`, etc.) para habilitar rotas `$0` marginais no `ParetoBandit`.
+3. **Transparência na Cloud Arena:**
+   * Botão único **"Atualizar Catálogos Agora"** espelhando `hermes model --refresh`, isolando gateways sem chave e destacando *"Menor tarifa entre seus gateways conectados"*.
+* **Gate de Pronto:** `cargo test -p souls_llm_cloud_arena` + `souls_model_router` + verificação de zero credenciais falsas na Cloud Arena.
+
+---
+
+### MILESTONE v0.9.95: SIMBIOSE PROFUNDA VIA HERMES SDK (`DelegationProvider`, RESEARCH PUSH & PONTE MOBILE)
+
+**Meta para o usuário:** *"Os subagentes do Hermes escolhem o melhor modelo sozinhos via Souls, minhas pesquisas começam com 1 clique e aprovações urgentes chegam no meu celular."*
+
+1. **`DelegationProvider` Nativo no Hermes:**
+   * Implementar `ctx.register_delegation_provider()` no plugin `souls-engine` conectando `delegate_task` diretamente ao `ParetoBandit` + `souls_model_router` (sem depender de o agente lembrar de chamar `route_subtask` manualmente).
+2. **Disparador Ativo em `Deep Research` (Push 1-Clique):**
+   * Evoluir `research_hub.rs` de fila passiva (*pull-only*) para acionamento ativo (disparo direto do worker Hermes ou local ao clicar **"Iniciar Missão"** no Dashboard).
+3. **Ponte `Hermes Mobile` & Spike `ContextEngine`:**
+   * Conectar notificações críticas do **BMAD Agent Inbox** e do **Pulso Proativo** ao plugin oficial `hermes-mobile-app-connector` (`pre_approval_request` + push).
+   * Conduzir spike técnico avaliando acoplamento da compressão LEAN/CCR em `ctx.register_context_engine()`.
+* **Gate de Pronto:** Delegação automática end-to-end no Hermes, missão STORM disparada do Dashboard e alerta BMAD entregue em teste real/mock controlado.
+
+---
+
+### MILESTONE v0.9.96: CATÁLOGO HERMES (3.068 PLUGINS) EM 3 CAMADAS & ANTROPOFAGIA DIGITAL FASE 2 ("DEEP EVOLUTION")
+
+**Meta para o usuário:** *"Quando eu precisar de uma nova habilidade, o agente indica o plugin certo com ficha clara de segurança e instala em 1 clique; e repositórios analisados viram planos prontos para evoluir o próprio Souls."*
+
+1. **Índice RAM do `plugin-catalog` & Instalação Assistida BMAD 1-Clique:**
+   * Indexar os ~3.068 manifestos do `plugin-catalog` (priorizando os `29` `tier: official/trusted`, filtrando `platforms: windows` e respeitando *fail-closed* a kill-list `removed.yaml`).
+   * Ferramenta MCP `ops.discover_hermes_plugin` gerando cartão humano no BMAD Inbox com `Disclosure`, `known_issues`, `capabilities` e `requires_env`. Após aprovação humana: `hermes plugins install --no-enable` ➔ `plugins_install_scan` ➔ formulário guiado de credenciais ➔ `enable` + `reload-plugins`.
+2. **Feed do Catálogo no Radar da Antropofagia & Triângulo de Decisão:**
+   * Alimentar o Radar `$0.00` de `souls_anthropophagy` com candidatos filtrados do catálogo Hermes, aplicando o **Triângulo Adotar / Integrar / Antropofagizar**.
+3. **Antropofagia Fase 2 — Pipeline "Deep Analysis ➔ Evolução Contínua do Harness":**
+   * Criar orquestrador `deep_evolution` em `souls_anthropophagy`: para repositórios aprovados (`ABSORB`/`CANNIBALIZE` sob Firewall SPDX), cruzar `transplantable_core` + `target_crates` contra o código vivo do Souls (`souls_ast` outline/impact + 6 Linhas Vermelhas do `AGENTS.md`).
+   * Gerar automaticamente: (a) **Pacote SDD acionável** (rascunho de ADR + Spec + Plano por Crate Única + Blast Radius) ou (b) **Fibra Cordis / Skill candidata** na Quarentena do Skills Hub.
+   * Botão **"Iniciar Deep Analysis de Evolução"** na Super-Tabela (95+ colunas) e nova aba no **Dossiê 360°**.
+* **Gate de Pronto:** `cargo test -p souls_anthropophagy` + fluxo completo Radar ➔ Dossiê 360° ➔ Pacote SDD + recomendação BMAD de plugin validados.
+
+---
+
+### MILESTONE v0.9.97: MOTOR DE ATUAÇÃO REAL NA TELA (OLHOS AXTREE O(1) + MÃOS SEGURAS UIA / `cua`)
+
+**Meta para o usuário:** *"O assistente não apenas lê a tela — ele consegue clicar, preencher e operar aplicativos Windows de ponta a ponta com segurança, sem sequestrar meu mouse."*
+
+1. **Auditoria do Driver `computer_use/cua` Nativo do Hermes:**
+   * Validar funcionamento, isolamento de cursor/foco e limites do driver built-in [`plugins/computer_use/cua`](file:///C:/Users/rosas/AppData/Local/hermes/hermes-agent/plugins/computer_use/cua/plugin.yaml) no Windows 11.
+2. **Evolução Real de `ui_interact` (`souls_core::vision` + `souls_server`):**
+   * Preservar o modo `hit_test` read-only atual e adicionar ações reais seguras baseadas em **Windows UIA Patterns** (`InvokePattern`, `ValuePattern`, `TogglePattern`, `ScrollPattern` — operando sem mover o cursor físico quando suportado) + fallback controlado com cancelamento instantâneo `Esc`, verificação pós-ação automática via `ui_diff` e confirmação **BMAD** obrigatória para ações destrutivas/financeiras.
+3. **Registro via Hermes SDK:**
+   * Expor o provedor híbrido (olhos `ui_inspect`/`ui_diff`/`ui_snapshot` + mãos UIA/`cua`) via `ctx.register_computer_use_provider()`.
+* **Gate de Pronto:** Suite `souls_core` / `souls_server` + teste prático ao vivo operando janela de teste Windows 11 com `ui_diff` pós-ação e abort `Esc`.
+
+---
+
+### MILESTONE v0.9.98: PRIMEIRO CONTATO ("WOW") — INSTALADOR `.exe` UNIVERSAL, ONBOARDING LOCAL, BACKUP & AUTO-UPDATE
+
+**Meta para o usuário:** *"Baixei o instalador, dei dois cliques e em ~10–15 minutos estava conversando com a minha IA local — com backup e atualização em 1 clique."*
+
+1. **Instalador `.exe` Universal (`installer/souls_engine_setup.iss` Refeito):**
    * Caminhos 100% relativos no build (`#define SourceRoot`), remoção total de `Z:\` e `Souls_FORGE.vhdx`, instalação padrão sem exigir administrador em `%LOCALAPPDATA%\Programs\SoulsEngine` com dados em `%LOCALAPPDATA%\SoulsEngine\data`.
-   * Pré-checagem humana (Windows 11 x64, 16 GB RAM, AVX2, disco livre), detecção do Hermes com oferta de instalação **1-clique** se ausente e injeção estrutural segura no `config.yaml` (com backup).
+   * Pré-checagem humana (Windows 11 x64, 16 GB RAM, AVX2, disco livre), detecção do Hermes com oferta de instalação **1-clique** se ausente e injeção estrutural segura no `config.yaml` (com backup) + instalação do plugin unificado `souls-engine`.
    * Companion de bandeja oficializado, início automático opcional, desinstalador com opção *"Manter meus modelos e dados"* e abertura automática do painel na tela de boas-vindas.
 2. **Onboarding Conversacional "WOW" no Painel Web:**
-   * Boas-vindas ➔ Raio-X humano do computador ➔ Download do `llama.cpp` + Starter Pack com mini-tour interativo ➔ Teste automático relâmpago ➔ **Conversa ao vivo 100% offline conduzida pelo próprio modelo local** (`/v1/chat/completions`, preservando `LV2`/`LV3`) coletando nome, objetivos, estilo e voz opcional ➔ Assistente Google opcional (**pesquisa & entrega de conexão Google OAuth Plug-and-Play sem exigir Cloud Console para usuários comuns**, auto-detecção de e-mail/deduplicação no callback, mantendo BYO `.json` apenas no modo avançado) ➔ Hermes conectado + primeira tarefa útil ao vivo.
+   * Boas-vindas ➔ Raio-X humano do computador ➔ Download do `llama.cpp` + Starter Pack com mini-tour interativo ➔ Teste automático relâmpago ➔ **Conversa ao vivo 100% offline conduzida pelo próprio modelo local** (`/v1/chat/completions`, preservando `LV2`/`LV3`) coletando nome, objetivos, estilo e voz opcional ➔ Assistente Google opcional (3 Rotas Plug-and-Play sem JSON obrigatório) ➔ Hermes conectado + primeira tarefa útil ao vivo.
    * Botão opcional **"Ativar Turbo de Desempenho"** (solicita UAC pontual apenas para adicionar exclusões do Windows Defender na pasta de dados e em `souls_engine.exe`).
-3. **Atualização Automática pelo Painel:**
-   * Consulta às Releases do GitHub, resumo das novidades em linguagem humana e execução assistida do novo instalador preservando dados e modelos.
+3. **Backup/Restore 1-Clique & Auto-Update Atômico do Daemon:**
+   * Exportar/restaurar `.zip` limpo do cérebro do usuário (`VACUUM INTO` de bancos, configs, personas, LLM Wiki — excluindo GGUFs de gigabytes).
+   * Atualização automática assistida pelo painel web (exclusiva do daemon nativo, fora do plugin Hermes): consulta GitHub Releases, exibe resumo humano e aplica substituição atômica (`MoveFileExW` + graceful restart) preservando dados e modelos.
 
 ---
 
-### MILESTONE v1.0.0-rc ➔ v1.0.0 REAL: BETA PÚBLICA, ESTABILIDADE & LANÇAMENTO OFICIAL
+### MILESTONE v0.9.99 *(e `v0.9.99+1`, `+2`, `+3`...)*: ALFÂNDEGA GERAL PRÉ-RC, VM LIMPA & SOAK TEST
+
+**Meta para o usuário:** *"Tudo foi provado em um Windows 11 virgem, sem GPU dedicada e sem ferramentas de desenvolvedor, antes de chegar à versão pública."*
+
+1. **Homologação em VM Limpa do Windows 11 (Hyper-V):**
+   * Partição NTFS comercial padrão, zero `Z:\`, CPU-only (16 GB RAM), sem Hermes pré-instalado — validar cronometradamente do clique no `.exe` até a primeira tarefa útil (`<= 15 min`).
+2. **Soak Test Multi-Dia & Onda de Polimentos `v0.9.99+n`:**
+   * Execução contínua sob carga sintética (zero leaks de handles Win32/VRAM/RAM, zero corrupção SQLite em NTFS, preempção `< 1 ms` do Catnap, zero spam SSE).
+   * Correções pontuais etiquetadas como `v0.9.99+1`, `v0.9.99+2`, ... até 100% dos gates pré-RC ficarem verdes.
+
+---
+
+### MILESTONE v1.0.0-rc ➔ v1.0.0 REAL: BETA PÚBLICA, ASSINATURA DIGITAL & LANÇAMENTO OFICIAL
 
 A consagração do Souls Engine como produto público confiável em Windows 11, com base arquitetural preparada para expansão na `v1.1+`.
 
-1. **Soak Test & Beta Pública (`v1.0.0-rc`):**
-   * Execução contínua multi-dia sob carga sintética (zero leaks de handles Win32/VRAM/RAM, zero corrupção SQLite em NTFS, preempção 0 ms do Catnap).
-   * Botão **"Gerar Relatório da Minha Máquina"** na Beta Pública (anônimo, zero PII, revisável antes do envio em issue) para validar GPUs dedicadas fortes e GPUs AMD/Intel reais fora da máquina de referência.
-2. **Documentação Humana, Licenças & Assinatura Digital:**
+1. **Beta Pública (`v1.0.0-rc`) & Telemetria Opt-In Multi-Hardware:**
+   * Botão **"Gerar Relatório da Minha Máquina"** na Beta Pública (anônimo, zero PII, revisável antes do envio em issue) para validar GPUs dedicadas fortes (`>= 12 GB VRAM`) e GPUs AMD/Intel reais fora da máquina de referência.
+2. **Documentação Humana, Licenças, Assinatura Digital & Catálogo Hermes:**
    * `README.md` de produto, *Guia de Início em 5 Minutos*, *FAQ*, *Guia "Algo deu errado?"* e *Compromisso de Privacidade*.
-   * Inventário de licenças de terceiros (`llama.cpp`, `opengrep`, `biome`, `ruff`, `oxlint` e modelos).
-   * Avaliação de assinatura digital do `.exe` (**SignPath Foundation** OSS vs. **Azure Trusted Signing**) para mitigar aviso SmartScreen + pipeline reprodutível em `tools/build_souls_release.ps1` com checksums SHA-256.
+   * Inventário de licenças de terceiros (`llama.cpp`, `opengrep`, `biome`, `ruff`, `oxlint` sob demanda e modelos).
+   * Assinatura digital do `.exe` (**SignPath Foundation** OSS vs. **Azure Trusted Signing**) para mitigar aviso SmartScreen + pipeline reprodutível em `tools/build_souls_release.ps1` com checksums SHA-256.
+   * Submissão oficial do pacote unificado `souls-engine` (pinado por SHA-40) ao `plugin-catalog` do Hermes Agent.
 3. **Base Agnóstica Cross-Platform (Preparada para `v1.1+`):**
-   * `souls_core::paths` preparado para resolução futura em Linux (`$XDG_DATA_HOME/souls_engine`, `systemd`, `ext4`/`btrfs`) e macOS (`~/Library/Application Support/SoulsEngine/`, `launchd`, `APFS` CoW + Metal), junto com uso real de NPU, app Google OAuth verificado e tradução completa EN.
+   * `souls_core::paths` preparado para resolução futura em Linux (`$XDG_DATA_HOME/souls_engine`, `systemd`, `ext4`/`btrfs`) e macOS (`~/Library/Application Support/SoulsEngine/`, `launchd`, `APFS` CoW + Metal), junto com uso real de NPU, app Google OAuth verificado (CASA Tier 2+) e tradução completa EN.
 
 ---
 
@@ -950,7 +1143,7 @@ Mapeadas e preservadas formalmente a partir do acervo do **Canon V7 (256 Fontes)
     - Camada 3: Código de terceiros ou pacotes suspeitos executados em Windows Sandbox descartável (Hyper-V via `.wsb`) montado como Somente-Leitura.
 15. **Sincronização Soberana P2P via Iroh (Zero-Cloud):** Sincronização direta de ponta a ponta (E2EE) entre as máquinas do usuário sem depender de servidores centrais de terceiros.
 16. **Pilar de Finanças Pessoais Soberanas & Open Finance BR:** Integração local com *Actual Budget* (método de envelopes), leitura de extratos locais e telemetria de Pix via webhooks do Tasker, aliado ao *Bitcoin Research Kit (BRK)* em Rust conectado ao Bitcoin Core local.
-17. **Escada Furtiva Claw Completa:** Emulação avançada de ambientes gráficos (Camoufox, Xvfb virtual e Tesseract OCR) para raspagens de extrema complexidade com resolução de desafios WAF de borda.
+17. **Escada Furtiva Claw Completa:** Emulação avançada de ambientes gráficos (Camoufox, Xvfb virtual e Tesseract OCR) para raspagens de extrema complexidade com resolução de desafios WAF de borda. *(Nota de atualização 2026-12-15: o plugin oficial `camofox` do catálogo do Hermes já cobre este fluxo via Via A — Adotar sob BMAD 1-clique na `v0.9.96`, evitando manter Camoufox em Rust.)*
 
 ---
 
@@ -1024,30 +1217,40 @@ flowchart TD
         DeepAnalysis["Switchboard 19ª Skill + Ponte L2 + _donor/ Extinto"]
     end
 
-    subgraph M096 ["Milestone v0.9.6 (Fundação Modo Produto)"]
+    subgraph M096 ["Milestone v0.9.6 — CONCLUÍDO (Fundação Modo Produto)"]
         PathsWave["souls_core::paths + Gate Zero Z:"]
         NtfsAdaptive["NTFS Adaptativo + Quitação BUGs/A1-A10"]
         PublicTemplates["Separação Conteúdo Pessoal + ADR-038"]
     end
 
-    subgraph M097 ["Milestone v0.9.7 (Silício Universal)"]
+    subgraph M097 ["Milestone v0.9.7 — CONCLUÍDO (Silício Universal)"]
         Profiler2["Profiler 2.0 (CUDA + Vulkan + CPU + NPU Info)"]
-        LlamaAuto["Gerenciador llama.cpp + Starter Packs"]
+        LlamaAuto["Gerenciador llama.cpp + Starter Packs + Governor"]
     end
 
-    subgraph M098 ["Milestone v0.9.8 (Cara de Produto)"]
+    subgraph M098 ["Milestone v0.9.8 — CONCLUÍDO (Cara de Produto + Wave 1A/1B)"]
         HermesNativeUI["Modo Simples/Avançado + Redesign Hermes-Native"]
-        AuditMatrix["Matriz UX 4 Dimensões (23 Telas + Cloud Arena)"]
+        AuditMatrix["Matriz UX + Cloud Arena + Google 3-Rotas (109 Tools)"]
     end
 
-    subgraph M099 ["Milestone v0.9.9 (Primeiro Contato)"]
-        UniversalExe["Instalador .exe Universal + Hermes 1-Clique"]
-        WowOnboard["Onboarding Conversacional LLM Local + Auto-Update"]
+    subgraph M0990_M0999 ["Trilha Atômica Pré-RC (v0.9.90 -> v0.9.99)"]
+        U90["v0.9.90: Taxonomia Pulse->Frontier + Strata Dual-Engine + Deep"]
+        U91["v0.9.91: Skill hermes-sdk + Plugin Unificado souls-engine"]
+        U92["v0.9.92: Leitor LLM Wiki + c1/AGENTS.md + Google E2E"]
+        U93["v0.9.93: Dieta Rust/Deps + SAST On-Demand + Fatiamento UI"]
+        U94["v0.9.94: Unificação Multi-Gateway Hermes (35+ Provedores)"]
+        U95["v0.9.95: DelegationProvider + Research Push + Mobile"]
+        U96["v0.9.96: Catálogo 3k BMAD + Antropofagia Fase 2 Evolution"]
+        U97["v0.9.97: Motor Atuação Real na Tela (UIA Patterns + CUA)"]
+        U98["v0.9.98: Instalador .exe + Onboard WOW + Backup + Auto-Update"]
+        U99["v0.9.99 (+n): VM Win11 Limpa + Soak Test + Alfândega Pré-RC"]
+        U90 --> U91 --> U92 --> U93 --> U94 --> U95 --> U96 --> U97 --> U98 --> U99
     end
 
     subgraph M100 ["Milestone v1.0.0-rc -> v1.0.0 (Lançamento Público)"]
-        SoakBeta["Soak Test + Beta Pública (Relatório Anônimo)"]
-        ReleaseV1["Assinatura, Licenças & Docs Humanas v1.0.0"]
+        SoakBeta["Beta Pública (Relatório Anônimo Multi-HW)"]
+        ReleaseV1["Assinatura, Licenças, Docs & Catálogo Hermes"]
+        SoakBeta --> ReleaseV1
     end
 
     v050 --> SkillsHub
@@ -1087,10 +1290,8 @@ flowchart TD
     Profiler2 --> LlamaAuto
     LlamaAuto --> HermesNativeUI
     HermesNativeUI --> AuditMatrix
-    AuditMatrix --> UniversalExe
-    UniversalExe --> WowOnboard
-    WowOnboard --> SoakBeta
-    SoakBeta --> ReleaseV1
+    AuditMatrix --> U90
+    U99 --> SoakBeta
 ```
 
 ---
@@ -1103,7 +1304,9 @@ O Souls Engine só será declarado na versão **1.0.0 Real** quando atender cumu
    - VM limpa CPU-only (16 GB RAM, testada internamente);
    - Máquina de referência homologada (RTX 2060m 6 GB + 32 GB RAM);
    - **≥ 3 relatórios reais da Beta Pública** cobrindo GPUs distintas (incluindo ≥ 1 AMD ou Intel e ≥ 1 GPU com ≥ 12 GB VRAM).
-3. **UX & Dados 100% Auditados:** Todas as 23 superfícies marcadas como `OK` nas 4 dimensões de `docs/product/UX_AUDIT_MATRIX.md`, colisão de janela no Hermes Desktop eliminada e zero jargão técnico na superfície do Modo Simples.
+3. **UX & Dados 100% Auditados:** Todas as 23 superfícies marcadas como `OK` nas 4 dimensões de `docs/product/UX_AUDIT_MATRIX.md`, Leitor Visual da LLM Wiki ativo, colisão de janela no Hermes Desktop eliminada e zero jargão técnico na superfície do Modo Simples.
 4. **Onboarding "WOW" Cronometrado:** Do clique no `.exe` até completar a primeira tarefa útil conversando com a IA local em ≤ 15 minutos numa conexão de 50 Mbps.
 5. **Isolamento de Memória & Privacidade:** Zero vazamento de PII de saúde/finanças para provedores de nuvem (atestado pelo `PiiRedactor` e testes E2E) e zero dados pessoais do Arquiteto no pacote distribuível.
 6. **Qualidade & Higiene de Build:** Zero `Z:` em código de produção (gate automático verde), `cargo test --workspace`, `cargo test -p souls_server -- --test-threads=1` e `cargo clippy` limpos, com suíte crítica cobrindo cada uma das 11 crates.
+7. **Plugin Unificado & Certificação Hermes:** Pacote único `souls-engine` 100% verde em `hermes plugins validate` e `hermes plugins doctor`, compatível com multi-perfil e `plugins.isolation: host`, e estritamente sem código de auto-updater dentro do plugin.
+8. **Dieta de Distribuição, Segurança de Dependências & Backup:** `strip = "symbols"` ativo no release, `tiktoken` removido (ADR-011 concluído), `cargo audit`/`cargo deny` limpos, sidecars SAST (~174 MB) provisionados sob demanda e Backup/Restore `.zip` em 1 clique validado.

@@ -142,3 +142,15 @@ Qualquer agente de IA operando no repositório (Cursor, Windsurf, Claude Code, e
 - **`MCP_TOOL_CONTRACTS.md`:** Código de Erro `-32002` (`VramThermalThrottled`).
 - **ADR-001:** _Abandono de UI Desktop em Favor de Daemon Headless_.
 - **ADR-003:** _Rejeição de Proxy L7 em Favor de Roteamento de Subagentes_.
+- **ADR-039:** _Taxonomia Semântica (`ModelClass`), Runtime Dual-Engine Gerenciado (`Strata` + `llama.cpp`) e Modelo `Deep` Híbrido_.
+
+---
+
+## 6. EMENDA `v0.9.90` (`ADR-039`) — REGIME `DEEP` HÍBRIDO, `GpuLeaseController` MULTI-MOTOR E GUARDRAILS DE RAM/THREADS
+
+Com a validação empírica de modelos Sparse-MoE híbridos (`Qwen4-35B-A3B` em `Strata v0.2.32` + `llama.cpp b12969`) na RTX 2060m 6 GB + 32 GB DDR4-2667 em `2026-12-15`, ficam formalmente incorporadas ao `ADR-004` as seguintes regras complementares:
+
+1. **Generalização da Exclusão Mútua (`GpuLeaseController` Multi-Motor):** A política de exclusão mútua da Seção 2.1 estende-se entre **motores distintos** (`ActiveGpuOwner::None | LlamaCpp | Strata`). É estritamente proibido iniciar o servidor `Strata` (`Deep`) enquanto o `llama-server` (`Live`) retiver alocação CUDA na dGPU; o `evict()` completo do ocupante atual (confirmado via NVML/DXGI) precede qualquer troca de motor, e o `idle_unload` automático (`180–300 s`) devolve VRAM e RAM ao término da carga `Deep`.
+2. **Regime Híbrido VRAM + RAM + NVMe (`0%` Experts no SSD):** No particionamento `Deep`, camadas densas, atenção, KV `int8`/`q8_0` e cache adaptativo de experts quentes residem dentro do teto útil WDDM (`/health.hardware.vram_usable_mb`), **100% dos experts restantes** residem em arena de RAM do host e apenas a tabela PLE/n-grama permanece mapeada em NVMe. É obrigatório verificar `ram_free >= 14.000 MiB` antes da subida e calcular `STRATA_RESIDENT_HEADROOM_GIB` dinamicamente pela RAM física do host (`3` em `24–32 GB`, `6` em `>= 48 GB`) para impedir spillover de experts para disco.
+3. **Teto Termodinâmico de CPU Compartilhada (`4–6` Threads):** Como o notebook compartilha dissipação térmica entre CPU e dGPU, execuções híbridas `Deep` devem limitar `pool-workers` / `-t` a **4–6 threads** (em vez de saturar 16 threads), mantendo a matriz abaixo de `60 °C` sustentados em cargas longas sem aproximar o limite de throttling de `82 °C`.
+4. **Inviolabilidade dos Limites Físicos Originais:** Permanecem inalterados o teto útil WDDM (`vram_usable_mb = vram_total_mb - wddm_reserve_mb`), os limiares térmicos (`75 °C` preventivo / `82 °C` crítico com $\Phi = +\infty$) e a proibição absoluta de VRAM para embeddings, vetores LanceDB, áudio e Tree-sitter.

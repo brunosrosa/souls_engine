@@ -339,6 +339,38 @@ CREATE INDEX IF NOT EXISTS idx_profiles_tier_coding
     ON model_task_profiles (tier, score_coding DESC);
 ```
 
+#### Evolução Aditiva do Heuristic Vault (`ADR-039` / `v0.9.90`)
+
+Migrações não-destrutivas (`ALTER TABLE` aditivo) para acomodar a taxonomia semântica (`ModelClass`), modalidades declarativas, multi-shard PLE, amostragem por modelo, motor `strata-cuda` e o **`Engine Canary Gate`**:
+
+```sql
+-- 1. model_registry: classe semântica, modalidades, contrato dual-engine e manifesto v2
+ALTER TABLE model_registry ADD COLUMN model_class TEXT;          -- pulse, utility, live, deep, frontier
+ALTER TABLE model_registry ADD COLUMN modalities_json TEXT;      -- ex.: '["text","vision"]'
+ALTER TABLE model_registry ADD COLUMN engines_json TEXT;         -- ex.: '["strata-cuda","llama-cuda"]'
+ALTER TABLE model_registry ADD COLUMN placement_strategy TEXT;   -- cpu_only, vram_resident, hybrid_vram_ram_nvme
+ALTER TABLE model_registry ADD COLUMN extra_shards_json TEXT;    -- paths/roles de shards PLE/ngram
+ALTER TABLE model_registry ADD COLUMN sampling_profiles_json TEXT;
+ALTER TABLE model_registry ADD COLUMN known_quirks_json TEXT;
+ALTER TABLE model_registry ADD COLUMN hardware_envelope_json TEXT;
+
+-- 2. arena_telemetry: rastreio de versão de motor, hit rate de cache MoE e Engine Canary Gate
+-- engine passa a suportar: llama-cuda, llama-vulkan, llama-cpu, onnx-cpu, strata-cuda
+ALTER TABLE arena_telemetry ADD COLUMN engine_version TEXT;
+ALTER TABLE arena_telemetry ADD COLUMN config_hash TEXT;
+ALTER TABLE arena_telemetry ADD COLUMN hit_rate REAL DEFAULT 0.0;
+ALTER TABLE arena_telemetry ADD COLUMN mtp_acceptance REAL DEFAULT 0.0;
+ALTER TABLE arena_telemetry ADD COLUMN gpu_temp_peak_c REAL DEFAULT 0.0;
+ALTER TABLE arena_telemetry ADD COLUMN verifier_mtime INTEGER DEFAULT 0;
+
+-- 3. model_task_profiles: comparação Pareto head-to-head por classe e motor
+ALTER TABLE model_task_profiles ADD COLUMN model_class TEXT;
+ALTER TABLE model_task_profiles ADD COLUMN engine_type TEXT DEFAULT 'llama-cuda';
+
+CREATE INDEX IF NOT EXISTS idx_profiles_class_engine
+    ON model_task_profiles (model_class, engine_type, score_coding DESC);
+```
+
 ### 2.9 Base de Dados da Cloud Arena (`souls_heuristic_vault.db` / `souls_llm_cloud_arena`)
 
 Governada pela crate `souls_llm_cloud_arena` para ingestão diária de precificação de provedores de nuvem (Nous Portal, OpenRouter), telemetria de latência, compilação de benchmarks cognitivos e avaliação multi-perfil da Fronteira de Pareto (ADR-009).
