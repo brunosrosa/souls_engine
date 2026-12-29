@@ -9,7 +9,23 @@ metadata:
 
 # Gemini Notebook (NotebookLM) Master Playbook
 
-Este playbook rege a orquestração e uso pleno do **Google NotebookLM** integrado via MCP (`notebooklm-mcp-cli` / `gemini-notebook-mcp`) e CLI local (`nlm`). Ele permite ao agente navegar por acervos de pesquisa, ingerir fontes, executar consultas RAG sem alucinação e gerar artefatos analíticos de alto nível.
+Este playbook rege a orquestração e uso pleno do **Google NotebookLM** com foco em **Progressive Disclosure** (evitando carregar as 56 tools / ~12,6k tokens de schema do `gemini_notebook_mcp` em toda conversa nova).
+
+---
+
+## ⚡ 0. HIERARQUIA DE ACESSO (MENOR CUSTO DE CONTEXTO PRIMEIRO)
+
+1. **`souls_engine::tool_dispatch("google_notebooklm")` (0 bytes extras no boot):**
+   Caminho padrão para `list`, `get`, `query`, `source_list_drive`, `check_freshness`, `sync_drive` e `studio_status` via `NlmCliBridge` (`nlm` CLI autenticado, com *Taint Guard* BMAD automático).
+2. **`nlm.exe` CLI direto no terminal (0 bytes de schema MCP no boot):**
+   Cobre operações completas (`notebook`, `source`, `studio`, `research`, `cross`, `batch`, `pipeline`, `download`, `share`, `export`, `note`, `label`, `alias`, `tag`, `usage`, `doctor`, `login`).
+3. **`gemini_notebook_mcp` sob demanda (`agy mcp enable gemini_notebook_mcp`):**
+   Ative apenas quando precisar de recursos exclusivos/tipados do MCP (`report` interativo, `studio_revise` por slide ou pipelines via MCP) e desative ao concluir:
+   ```powershell
+   agy mcp enable gemini_notebook_mcp
+   # ... usar recursos exclusivos ...
+   agy mcp disable gemini_notebook_mcp
+   ```
 
 ---
 
