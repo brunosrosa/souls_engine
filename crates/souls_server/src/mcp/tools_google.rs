@@ -1561,13 +1561,86 @@ async fn handle_google_notebooklm(
     let notebook_id = args.get("notebook_id").and_then(Value::as_str);
     let endpoint_override = args.get("endpoint_override").and_then(Value::as_str);
 
-    if action == "list" {
+    if endpoint_override.is_none() {
         let nlm = NlmCliBridge::new();
-        if let Ok(nbs) = nlm.list_notebooks().await {
-            return Ok(mcp_ok(
-                format!("Listed {} NotebookLM notebooks via nlm CLI.", nbs.len()),
-                json!({ "backend": "nlm_cli", "notebooks": nbs }),
-            ));
+        match action.as_str() {
+            "list" => {
+                if let Ok(nbs) = nlm.list_notebooks().await {
+                    return Ok(mcp_ok(
+                        format!("Listed {} NotebookLM notebooks via nlm CLI.", nbs.len()),
+                        json!({ "backend": "nlm_cli", "notebooks": nbs }),
+                    ));
+                }
+            }
+            "get" => {
+                if let Some(id) = notebook_id {
+                    state
+                        .google_hub
+                        .taint_tracker
+                        .mark_tainted(session_id, &format!("notebooklm:{id}"));
+                    if let Ok(nb) = nlm.get_notebook(id).await {
+                        return Ok(mcp_ok(
+                            format!("Fetched NotebookLM notebook '{id}' via nlm CLI."),
+                            json!({ "backend": "nlm_cli", "notebook_id": id, "data": nb }),
+                        ));
+                    }
+                }
+            }
+            "query" => {
+                if let (Some(id), Some(query)) = (notebook_id, args.get("query").and_then(Value::as_str)) {
+                    state
+                        .google_hub
+                        .taint_tracker
+                        .mark_tainted(session_id, &format!("notebooklm:{id}"));
+                    if let Ok(answer) = nlm.query_notebook(id, query).await {
+                        return Ok(mcp_ok(
+                            format!("Queried NotebookLM notebook '{id}' via nlm CLI."),
+                            json!({ "backend": "nlm_cli", "notebook_id": id, "data": answer }),
+                        ));
+                    }
+                }
+            }
+            "source_list_drive" | "list_drive_sources" => {
+                if let Some(id) = notebook_id {
+                    if let Ok(sources) = nlm.list_drive_sources(id).await {
+                        return Ok(mcp_ok(
+                            format!("Listed {} Drive source(s) for notebook '{id}' via nlm CLI.", sources.len()),
+                            json!({ "backend": "nlm_cli", "notebook_id": id, "sources": sources }),
+                        ));
+                    }
+                }
+            }
+            "check_freshness" => {
+                if let Some(id) = notebook_id.or_else(|| args.get("source_id").and_then(Value::as_str)) {
+                    if let Ok(stale) = nlm.list_stale_sources(id).await {
+                        return Ok(mcp_ok(
+                            format!("Checked freshness for '{id}' via nlm CLI ({} stale source(s)).", stale.len()),
+                            json!({ "backend": "nlm_cli", "notebook_id": id, "stale_sources": stale }),
+                        ));
+                    }
+                }
+            }
+            "sync_drive" => {
+                if let Some(id) = notebook_id.or_else(|| args.get("source_id").and_then(Value::as_str)) {
+                    if let Ok(res) = nlm.sync_sources(id).await {
+                        return Ok(mcp_ok(
+                            format!("Synced Drive sources for '{id}' via nlm CLI."),
+                            json!({ "backend": "nlm_cli", "notebook_id": id, "data": res }),
+                        ));
+                    }
+                }
+            }
+            "studio_status" => {
+                if let Some(id) = notebook_id {
+                    if let Ok(artifacts) = nlm.studio_status(id).await {
+                        return Ok(mcp_ok(
+                            format!("Listed {} studio artifact(s) for '{id}' via nlm CLI.", artifacts.len()),
+                            json!({ "backend": "nlm_cli", "notebook_id": id, "artifacts": artifacts }),
+                        ));
+                    }
+                }
+            }
+            _ => {}
         }
     }
 
