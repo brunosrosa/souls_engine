@@ -740,11 +740,27 @@ pub fn run_google_doctor(
         )
     });
 
-    if agy_summary.gemini_notebook_enabled {
-        if let Some(nlm_probe) = clis.iter_mut().find(|c| c.name == "nlm") {
-            let suffix = " Antigravity MCP active: gemini_notebook_mcp=enabled (verified via `agy mcp list`).";
-            if !nlm_probe.notes.contains("agy mcp list") {
-                nlm_probe.notes.push_str(suffix);
+    if let Some(nlm_probe) = clis.iter_mut().find(|c| c.name == "nlm") {
+        let suffix = if agy_summary.gemini_notebook_enabled {
+            Some(" Antigravity MCP active: gemini_notebook_mcp=enabled (verified via `agy mcp list`).")
+        } else if nlm_probe.installed
+            && agy_summary
+                .servers_detected
+                .iter()
+                .any(|s| {
+                    let lower = s.to_ascii_lowercase();
+                    lower == "gemini_notebook_mcp=disabled" || lower == "gemini-notebook-mcp=disabled"
+                })
+        {
+            Some(" Progressive disclosure active: gemini_notebook_mcp=disabled; using nlm CLI on demand.")
+        } else {
+            None
+        };
+        if let Some(text) = suffix {
+            if !nlm_probe.notes.contains("agy mcp list")
+                && !nlm_probe.notes.contains("Progressive disclosure active")
+            {
+                nlm_probe.notes.push_str(text);
             }
         }
     }
@@ -900,6 +916,11 @@ fn probe_agy_mcp_cli() -> (GoogleCliProbeDto, AgyMcpStatusSummary) {
 
     let nlm_state = if summary.gemini_notebook_enabled {
         "enabled"
+    } else if summary.servers_detected.iter().any(|s| {
+        let lower = s.to_ascii_lowercase();
+        lower == "gemini_notebook_mcp=disabled" || lower == "gemini-notebook-mcp=disabled"
+    }) {
+        "disabled_on_demand"
     } else {
         "absent_or_disabled"
     };

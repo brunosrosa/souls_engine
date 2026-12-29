@@ -707,30 +707,42 @@ impl NlmCliBridge {
         Self::parse_nlm_sources_json(&raw)
     }
 
-    /// Invokes `nlm stale sources <id> --json`.
+    /// Builds CLI arguments for `nlm source stale <id> --json` (compatible with `nlm` 0.16.9+).
+    pub fn build_stale_sources_args(notebook_id: &str) -> [&str; 4] {
+        ["source", "stale", notebook_id, "--json"]
+    }
+
+    /// Builds CLI arguments for `nlm source sync <id> --confirm` (compatible with `nlm` 0.16.9+).
+    pub fn build_sync_sources_args(notebook_id: &str) -> [&str; 4] {
+        ["source", "sync", notebook_id, "--confirm"]
+    }
+
+    /// Builds CLI arguments for `nlm notebook query <id> <query> --json` (compatible with `nlm` 0.16.9+).
+    pub fn build_query_notebook_args<'a>(notebook_id: &'a str, query: &'a str) -> [&'a str; 5] {
+        ["notebook", "query", notebook_id, query, "--json"]
+    }
+
+    /// Invokes `nlm source stale <id> --json`.
     pub async fn list_stale_sources(
         &self,
         notebook_id: &str,
     ) -> Result<Vec<NotebookSourceDto>, CoreError> {
-        let raw = self
-            .run_raw(&["stale", "sources", notebook_id, "--json"])
-            .await?;
+        let args = Self::build_stale_sources_args(notebook_id);
+        let raw = self.run_raw(&args).await?;
         Self::parse_nlm_sources_json(&raw)
     }
 
-    /// Invokes `nlm sync sources <id> --confirm`.
+    /// Invokes `nlm source sync <id> --confirm`.
     pub async fn sync_sources(&self, notebook_id: &str) -> Result<Value, CoreError> {
-        let raw = self
-            .run_raw(&["sync", "sources", notebook_id, "--confirm"])
-            .await?;
+        let args = Self::build_sync_sources_args(notebook_id);
+        let raw = self.run_raw(&args).await?;
         parse_json_or_raw(&raw)
     }
 
-    /// Invokes `nlm query notebook <id> <query> --json`.
+    /// Invokes `nlm notebook query <id> <query> --json`.
     pub async fn query_notebook(&self, notebook_id: &str, query: &str) -> Result<Value, CoreError> {
-        let raw = self
-            .run_raw(&["query", "notebook", notebook_id, query, "--json"])
-            .await?;
+        let args = Self::build_query_notebook_args(notebook_id, query);
+        let raw = self.run_raw(&args).await?;
         parse_json_or_raw(&raw)
     }
 

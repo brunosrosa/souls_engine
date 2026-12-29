@@ -515,6 +515,16 @@ souls_engine         http   enabled  http://127.0.0.1:9123/mcp\n";
     let parsed_agy = parse_agy_mcp_list(agy_sample);
     assert!(parsed_agy.gemini_notebook_enabled);
     assert!(parsed_agy.souls_engine_enabled);
+
+    let agy_disabled_sample = "NAME                 TYPE   STATUS    COMMAND/URL\n\
+gemini_notebook_mcp  stdio  disabled  notebooklm-mcp.exe\n\
+souls_engine         http   enabled   http://127.0.0.1:9123/mcp\n";
+    let parsed_disabled = parse_agy_mcp_list(agy_disabled_sample);
+    assert!(!parsed_disabled.gemini_notebook_enabled);
+    assert!(parsed_disabled.souls_engine_enabled);
+    assert!(parsed_disabled
+        .servers_detected
+        .contains(&"gemini_notebook_mcp=disabled".to_string()));
 }
 
 // ============================================================================
@@ -1480,6 +1490,20 @@ async fn test_wiz_canonical_rpcs_sha1_sapisidhash_and_nlm_parsers() {
     assert_eq!(artifacts.len(), 1);
     assert_eq!(artifacts[0].notebook_id, "nb_1");
     assert_eq!(artifacts[0].status, "completed");
+
+    // Verify nlm 0.16.9+ subcommand grammar for stale, sync, and query
+    assert_eq!(
+        NlmCliBridge::build_stale_sources_args("nb_1"),
+        ["source", "stale", "nb_1", "--json"]
+    );
+    assert_eq!(
+        NlmCliBridge::build_sync_sources_args("nb_1"),
+        ["source", "sync", "nb_1", "--confirm"]
+    );
+    assert_eq!(
+        NlmCliBridge::build_query_notebook_args("nb_1", "summarize"),
+        ["notebook", "query", "nb_1", "summarize", "--json"]
+    );
 }
 
 // ============================================================================
