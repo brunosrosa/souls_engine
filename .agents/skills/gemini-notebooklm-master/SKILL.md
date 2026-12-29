@@ -1,6 +1,6 @@
 ---
 name: gemini-notebooklm-master
-description: Guia mestre e playbook operacional completo para o Gemini Notebook (Google NotebookLM) via MCP e CLI. Cobre autenticação, RAG profundo, busca transversal cross-notebook, ingestão de fontes (Drive, Web, PDF), Studio criativo (Audio Overview, Slides, Mapas Mentais) e pipelines automatizados.
+description: Playbook do Gemini Notebook (NotebookLM) via MCP e CLI: RAG, busca cross-notebook, ingestão de fontes (Drive, Web, PDF) e Studio (áudio, slides, mapas mentais).
 metadata:
   version: "1.0.0"
   author: "Souls Engine Architecture"

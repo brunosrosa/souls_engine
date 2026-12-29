@@ -1,6 +1,6 @@
 ---
 name: souls-evolutive-harness
-description: Playbook operacional do Souls Evolutive Harness (v0.9.4 / ADR-034). Rege auto-evolução segura com pinagem constitucional SHA-256 de c1 (SOUL.md/AGENTS.md), fibras táticas reversíveis Cordis (LIFO <1ms + detecção de deriva ELO/EMA), Protocolo Cognitive Catnap (preempção <1ms, teto financeiro e Quiet Hours), Tombstones lógicos reversíveis para contradições de memória e cristalização Ralph Loop para Quarentena do Skills Hub.
+description: Playbook do Souls Evolutive Harness (ADR-034): pinagem SHA-256 de c1, fibras Cordis reversíveis, Cognitive Catnap com Quiet Hours, Tombstones de memória e Ralph Loop.
 version: "0.9.4"
 author: "Souls Engine Team"
 license: "MIT"

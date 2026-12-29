@@ -1,6 +1,6 @@
 ---
 name: souls-anthropophagy
-description: Playbook operacional do Motor de Antropofagia Digital do Souls Engine (v0.9.5). Cobre descoberta progressiva (5 tools), pipeline de 5 estágios com 2 portões HITL, Firewall de Licenças SPDX, FinOps (estimativa antes de rodar), Dossiê 360° econômico e promoção ao Hipocampo L2.
+description: Playbook do Motor de Antropofagia Digital: pipeline de 5 estágios com 2 portões HITL, Firewall SPDX, estimativa FinOps, Dossiê 360° e promoção ao Hipocampo L2.
 version: "0.9.5"
 author: "Souls Engine Team"
 license: "MIT"

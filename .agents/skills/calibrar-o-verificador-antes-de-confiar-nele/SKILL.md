@@ -1,6 +1,6 @@
 ---
 name: calibrar-o-verificador-antes-de-confiar-nele
-description: "Gates deterministicos e juizes LLM produziram 21 casos de falso positivo/negativo nesta sessao: txt[:2000] truncava frontmatter; TODO sem word boundary casava T"
+description: "Use ao criar ou ajustar gates determinísticos e juízes LLM: calibre FP/FN com caso bom, caso com defeito e dataset conhecido antes de confiar no verificador."
 version: "0.1.0"
 author: "Souls Ralph Loop"
 license: "MIT"

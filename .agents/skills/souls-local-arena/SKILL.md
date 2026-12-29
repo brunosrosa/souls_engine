@@ -2,12 +2,9 @@
 name: souls-local-arena
 description: Use when onboarding local GGUFs. Gate, manifest, sync.
 version: 1.0.0
-author: Hermes Bruno
+author: Souls Engine Team
 license: MIT
-metadata:
-  hermes:
-    tags: [souls-engine, local-arena, gguf, vram, benchmark]
-    related_skills: [souls-hardware-watchdog, souls-cloud-arena-advisor, inference-optimisation, llama-cpp, calibrar-o-verificador-antes-de-confiar-nele, bruno-resuminho-e-autonomia]
+tags: [souls-engine, local-arena, gguf, vram, benchmark]
 ---
 
 # Souls Local Arena — onboarding e avaliação no silício

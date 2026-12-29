@@ -1,6 +1,6 @@
 ---
 name: souls-multimodal-perception
-description: Playbook operacional da Percepção Multimodal Híbrida (0 MB VRAM por padrão) no Souls Engine (v0.9.3). Cobre Visão Cognitiva O(1) via AXTree LEAN (95%), diff estrutural e detector de pontos cegos com SoM & Snapshot sob demanda (5%), Áudio Soberano PT-BR em CPU AVX2 (Silero VAD, PCOMP, SenseVoice, prosódia Camada 3 e cascata TTS/STT), Motor de Rapport Polivagal 2e/TDAH (EMA alpha=0.15, prefix-cache-safe), Gateway OpenAI (/v1/audio/*) e Hermes Voice Customs 1-clique.
+description: Playbook de Percepção Multimodal Híbrida (0 MB VRAM padrão): visão AXTree LEAN, SoM sob demanda, áudio PT-BR em CPU AVX2, rapport polivagal e gateway /v1/audio/*.
 metadata:
   version: "1.0.0"
   author: "Souls Engine Architecture"

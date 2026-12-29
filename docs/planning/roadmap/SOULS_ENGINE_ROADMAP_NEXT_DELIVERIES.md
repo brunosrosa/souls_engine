@@ -1,7 +1,8 @@
 # SOULS_ENGINE_ROADMAP_NEXT_DELIVERIES.md — Roadmap Canônico de Entregas & Evolução Rumo à v1.0
 
 > **STATUS DO DOCUMENTO:** CANÔNICO & VINCULANTE (DOCS-AS-GUARDRAILS)
-> **VERSÃO CONSOLIDADA:** v0.9.8+3 (Dezembro/2026 — Estabilização, Hotfix Hermes Desktop, Wave 1A/1B, Frota Unificada, MoA & 109 Tools MCP) ➔ Próxima trilha atômica: **`v0.9.90` (`ADR-039`) ➔ `v0.9.91` ➔ `v0.9.99` (`+1/+2/...`)** ➔ **`v1.0.0-rc`** ➔ **Meta Final: `v1.0.0 REAL`**
+> **GUIA DE RETOMADA & PROMPTS:** [CONTINUATION_PLAYBOOK.md](file:///Z:/souls_engine/docs/planning/CONTINUATION_PLAYBOOK.md) *(ordem integrada sem retrabalho `?studio=1` + `v0.9.90` ➔ `v1.0.0` e bases de prompt prontas)*
+> **VERSÃO CONSOLIDADA:** v0.9.8+3 (Dezembro/2026 — Estabilização, Hotfix Hermes Desktop, Wave 1A/1B, Frota Unificada, MoA & 109 Tools MCP) ➔ Próxima trilha atômica: **`v0.9.8+4` (`?studio=1` Core) ➔ `v0.9.90` (`ADR-039`) ➔ `v0.9.91` ➔ `v0.9.99` (`+1/+2/...`)** ➔ **`v1.0.0-rc`** ➔ **Meta Final: `v1.0.0 REAL`**
 > **ARQUITETURA:** 11 Crates Canônicas Bare-Metal (Rust/Tokio) • Loopback HTTP/SSE `127.0.0.1:9123`  
 > **SIMBIOSE:** Hermes Agent Desktop (Python 3.11) + Antigravity CLI + Web Dashboard SPA  
 > **SSOT DE DADOS:** Resolvido de forma agnóstica via `souls_core::paths` (`SOULS_DATA_DIR` ➔ dev `Z:\souls_engine\.souls_data\db\` ➔ prod `%LOCALAPPDATA%\SoulsEngine\data\db\`, contendo `souls_memory.db` + `souls_anthropophagy.db` em FrankenSQLite STRICT WAL)
@@ -883,8 +884,8 @@ flowchart LR
 
 **Meta para o usuário:** *"Os subagentes do Hermes escolhem o melhor modelo sozinhos via Souls, minhas pesquisas começam com 1 clique e aprovações urgentes chegam no meu celular."*
 
-1. **`DelegationProvider` Nativo no Hermes:**
-   * Implementar `ctx.register_delegation_provider()` no plugin `souls-engine` conectando `delegate_task` diretamente ao `ParetoBandit` + `souls_model_router` (sem depender de o agente lembrar de chamar `route_subtask` manualmente).
+1. **`DelegationProvider` Nativo no Hermes (Frota Unificada Completa):**
+   * Implementar `ctx.register_delegation_provider()` no plugin `souls-engine` conectando `delegate_task` diretamente à **Frota Unificada** (`ToolCapableGate` + `LocalPrivacyFence` / Cerca Local + `BurstQuotaGuard` + `ParetoBandit` + `Self-MoA`/`Deep` em `souls_model_router`), garantindo roteamento ótimo e blindagem de privacidade até nos subagentes sem depender de chamada manual a `route_subtask`.
 2. **Disparador Ativo em `Deep Research` (Push 1-Clique):**
    * Evoluir `research_hub.rs` de fila passiva (*pull-only*) para acionamento ativo (disparo direto do worker Hermes ou local ao clicar **"Iniciar Missão"** no Dashboard).
 3. **Ponte `Hermes Mobile` & Spike `ContextEngine`:**
@@ -934,10 +935,11 @@ flowchart LR
    * Pré-checagem humana (Windows 11 x64, 16 GB RAM, AVX2, disco livre), detecção do Hermes com oferta de instalação **1-clique** se ausente e injeção estrutural segura no `config.yaml` (com backup) + instalação do plugin unificado `souls-engine`.
    * Companion de bandeja oficializado, início automático opcional, desinstalador com opção *"Manter meus modelos e dados"* e abertura automática do painel na tela de boas-vindas.
 2. **Onboarding Conversacional "WOW" no Painel Web:**
-   * Boas-vindas ➔ Raio-X humano do computador ➔ Download do `llama.cpp` + Starter Pack com mini-tour interativo ➔ Teste automático relâmpago ➔ **Conversa ao vivo 100% offline conduzida pelo próprio modelo local** (`/v1/chat/completions`, preservando `LV2`/`LV3`) coletando nome, objetivos, estilo e voz opcional ➔ Assistente Google opcional (3 Rotas Plug-and-Play sem JSON obrigatório) ➔ Hermes conectado + primeira tarefa útil ao vivo.
+   * Boas-vindas ➔ Raio-X humano do computador ➔ Download do `llama.cpp` + Starter Pack `Live`/`Pulse` com mini-tour interativo *(preservando SLA `<= 15 min`; em PCs elegíveis `>= 24 GB RAM` + dGPU `>= 6 GB`, exibir cartão opt-in pós-onboarding **"Ativar Motor Profundo (Strata + 35B+)"** sem atrasar o primeiro boot)* ➔ Teste automático relâmpago ➔ **Conversa ao vivo 100% offline conduzida pelo próprio modelo local** (`/v1/chat/completions`, preservando `LV2`/`LV3`) coletando nome, objetivos, estilo e voz opcional ➔ Assistente Google opcional (3 Rotas Plug-and-Play sem JSON obrigatório, incluindo publicação/configuração do **OAuth Client ID oficial Zero-CASA** da Rota A para usuários terceiros, com Rota B Apps Script 60s e Rota C `.ics`/IMAP sempre disponíveis sem GCP) ➔ Hermes conectado + primeira tarefa útil ao vivo.
    * Botão opcional **"Ativar Turbo de Desempenho"** (solicita UAC pontual apenas para adicionar exclusões do Windows Defender na pasta de dados e em `souls_engine.exe`).
-3. **Backup/Restore 1-Clique & Auto-Update Atômico do Daemon:**
+3. **Backup/Restore 1-Clique, Modo Seguro & Auto-Update Atômico do Daemon:**
    * Exportar/restaurar `.zip` limpo do cérebro do usuário (`VACUUM INTO` de bancos, configs, personas, LLM Wiki — excluindo GGUFs de gigabytes).
+   * **Modo Seguro / Recuperação 1-Clique** no `souls_launcher` e no painel para restaurar configs/plugins problemáticos preservando 100% dos dados, LLM Wiki e modelos do usuário.
    * Atualização automática assistida pelo painel web (exclusiva do daemon nativo, fora do plugin Hermes): consulta GitHub Releases, exibe resumo humano e aplica substituição atômica (`MoveFileExW` + graceful restart) preservando dados e modelos.
 
 ---
@@ -962,7 +964,7 @@ A consagração do Souls Engine como produto público confiável em Windows 11, 
    * Botão **"Gerar Relatório da Minha Máquina"** na Beta Pública (anônimo, zero PII, revisável antes do envio em issue) para validar GPUs dedicadas fortes (`>= 12 GB VRAM`) e GPUs AMD/Intel reais fora da máquina de referência.
 2. **Documentação Humana, Licenças, Assinatura Digital & Catálogo Hermes:**
    * `README.md` de produto, *Guia de Início em 5 Minutos*, *FAQ*, *Guia "Algo deu errado?"* e *Compromisso de Privacidade*.
-   * Inventário de licenças de terceiros (`llama.cpp`, `opengrep`, `biome`, `ruff`, `oxlint` sob demanda e modelos).
+   * Inventário de licenças de terceiros (`llama.cpp`, `Strata`, `opengrep`, `biome`, `ruff`, `oxlint` sob demanda e modelos Starter Pack).
    * Assinatura digital do `.exe` (**SignPath Foundation** OSS vs. **Azure Trusted Signing**) para mitigar aviso SmartScreen + pipeline reprodutível em `tools/build_souls_release.ps1` com checksums SHA-256.
    * Submissão oficial do pacote unificado `souls-engine` (pinado por SHA-40) ao `plugin-catalog` do Hermes Agent.
 3. **Base Agnóstica Cross-Platform (Preparada para `v1.1+`):**

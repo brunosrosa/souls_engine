@@ -1,6 +1,6 @@
 ---
 name: obsidian-vault-curator
-description: Playbook mandatório para curadoria do cofre Obsidian (raw/ -> wiki/). Rege a extração de conceitos e entidades, formatação de frontmatter YAML, links bidirecionais [[...]] e registro compulsório em wiki/log.md.
+description: Playbook de curadoria do cofre Obsidian (raw/ -> wiki/): extração de conceitos, frontmatter YAML, links [[...]] e registro em wiki/log.md.
 metadata:
   version: "1.2.0"
   author: "Souls Engine Architecture"

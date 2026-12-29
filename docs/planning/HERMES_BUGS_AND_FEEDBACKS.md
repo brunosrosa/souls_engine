@@ -1121,6 +1121,31 @@ Auditoria e blindagem final de consumo em repouso (`idle`), governança de recur
   5. **Gap pré-existente em `scanner.rs` / `hermes_link.rs` (`souls_llm_local_arena`):** Ainda não filtra shards `*-00002-of-0000N.gguf` / `ngram/` nem lê `extra_shards` do manifesto — **`souls_arena sync` deve aguardar a Fase 1 da `v0.9.90`** para não registrar o PLE como modelo duplicado.
 * **Desdobramento Formal:** Criado [ADR-039](file:///Z:/souls_engine/docs/decisions/adrs/ADR-039-Taxonomia-Semantica-ModelClass-Dual-Engine-Strata-e-Deep-Hibrido.md) e Milestone **`v0.9.90`** (nova taxonomia `Pulse ➔ Utility ➔ Live ➔ Deep ➔ Frontier`, `Strata` confinado em `<data_dir>/runtime/strata`, `GpuLeaseController`, `Engine Canary Gate` e Crítico Offline no Catnap).
 
+---
+
+## AUDITORIA DE CALIBRAÇÃO — "Degradação graciosa" vs. Falso Verde (`2026-12-16`)
+
+* **Contexto:** varredura de capacidades do chat mestre (Hermes Agent) solicitada por Bruno; daemon `0.9.8+1` ao vivo em `127.0.0.1:9123`, `MCP tools/list` = **8** ferramentas de Nível 1, `/health` `healthy` / `Nominal` / `46–57 °C`. Nenhuma mutação externa executada, nenhum `delegate_task` disparado, nenhum restart.
+
+### Achado 1 — `google_briefing` reporta sucesso com `401` em 3 serviços (Classificação: **BUG de observabilidade / falso verde**, prioridade alta para `v1.0.0`)
+
+* **Evidência (FATO):** `tool_dispatch(tool="google_briefing", arguments={})` retornou `oauth_connected: true`, `events=0`, `priority_emails=0`, `pending_tasks=0`, `pending_inbox=0`, `focus_slots=1` com `duration_minutes: 1440` e `label: "Morning Deep Focus (1440m)"`. Simultaneamente `notes[]` continha **3 × `HTTP 401 Unauthorized` / `UNAUTHENTICATED`** — Calendar (`/calendar/v3/calendars/primary/events`), Gmail (`/gmail/v1/users/me/messages?q=in:inbox is:unread`) e Tasks (`/tasks/v1/lists/@default/tasks`) — todos com `"Request had invalid authentication credentials. Expected OAuth 2 access token"`.
+* **Por que é grave:** a degradação graciosa está correta como *resiliência*, mas o **contrato de saída** transforma falha de credencial em "dia vazio". Um orquestrador ou a UI `Seu Dia` lê `0 e-mails / 0 eventos / 0 tarefas` como estado real e pode agir (ou deixar de agir) sobre isso. O `focus_slots` de **1440 minutos** é fallback artificial sendo apresentado como bloco de foco legítimo.
+* **Proposta (não aplicada):** `degraded: true` + `degraded_services: [...]` + `auth_error` no nível superior; `oauth_connected` derivado de uma **sonda real** e não só da existência de registro de conta; suprimir ou marcar `focus_slots` sintéticos (`synthetic: true`); `notes[]` continua como detalhe, nunca como único canal de erro.
+
+### Achado 2 — `route_subtask` aplica `min_quality_floor` sem enforçá-lo (Classificação: **HIPÓTESE de defeito de gate**, requer calibração RED→GREEN antes de correção)
+
+* **Evidência (FATO):** `route_subtask(task_type="reasoning", estimated_tokens=6000, min_quality_floor=0.9, requires_tools=true, max_budget_usd=0.0, privacy_tier="standard")` retornou `quality_floor_applied: 0.9`, `sampled_quality: 0.5724`, `capQ=0.431` (`rationale` literal), `expected_utility: 0.5578`, `requires_human_approval: false`, `ask_first: false`, modelo `nemotron-3-5-bolt-dflash-q8-0` (`degrau_1_local_silicio`, `active_context_window_tokens: 8192`, `max_chunk_tokens: 4096`).
+* **Por que importa:** o braço vencedor está **abaixo do piso pedido** (`0.572 < 0.9`) e ainda assim sinaliza "sem aprovação humana / sem escalada". Quem consome o roteador para decidir fan-out pode confiar que o gate protegeu a qualidade quando ele só a *registrou*. Agrava o princípio já consolidado de **calibrar o verificador antes de confiar nele**.
+* **Proposta (não aplicada):** `quality_floor_met: boolean` + `escalation_required: true` (ou erro tipado `-32xxx QualityFloorUnmet`) quando `sampled_quality < min_quality_floor`; injetar casos de rótulo conhecido (piso 0.9 com braço 0.57 deve **reprovar**, piso 0.5 com braço 0.68 deve **aprovar**) antes de mexer no limiar. **Não afrouxar o limiar.**
+
+### Achado 3 — Descoberta MCP não é o catálogo (Classificação: **UX / documentação**, não bug)
+
+* **Evidência (FATO):** `tools/list` expõe **8** ferramentas (`tool_search`, `tool_dispatch`, `outline`, `symbol`, `edit`, `read`, `thinking`, `route_subtask`); `list_resources` e `list_prompts` retornam `[]`. As ferramentas canônicas (`google_gmail`, `google_calendar`, `google_notebooklm`, `inbox_propose`, `feedback`, `metrics`, ...) só aparecem via `tool_search(namespace=...)` e são executadas por `tool_dispatch`. `tool_search(namespace="all")` **sem `query`** caiu em `stage2_tier05_entropy_gated`, `matched_count: 5`, `confidence: 0.6035`, recomendando `souls-code-surgeon` — isto é, "all" é um **roteador de intenção**, não um listador.
+* **Proposta (não aplicada):** documentar no README/MCP handshake que o catálogo se obtém por `namespace`, e expor um recurso `souls://tools/catalog` (ou `tool_search` com `list_only: true`) para auditoria sem ambiguidade de intenção.
+
+* **Fecho:** nenhuma correção de código aplicada nesta rodada; apenas registro auditável. Sem PII, sem credenciais, sem alteração em `AGENTS.md` / `SOUL.md`.
+
 
 
 

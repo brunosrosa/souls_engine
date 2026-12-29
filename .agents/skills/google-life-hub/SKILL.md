@@ -1,6 +1,6 @@
 ---
 name: google-life-hub
-description: Playbook operacional do Google Personal & Life Hub no Souls Engine (v0.9.5). Cobre descoberta progressiva (google.* e inbox.* — dentro do catálogo de 104 tools canônicas, 8 de boot Nível 0 com tool_dispatch), 3 Tiers de Governanca BMAD + Taint Guard + 4 politicas multi-conta, blindagem contra Prompt Injection, Pulso Proativo Multi-Cadencia, Apps Script 24/7, Forms, Chat Workspace, Leitura Economica MinionS, Daily Briefing, Routes v2, Gmail, Calendar, Drive, Docs Scratchpad, Sheets, Slides, Tasks + Obsidian Quick Capture, Contacts, YouTube, NotebookLM (com Auto-Sync) e Custom Gems.
+description: Playbook do Google Personal & Life Hub no Souls Engine (gmail, calendar, drive, docs, sheets, slides, tasks, contacts, youtube, notebooklm, forms, routes e pulso proativo) com tool_dispatch e guardrails multi-conta.
 metadata:
   version: "1.2.0"
   author: "Souls Engine Architecture"
