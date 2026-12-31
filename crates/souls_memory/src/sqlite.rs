@@ -357,6 +357,9 @@ pub async fn create_sqlite_pool<P: AsRef<Path>>(
         validate_refs_path(path)?;
     }
 
+    // Fail-closed guard against symlinks, reparse points, and hard links on DB and sidecars.
+    souls_core::fs::validate_sqlite_path_and_sidecars(path)?;
+
     let options = SqliteConnectOptions::new()
         .filename(path)
         .create_if_missing(true)
@@ -533,6 +536,8 @@ pub async fn create_atomic_db_snapshot(
             std::fs::create_dir_all(parent)?;
         }
     }
+    souls_core::fs::validate_sqlite_path_and_sidecars(db_path)?;
+    souls_core::fs::validate_sqlite_path_and_sidecars(dest_path)?;
     if dest_path.exists() {
         std::fs::remove_file(dest_path)?;
     }
@@ -568,6 +573,7 @@ pub async fn drain_pool_and_exclusive_checkpoint(
 
     // 2. Open an exclusive single-shot connection directly to the file if it exists physically
     if db_path.exists() && db_path != Path::new(":memory:") {
+        souls_core::fs::validate_sqlite_path_and_sidecars(db_path)?;
         let options = SqliteConnectOptions::new()
             .filename(db_path)
             .journal_mode(SqliteJournalMode::Wal)
@@ -1395,6 +1401,44 @@ mod tests {
         assert_eq!(loaded.content, "NTFS VACUUM INTO verification");
 
         snap_pool.close().await;
+        pool.close().await;
+    }
+
+    #[tokio::test]
+    async fn test_snapshot_rejects_hardlinked_db_and_sidecars() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let pool = create_in_memory_sqlite_pool().await.expect("mem pool");
+        let src_db = tmp.path().join("src.db");
+        let dest_db = tmp.path().join("dest.db");
+        let alias = tmp.path().join("alias.db");
+
+        std::fs::write(&src_db, b"src-stub").expect("write src");
+        std::fs::write(&dest_db, b"dest-stub").expect("write dest");
+        std::fs::hard_link(&dest_db, &alias).expect("hard link dest");
+
+        assert!(
+            create_atomic_db_snapshot(&pool, &src_db, &dest_db)
+                .await
+                .is_err(),
+            "snapshot must refuse overwriting a hard-linked destination"
+        );
+        // Hard-linked alias content must remain intact (not deleted or truncated).
+        assert_eq!(std::fs::read(&alias).expect("read alias"), b"dest-stub");
+
+        std::fs::remove_file(&alias).expect("remove alias");
+        let mut wal_os = src_db.as_os_str().to_os_string();
+        wal_os.push("-wal");
+        let src_wal = std::path::PathBuf::from(wal_os);
+        let wal_alias = tmp.path().join("src_wal_alias");
+        std::fs::write(&src_wal, b"wal-stub").expect("write wal");
+        std::fs::hard_link(&src_wal, &wal_alias).expect("hard link wal");
+
+        assert!(
+            create_atomic_db_snapshot(&pool, &src_db, &dest_db)
+                .await
+                .is_err(),
+            "snapshot must refuse source DB with hard-linked -wal sidecar"
+        );
         pool.close().await;
     }
 }

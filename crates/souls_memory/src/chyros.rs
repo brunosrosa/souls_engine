@@ -92,6 +92,7 @@ impl ChyrosDaemon {
     pub fn new<P: AsRef<Path>>(db_path: P) -> Result<Self, MemoryError> {
         let p = db_path.as_ref();
         validate_refs_path(p)?;
+        souls_core::fs::validate_sqlite_path_and_sidecars(p)?;
 
         Ok(Self {
             db_path: p.to_path_buf(),
