@@ -1,7 +1,11 @@
 ---
 name: calibrar-o-verificador-antes-de-confiar-nele
-description: "Use ao criar ou ajustar gates determinísticos e juízes LLM: calibre FP/FN com caso bom, caso com defeito e dataset conhecido antes de confiar no verificador."
-version: "0.1.0"
+description: >-
+  Calibra gates determinísticos e juízes LLM medindo falsos positivos e falsos negativos
+  com caso bom, caso com defeito e dataset conhecido antes de confiar no verificador.
+  Usar ao criar, ajustar ou auditar gates, rubricas e testes de regressão.
+  Não usar para tarefas de conteúdo simples sem etapa de validação ou gate.
+version: "0.2.0"
 author: "Souls Ralph Loop"
 license: "MIT"
 tags: ["ops", "evolutive-harness", "ralph-loop"]
@@ -22,3 +26,4 @@ Use this skill whenever the agent encounters the recurring problem pattern:
 
 ## Verification
 - Confirm the issue does not recur and record positive feedback if resolved cleanly.
+- Para verificadores e guardas *fail-closed* em Rust, combine esta calibração com `cargo-mutants` e teste de sabotagem manual descritos em [`souls-rust-verification`](../souls-rust-verification/SKILL.md).

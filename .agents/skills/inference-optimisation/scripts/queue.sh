@@ -9,6 +9,20 @@
 # Run from your experiment directory (the one holding configs/ and ledger.jsonl).
 set -euo pipefail
 
+if [ "${1:-}" = "-h" ] || [ "${1:-}" = "--help" ]; then
+  cat <<'EOF'
+Usage: queue.sh <config-name> [config-name ...]
+
+Serialized GPU benchmark queue: runs bench.py on configs/<name>.json one job at a time.
+Environment variables:
+  PYTHON       Override Python interpreter path
+  QUEUE_LOCK   Override lock file path (default: <TEMP>/inference-hillclimb.lock)
+  BENCH        Override path to bench.py
+  BENCH_FLAGS  Extra flags forwarded to bench.py run
+EOF
+  exit 0
+fi
+
 resolve_python() {
   if [ -n "${PYTHON:-}" ] && "$PYTHON" -c "import sys" >/dev/null 2>&1; then
     printf '%s' "$PYTHON"; return

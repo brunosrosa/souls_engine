@@ -1,7 +1,11 @@
 ---
 name: souls-anthropophagy
-description: Playbook do Motor de Antropofagia Digital: pipeline de 5 estágios com 2 portões HITL, Firewall SPDX, estimativa FinOps, Dossiê 360° e promoção ao Hipocampo L2.
-version: "0.9.5"
+description: >-
+  Opera o Motor de Antropofagia Digital (pipeline de 5 estágios, 2 portões HITL, firewall SPDX
+  fail-closed, estimativa FinOps e promoção ao Hipocampo L2) nas 11 crates do Souls Engine.
+  Usar ao enfileirar repositórios GitHub, consultar dossiês ou disparar estágios.
+  Não usar para refatoração rotineira de crates existentes nem tarefas Google/Obsidian.
+version: "0.9.6"
 author: "Souls Engine Team"
 license: "MIT"
 tags: ["anthropophagy", "antropofagia", "github", "radar", "harvester", "dossier", "sgr", "finops", "v0.9.5"]
@@ -41,8 +45,8 @@ Acione este playbook e suas 5 ferramentas canônicas via `tool_dispatch` sempre 
 ## Guardrails & Pitfalls
 
 1. **Firewall de Licenças SPDX (`CopyleftViral`, `Restrictive` e `Unknown`):** Repositórios sob `AGPL`, `GPL`, `SSPL`, licenças restritivas/proprietárias ou licença não identificada (`Unknown`) avançam até o Portão HITL 1 com alerta explícito e **nunca** devem ter código copiado ou transplantado — apenas estudados conceitualmente como referência (`InspirationReference`).
-2. **Isolamento de Storage & Zero Proxy:** O estado reside exclusivamente em `Z:\souls_engine\.souls_data\db\souls_anthropophagy.db` (separado de `souls_memory.db`).
-3. **Economia Estrita de Contexto (`Source-Side Dehydration`):** Nunca solicite `include_blobs: true` ou `compact: false` em consultas exploratórias; inspecione primeiro `blob_summaries` e `score_breakdown`.
+2. **Isolamento de Storage & Zero Proxy:** O estado reside exclusivamente no caminho resolvido por `souls_core::paths::anthropophagy_db_path()` (ex.: `.souls_data/db/souls_anthropophagy.db` em dev ou diretório padrão do SO em produção; separado de `souls_memory.db` — nunca hardcode letra de drive).
+3. **Economia Estrita de Contexto (`Sem Upfront Dump` / `Source-Side Dehydration`):** Nunca solicite `include_blobs: true` ou `compact: false` em consultas exploratórias; inspecione primeiro `blob_summaries` e `score_breakdown`. Ao editar código em `souls_anthropophagy`, use `outline`/`symbol` e consulte [`crate-index.md`](../souls-code-surgeon/references/crate-index.md) e [`rust-patterns.md`](../souls-code-surgeon/references/rust-patterns.md).
 4. **Soberania HITL:** Apenas a operação humana no Dashboard (ou decisão explícita autorizada) aprova a transição dos portões HITL 1 (`triaged_awaiting_hitl`) e HITL 2 (`ready_for_hitl_decision`).
 
 ## Verification

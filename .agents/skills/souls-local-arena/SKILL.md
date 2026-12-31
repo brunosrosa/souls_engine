@@ -1,7 +1,11 @@
 ---
 name: souls-local-arena
-description: Use when onboarding local GGUFs. Gate, manifest, sync.
-version: 1.0.0
+description: >-
+  Conduz onboarding, validação de manifest, sincronização e benchmarks locais de modelos GGUF
+  em souls_llm_local_arena respeitando vram_usable_mb em runtime.
+  Usar ao baixar, registrar, sincronizar ou avaliar modelos locais em disco/GPU.
+  Não usar para tarifas ou modelos de nuvem (usar souls-cloud-arena-advisor) nem docs gerais.
+version: 1.1.0
 author: Souls Engine Team
 license: MIT
 tags: [souls-engine, local-arena, gguf, vram, benchmark]
@@ -48,3 +52,5 @@ Use quando Bruno aprovar uma fila de modelos locais para baixar/testar, ou pedir
 ## References
 
 - **[arena-cli.md](references/arena-cli.md)** — comandos do CLI, schema do `model_manifest.json`, as 5 baterias, hard links e o gate de verificador.
+- **[crate-index.md](../souls-code-surgeon/references/crate-index.md)** e **[rust-patterns.md](../souls-code-surgeon/references/rust-patterns.md)** — sem upfront dump, `thiserror v2`, `souls_core::paths` e loop "1º erro primeiro" ao editar `souls_llm_local_arena`.
+- **[souls-rust-verification](../souls-rust-verification/SKILL.md)** — validação automatizada e modelagem de exclusão mútua de VRAM.

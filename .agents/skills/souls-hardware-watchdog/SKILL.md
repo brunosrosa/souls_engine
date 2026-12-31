@@ -1,8 +1,12 @@
 ---
 name: souls-hardware-watchdog
-description: Playbook para monitoramento termodinâmico da GPU RTX 2060m e FinOps de silício via NVML. Governa metrics e feedback para proteção contra throttling térmico e estouro de VRAM sob WDDM.
+description: >-
+  Monitora VRAM útil (vram_usable_mb em runtime), temperatura da GPU via NVML e FinOps de silício
+  para evitar throttling térmico e spillover PCIe no host local.
+  Usar antes de cargas locais pesadas ou ao rotear workers SLM em CPU vs GPU.
+  Não usar para edição de código de UI, consultas Obsidian/Google ou tarefas puramente em nuvem.
 metadata:
-  version: "1.0.0"
+  version: "1.1.0"
   author: "Souls Engine Architecture"
   namespace: "ops"
 ---
@@ -37,3 +41,8 @@ Para tarefas auxiliares locais (ex.: MinionS `google_deep_analyze`, extração J
 2. **Seleção por Faixa Compacta:** Ranqueie primeiro modelos *instruct* entre `250 MB` e `1,8 GB` em ordem crescente de tamanho (ex.: `Qwen2.5-Coder-0.5B-Instruct-Q4_K_M.gguf` — benchmark verificado no host Intel i9 AVX2: carregamento em `170 ms`, geração a `50,5 tok/s`, `0 MB VRAM`).
 3. **Execução em CPU AVX2 (`0 MB VRAM`):** Force `ExecutionTarget::CpuAvx2` (`-ngl 0`), limite o prompt de entrada (~`4.500` caracteres) e `max_tokens` (`256`) para evitar explosão de latência.
 4. **Timeout e Guarda Semântica:** Envolva a chamada `spawn_blocking` em `tokio::time::timeout` com *fallback* gracioso para síntese determinística Tier 0, e descarte saídas que apenas ecoem placeholders de gramática GBNF (ex.: `"string"`).
+
+## Guardrails Rust & Referências (quando alterar `souls_inference_runtime`)
+- **Portabilidade de hardware:** nunca hardcode modelo de GPU ou MB fixo em código de produção; derive sempre `vram_usable_mb` em runtime via `/health.hardware.vram_usable_mb` e probes em `souls_inference_runtime::{nvml, dxgi_probe}`.
+- **Fronteira `unsafe`:** todo bloco `unsafe` em `souls_inference_runtime` exige `// SAFETY: <invariante>` na linha imediatamente acima; use `outline`/`symbol` (sem upfront dump).
+- Model checking `stateright` de exclusão mútua de VRAM e padrões Rust: [`souls-rust-verification`](../souls-rust-verification/SKILL.md) e [`rust-patterns.md`](../souls-code-surgeon/references/rust-patterns.md).

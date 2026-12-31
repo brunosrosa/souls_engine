@@ -116,6 +116,9 @@ def main(path, achieved_c1=None):
 
 if __name__ == "__main__":
     a = sys.argv[1:]
+    if any(flag in a for flag in ("-h", "--help")):
+        print(__doc__.strip())
+        sys.exit(0)
     if not a:
         sys.exit(__doc__)
     opt = lambda k, d=None: a[a.index(k) + 1] if k in a and a.index(k) + 1 < len(a) else d

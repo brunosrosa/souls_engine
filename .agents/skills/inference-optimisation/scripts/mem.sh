@@ -5,6 +5,17 @@
 # Linux Docker: sums nvidia-smi / drm-resident-* + container cgroup anon RSS.
 set -euo pipefail
 
+if [ "${1:-}" = "-h" ] || [ "${1:-}" = "--help" ]; then
+  cat <<'EOF'
+Usage: mem.sh [CONTAINER|souls|windows] [auto|unified]
+
+Prints the real memory footprint (bytes) of a local model server for bench.py.
+- Windows / Souls Engine: queries nvidia-smi compute apps and /health (vram_used_mb).
+- Linux Docker: sums GPU memory and container cgroup anon RSS.
+EOF
+  exit 0
+fi
+
 c=${1:-souls}
 mode=${2:-auto}
 uname_s=$(uname -s 2>/dev/null || echo "")

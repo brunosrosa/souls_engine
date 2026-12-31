@@ -1,7 +1,11 @@
 ---
 name: souls-evolutive-harness
-description: Playbook do Souls Evolutive Harness (ADR-034): pinagem SHA-256 de c1, fibras Cordis reversíveis, Cognitive Catnap com Quiet Hours, Tombstones de memória e Ralph Loop.
-version: "0.9.4"
+description: >-
+  Opera o Souls Evolutive Harness (pinagem SHA-256 de c1, fibras Cordis reversíveis,
+  Cognitive Catnap, Tombstones de memória e Ralph Loop em quarentena).
+  Usar ao auditar pins c1, reverter fibras, rodar fatias Catnap ou cristalizar skills.
+  Não usar para editar código Rust de negócio sem relação com o harness nem tarefas Google/Obsidian.
+version: "0.9.5"
 author: "Souls Engine Team"
 license: "MIT"
 tags: ["evolutive-harness", "cordis", "catnap", "tombstones", "ralph-loop", "weevolve", "v0.9.4"]
@@ -60,3 +64,4 @@ Acione este playbook e suas ferramentas canônicas via `tool_dispatch` sempre qu
 - Confirme `summary.pins_verified == true` em `harness_status`.
 - Confirme criação limpa (apenas LF `\n`) em `quarantine/<slug>/SKILL.md` após `harness_ralph_crystallize`.
 - Confirme restauração imediata nas buscas após `harness_tombstone_resolve(action="restore")`.
+- Ao alterar código Rust do harness (`souls_core/src/harness/`), use `outline`/`symbol` (sem upfront dump) e siga [`souls-rust-verification`](../souls-rust-verification/SKILL.md) e [`rust-patterns.md`](../souls-code-surgeon/references/rust-patterns.md).

@@ -1,0 +1,24 @@
+# Índice "Já Existe" — As 11 Crates Canônicas do Souls Engine
+
+> Consulte este índice **antes** de criar novos módulos, helpers ou tipos para evitar duplicação. A topologia do workspace é fixa em **11 crates** (proibido criar ou colapsar crates).
+> *Nota de portabilidade:* links relativos `../souls-code-surgeon/references/...` pressupõem o diretório `.agents/skills/` completo do monorepo (versionado via Git).
+
+| # | Crate | Regra de `unsafe` | Papel e APIs/módulos reais já existentes |
+| --- | --- | --- | --- |
+| 1 | `souls_protocol` | `#![forbid(unsafe_code)]` | Contratos puros e DTOs zero-I/O: `dto`, `mcp`, `lean` (`LeanCompressedContent`, `LeanDedupChunk`, `LeanFillMap`, `LeanHeadroomMetrics`, `LeanContextSummary`), `google`, `multimodal`, `anthropophagy`, `harness_evolve`, `error`. |
+| 2 | `souls_core` | Exceção auditada (`fs.rs`, `subprocess_guard.rs`) | Caminhos canônicos `paths` (`data_dir`, `config_path`, `db_dir`, `models_dir`, `runtime_dir`, `is_path_inside_onedrive`), compressão/tokens `context_lean` (`count_tokens` com `FastCl100kPretokenizer` + fallback `tiktoken` `cl100k_base`, `smart_read_text`, `multi_read_concurrent`, `compress_lean_code`, `dedup_text`, `rehydrate_text`), `research::chunker` (`chunk_document`, `compute_text_hash`), `research::{bm25,dedup,html_cleaner,pdf_extractor}`, `pii_redactor`, `file_locker`, `sandbox`, `subprocess_guard`, `ansi_filter`, `harness::{surface,cordis,catnap,agentic_cli}`, `google_bridge`, `audio`, `vision`. |
+| 3 | `souls_memory` | Exceção auditada (`chyros.rs`, mmap `lancedb`) | Persistência L2: `sqlite` (STRICT WAL), `chyros`, `lancedb`, `ladybug` (grafo ontológico), `rrf` (fusão híbrida BM25 + vetorial), `snapshot`, `evolve`, `wiki_sync`, `research_cache`, `session_manager`, `mpsc_bridge`, `rapport`, `thinking`, `anthropophagy_bridge`. |
+| 4 | `souls_ast` | `#![forbid(unsafe_code)]` | Sandbox Wasmtime `treesitter` (`WasmSandboxEngine`, `WasmMemoryLimiter`, `FUEL_LIMIT`), `call_graph`, `heatmap` (Frecency via **`gix = "0.91"`**), `myers`. |
+| 5 | `souls_inference_runtime` | Exceção auditada (`memmap2`, NVML/Win32, `dxgi_probe.rs`) | Telemetria de hardware em runtime (`nvml::{GpuTelemetrySnapshot, OperationalZone, query_host_cpu_name, query_system_ram_mb, current_process_ram_mb, get_idle_seconds}`, `dxgi_probe`), `llamacpp`, `warm_server`, `gguf_mmap`, `embeddings`, `onnx`, `constrained`, `cohomology`, `healing`, `minions`, `padder`, `vision_ephemeral`. |
+| 6 | `souls_model_router` | `#![forbid(unsafe_code)]` | Roteamento de subagentes e FinOps: `pareto_bandit`, `bandit`, `priors`, `circuit_breaker` (`CooldownManager`, `CircuitBreakerState`, `IncidentKind`, `extract_cooldown_from_headers`, `parse_retry_after`, `parse_ratelimit_reset`), `fallback`, `finops`, `cloud_provider`, `context`, `metrics`. |
+| 7 | `souls_anthropophagy` | `#![forbid(unsafe_code)]` | Pipeline de 5 estágios com firewall SPDX fail-closed: `harvester::{canon,detect,extractors,process,sast,workspace}`, `radar`, `scout`, `distiller`, `swarm`, `synthesizer`, `runner`, `blob_quality`, `store::{mod,schema}`. |
+| 8 | `souls_llm_local_arena` | `#![forbid(unsafe_code)]` | Descoberta e avaliação local de GGUFs: `discovery::{hermes_link,metadata,scanner,vault}`, `batteries::type1..type5`, `harness::{nvml_guard,worker}`, `engines::{mock,runtime_engine}`, `gigatoken_bench`, `reporters::{markdown,terminal}`, bin `souls_arena`. |
+| 9 | `souls_llm_cloud_arena` | `#![forbid(unsafe_code)]` | Matriz analítica cloud: `analytics::{pareto,profiles,scoring}`, `canonical::{resolver,seed_aliases}`, `sources::{benchmarks,nous,openrouter}`, `storage::{migrations,repository}`, `sync`, `report::{markdown,terminal}`, bin `souls_cloud_arena`. |
+| 10 | `souls_llm_inventory` | `#![forbid(unsafe_code)]` | Catálogo, download e extração: `catalog`, `checksum`, `downloader`, `hf_client`, `profiler`, `registry`, `runtime_manager` (`extract_zip_safe`), `starter_packs`. |
+| 11 | `souls_server` | `#![forbid(unsafe_code)]` | Daemon HTTP/SSE headless (Axum): `mcp::{transport,dispatcher,handlers,registry,session,switchboard,tools_*}`, `routes::{health,chat,models,memory,harness,google,anthropophagy,arena,cloud,inventory,fleet,inbox,audio,vision,privacy,sessions,studio,switchboard,connections,dashboard}`, `state`, `shutdown`, `profiles`, `moa_local`, `personas_hub`, `skills_hub`, `google_hub`, `research_hub`, `anthropophagy_hub`, `llm_wiki_bridge`, `hermes_yaml`. |
+
+## Regras de uso
+
+- Antes de implementar nova funcionalidade, rode `outline` / `symbol` / busca direcionada na crate candidata acima — **sem upfront dump** de arquivos inteiros.
+- Nunca assuma nomes de funções de memória: confirme a assinatura no `.rs` real antes de chamar.
+- Ao propor código que cruza crates, respeite a **Single Crate Rule** (1 crate por turno, commits atômicos).

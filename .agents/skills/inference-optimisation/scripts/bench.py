@@ -369,6 +369,9 @@ def show(path="ledger.jsonl"):
 
 if __name__ == "__main__":
     a = sys.argv[1:]
+    if any(flag in a for flag in ("-h", "--help")):
+        print(__doc__.strip())
+        sys.exit(0)
     if not a or a[0] not in ("run", "show"):
         sys.exit(__doc__)
     if a[0] == "show":

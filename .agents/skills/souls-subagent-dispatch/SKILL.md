@@ -1,8 +1,12 @@
 ---
 name: souls-subagent-dispatch
-description: Playbook para orquestração de subagentes e despacho no silício. Rege a consulta mandatória ao ParetoBandit antes de delegate_task, gerenciamento de handoff e ciclo de vida isolado.
+description: >-
+  Orquestra delegação de subagentes (delegate_task) passando por classificação de privacidade,
+  consulta ao ParetoBandit (route_subtask), handoff e fechamento com telemetria.
+  Usar ao despachar trabalho em paralelo ou subagentes autônomos.
+  Não usar para chavear o modelo do chat mestre (fixo intradiálogo) nem edições simples diretas.
 metadata:
-  version: "1.0.0"
+  version: "1.1.0"
   author: "Souls Engine Architecture"
   namespace: "ops"
 ---
@@ -63,3 +67,4 @@ Quando o subagente terminar:
 * `references/cost-gate-preflight.md` — checklist de custo + gates de entrega (medir conteúdo, não strings; etapa -1 de privacidade).
 * `references/artifact-quality-audit.md` — auditoria em camadas, receita RED→GREEN de calibração e pitfalls do próprio verificador.
 * `scripts/preflight_probe.py` — sonda determinística de pre-flight.
+* **Verificação de roteamento & saída compacta:** model checking `stateright` do `ParetoBandit` e `CooldownManager` (sem chaveamento intradiálogo) em [`souls-rust-verification`](../souls-rust-verification/SKILL.md); padrões Rust e saída JSON compacta para subagentes em [`rust-patterns.md`](../souls-code-surgeon/references/rust-patterns.md).

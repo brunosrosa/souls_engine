@@ -222,3 +222,27 @@ Durante a homologação cruzada da `v0.9.3` contra o cliente Python real do Herm
 4. **Quebra Silenciosa de *Source-Side Dehydration* (`souls_ast/src/treesitter.rs`):** `dehydrate_outline` e `extract_symbol_slice` assumiam `{` na mesma linha de `fn `, fazendo assinaturas `rustfmt` multi-linha vazarem inteiras (`outline` de `tools_google.rs` devolveu **3.400 linhas**; `symbol` devolveu **1 linha**), além de vazar funções privadas com `include_private=false`, não aplicar *word boundary* e ignorar `/* ... */` multi-linha / raw strings `r#"..."#`. Resolvido com `BraceScanState` + `AwaitingFnBody` + `matches_symbol_word` sob TDD: validação ao vivo reduziu `outline(tools_google.rs, include_private=false)` para **162 linhas (−95,2%)** e `symbol("handle_google_notebooklm")` para **176 linhas completas**.
 5. **Higiene de Caches MCP Órfãos:** Removidos 5 diretórios antigos em `~/.gemini/antigravity/mcp/` (`agent-gateway`, `souls`, `souls_http`, `souls_sse`, `chrome_devtools`) e permissões legadas `mcp(souls/*)` / `mcp(souls_http/*)` em `~/.gemini/config/config.json`.
 
+---
+
+## 13. AUDITORIA DE RULES/SKILLS, `souls-rust-verification` & DÍVIDAS ABERTAS (`v0.9.8+1`)
+
+### 13.1 Mudanças Versionadas Nesta Sessão
+1. **Workflows legados & orçamento *always-on*:** `0` workflows legados encontrados no workspace ou em `%USERPROFILE%\.gemini\config\`. `AGENTS.md` (`c1`, `7.793 B / ~1.922 tok`) mantido intocado; orçamento *always-on* pós-reforma: **`~3.557 tok`** (workspace, `17,8%` do teto de `20k`) / **`~3.924 tok`** (incluindo `lean-ctx.md` global).
+2. **Fonte única & higiene:** removidos artefatos `.pyc`/`__pycache__/` de `.agents/skills/inference-optimisation/scripts/`, atualizado `.gitignore` para `**/__pycache__/` e adicionado `--help`/`-h` (`exit 0`) em `bench.py`, `ceiling.py`, `mem.sh` e `queue.sh`.
+3. **Referências compartilhadas (1 nível, portáveis via Git):** criados `.agents/skills/souls-code-surgeon/references/crate-index.md` (índice "Já Existe" das **11 crates reais**, corrigindo menções antigas a "9 crates") e `rust-patterns.md` (tabela binária `thiserror v2`, `venial`/`unsynn`, `gix`, `souls_core::paths` sem `Z:\`/ReFS/URLs fixas, descoberta de hardware em runtime via `vram_usable_mb`, `#![forbid(unsafe_code)]` + `// SAFETY:`, subprocessos Windows, APIs reais `count_tokens`/`chunk_document`, JSON compacto para subagentes e loop *fail-fast* "corrigir o 1º erro primeiro").
+4. **Nova skill `.agents/skills/souls-rust-verification/`:** `SKILL.md`, `references/verification-matrix.md` (traits estáticos `FsPort`/`MemFs`/`ClockPort`, `stateright`, `proptest`, `dhat`/`dhat-heap` restrito a testes/CI, `cargo-mutants` + teste de sabotagem, `cargo-nextest`/`cargo-llvm-cov` e adoção opt-in de `criterion`/`mockall`/`assert_fs`/`static_assertions`/`kani`), `references/fail-closed-checklist.md` (sidecars SQLite `.db`/`.db-wal`/`.db-shm`/`.db-journal`, anti-zip-bomb calibrado para runtimes reais, Wasmtime, HashDoS/headers HTTP/1.1 MCP) e `scripts/verify_crate.ps1` (ASCII puro, LF sem BOM, raiz dinâmica, *fail-fast*, `-Help -> exit 0`).
+5. **11 skills Rust revisadas:** `description` em 3ª pessoa com gatilhos positivos/negativos, regra "sem upfront dump", links relativos portáveis e remoção de paths `Z:\` hardcoded em `souls-code-surgeon`, `souls-safe-sandbox` e `souls-anthropophagy`.
+
+### 13.2 Dívidas Abertas & Backlog Prioritário (Fora Deste Lote)
+1. **Revisão dedicada de `AGENTS.md` (`c1`):** auditar premissas antigas de ambiente local/hardware fixo ou regras superadas e re-pinar `c1` após aprovação humana.
+2. **Pacote público & skills (`ADR-038`):** limpar menções residuais a hardware fixo/nome pessoal em `souls-hardware-watchdog` (`RTX 2060m`/`i9-9880H`), `souls-subagent-dispatch` (`RTX 2060m`) e `souls-local-arena` (`bruno-resuminho-e-autonomia`/nome próprio).
+3. **Caminhos/URLs/portas hardcoded em Rust:** auditar ocorrências de `APPDATA`/`temp_dir`/`Z:` em `souls_core` (28/21), `souls_server` (58/14) e `souls_inference_runtime` (9/10), separando testes/comentários de código de produção (além de URLs/portas fixas).
+4. **`// SAFETY:` em `unsafe`:** revisar `souls_inference_runtime/src/dxgi_probe.rs:435` (`unsafe { std::mem::zeroed() }` sem `// SAFETY:` imediato) e varrer `souls_core` e `souls_memory`.
+5. **Fronteiras *fail-closed* (1 crate por turno):**
+   - `souls_server/src/mcp/transport.rs`: limites de contagem/tamanho de headers HTTP/1.1 e `DefaultBodyLimit`.
+   - `souls_llm_inventory/src/runtime_manager.rs:201` (`extract_zip_safe`): tetos anti-zip-bomb calibrados para runtimes reais (`take(limit + 1)` + razão/contagem).
+   - `souls_ast/src/treesitter.rs:94-100`: teto explícito em `WasmMemoryLimiter::table_growing` (e avaliar `epoch_interruption`).
+   - `souls_memory`: checagem de symlink/reparse point e `nlink > 1` nos sidecars `.db`, `.db-wal`, `.db-shm` e `.db-journal`.
+6. **Pendências locais fora do Git (operador):** decidir destino de `%USERPROFILE%\.gemini\config\rules\lean-ctx.md` e remover manualmente as 14 cópias `souls-*` duplicadas em `%USERPROFILE%\.gemini\config\skills\`; instalar opcionalmente `cargo-nextest`, `cargo-llvm-cov` e `cargo-mutants` quando desejar ativar os gates estendidos.
+
+

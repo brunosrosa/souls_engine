@@ -30,5 +30,5 @@ docs/.archive/
 scratch/
 
 # Python Cache
-__pycache__/
+**/__pycache__/
 *.pyc

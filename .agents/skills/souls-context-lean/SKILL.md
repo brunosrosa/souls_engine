@@ -1,8 +1,12 @@
 ---
 name: souls-context-lean
-description: Playbook para compressão semântica de contexto e desidratação CCR na RAM. Mede tokens com tiktoken antes da leitura e reidrata texto sob demanda poupando janela de contexto.
+description: >-
+  Aplica compressão semântica, desidratação CCR em RAM, leitura concorrente e chunking
+  com contagem de tokens real via souls_core::context_lean (FastCl100kPretokenizer + tiktoken).
+  Usar ao ler docs/logs extensos ou ajustar compressão e chunking.
+  Não usar para edição cirúrgica de código Rust (usar souls-code-surgeon) nem consultas Obsidian/Google.
 metadata:
-  version: "1.0.0"
+  version: "1.1.0"
   author: "Souls Engine Architecture"
   namespace: "context"
 ---
@@ -32,3 +36,7 @@ Quando for necessário ler múltiplos arquivos de documentação simultaneamente
 Textos reais vindos do Google Docs, Gmail, PDFs ou transcrições frequentemente usam quebras simples (`\n`) em vez de linhas em branco (`\n\n`).
 * **Regra de Subdivisão:** Após o particionamento inicial por parágrafos (`"\n\n"`), todo bloco com mais de `350` palavras DEVE ser subdividido por janela deslizante de `300` palavras com sobreposição (`overlap`) de `50` palavras antes do ranqueamento BM25.
 * **Verificação de Sanidade:** Nunca considere um pipeline de compressão validado se `savings_pct == 0` em documentos multi-KB sem inspecionar `chunks_total`; um corpus de ~33 KB deve gerar ~15–20 chunks e economia típica de `80%+` em `<10 ms`.
+
+## Guardrails Rust & Referências (quando alterar `context_lean` / `chunker`)
+- **APIs reais:** confirme assinaturas em `souls_core::context_lean::count_tokens` e `souls_core::research::chunker::chunk_document` (sem upfront dump).
+- **Verificação:** `proptest` (monotonicidade/roundtrip) e `dhat` (`dhat-heap`, apenas em testes/CI isolados) em [`souls-rust-verification`](../souls-rust-verification/SKILL.md); índice e padrões em [`crate-index.md`](../souls-code-surgeon/references/crate-index.md) e [`rust-patterns.md`](../souls-code-surgeon/references/rust-patterns.md).

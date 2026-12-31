@@ -1,8 +1,12 @@
 ---
 name: souls-memory-triad
-description: Playbook de consulta e persistência no hipocampo bare-metal L2 do Souls Engine. Governa busca híbrida RRF (LanceDB + FTS5), versionamento de verdades epistêmicas e consultas seguras no FrankenSQLite STRICT WAL.
+description: >-
+  Consulta e persiste conhecimento no hipocampo L2 do Souls Engine via busca híbrida RRF
+  (LanceDB + FTS5), cofre epistêmico versionado e SQL SELECT seguro em SQLite STRICT WAL.
+  Usar ao recuperar decisões arquiteturais, armazenar fatos STABLE/EVOLVING ou auditar tabelas.
+  Não usar para edição de código Rust, tarefas Google/Obsidian ou execução de comandos de shell.
 metadata:
-  version: "1.0.0"
+  version: "1.1.0"
   author: "Souls Engine Architecture"
   namespace: "memory"
 ---
@@ -39,3 +43,8 @@ Quando uma decisão arquitetural for ratificada ou uma nova regra for estabeleci
 Para auditar tabelas do `souls_heuristic_vault.db` ou `souls_state.db`:
 * Invoque `sqlite_query(query="SELECT * FROM canonical_models WHERE developer = 'Anthropic' LIMIT 10")`.
 * **Guardrail Inviolável:** Apenas queries `SELECT` de leitura são permitidas. Qualquer tentativa de `INSERT`, `UPDATE` ou `DROP` dispara erro imediato de segurança (`SqlStrictViolation`).
+
+## Guardrails Rust & Referências (quando alterar `souls_memory`)
+- **Sem upfront dump:** inspecione `sqlite.rs`, `chyros.rs`, `snapshot.rs` ou `rrf.rs` via `outline`/`symbol` antes de leitura integral.
+- **Sidecars fail-closed:** proteja `.db`, `.db-wal`, `.db-shm` e `.db-journal` contra symlinks, reparse points e hard-links (`nlink > 1`) — ver [`fail-closed-checklist.md`](../souls-rust-verification/references/fail-closed-checklist.md).
+- Padrões e índice das 11 crates: [`crate-index.md`](../souls-code-surgeon/references/crate-index.md) e [`rust-patterns.md`](../souls-code-surgeon/references/rust-patterns.md) (pressupõem `.agents/skills/` completo no monorepo).

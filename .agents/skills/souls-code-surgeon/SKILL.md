@@ -1,18 +1,25 @@
 ---
 name: souls-code-surgeon
-description: Playbook mandatório para cirurgia sintática de código. Proíbe leitura de arquivos inteiros; impõe o fluxo outline -> symbol -> edit/delta_diff poupando 70-85% de tokens.
+description: >-
+  Inspeciona, edita e refatora código Rust nas 11 crates do Souls Engine aplicando
+  outline/symbol/grep antes de leitura integral, padrões canônicos (thiserror v2, gix,
+  souls_core::paths, #![forbid(unsafe_code)]) e loop fixo de compilação.
+  Usar ao ler ou modificar arquivos .rs/.toml do workspace.
+  Não usar para documentação pura, consultas Obsidian/Google ou planejamento sem código.
 metadata:
-  version: "1.0.0"
+  version: "1.1.0"
   author: "Souls Engine Architecture"
   namespace: "code"
 ---
 
 # Souls Code Surgeon — Playbook de Cirurgia Sintática
 
-Este playbook rege a inspeção e modificação de código-fonte no workspace do Souls Engine (`Z:\souls_engine`).
+Este playbook rege a inspeção e modificação de código-fonte nas **11 crates** do workspace do Souls Engine (portável em Windows 11, Linux e macOS).
 
-## 🚨 REGRA CONSTITUCIONAL ANTI-INCHAÇO (FINOPS)
-É **estritamente proibido** ler arquivos de código inteiros (`read_file` ou equivalente) para descobrir assinaturas, tipos, métodos ou arquitetura. Violações desta regra esgotam desnecessariamente o contexto do modelo e geram degradação de atenção.
+> **Portabilidade:** os links `references/...` e `../souls-rust-verification/...` pressupõem o diretório `.agents/skills/` completo do monorepo (versionado via Git).
+
+## 🚨 REGRA "SEM UPFRONT DUMP" (FINOPS)
+É **estritamente proibido** ler arquivos de código inteiros para descobrir assinaturas, tipos, métodos ou arquitetura. Use sempre `outline`, `symbol` ou busca direcionada (`grep`/regex) antes de abrir qualquer faixa específica de linhas.
 
 ---
 
@@ -45,10 +52,23 @@ Quando souber qual função, método ou struct precisa ser modificado:
 
 ---
 
-## 🔒 GUARDRAILS E HIGIENE DE COMPILAÇÃO
-1. **Finais de Linha LF Obrigatórios:** Ao gerar ou editar qualquer arquivo, use exclusivamente quebras `\n` (LF puro). O parser de AST Tree-sitter e o cálculo de offsets dependem de contagens de bytes exatas.
-2. **Verificação Compulsória Pós-Edição:** Ao terminar a edição de uma crate, execute obrigatoriamente:
-   ```powershell
-   cargo check -p <crate_name>
-   cargo test -p <crate_name>
-   ```
+## 🔒 GUARDRAILS, PADRÕES BINÁRIOS & LOOP DE VALIDAÇÃO
+
+| Tema | Escreva assim | Não escreva assim |
+| --- | --- | --- |
+| Erros | `thiserror = "2"` tipado por crate (`src/error.rs`) | `anyhow` / `.unwrap()` em produção |
+| Parse leve | `venial` / `unsynn` (se precisar de proc-macro leve) | `syn` pesado em runtime |
+| Git | `gix = "0.91"` (`souls_ast::heatmap`) | `git2` (FFI C/OpenSSL) |
+| Caminhos | `souls_core::paths` (`SOULS_DATA_DIR` → `.souls_data` → dir do SO) | Letras de drive (`Z:\`), ReFS, URLs/portas fixas ou `%APPDATA%`/`%TEMP%` arbitrários |
+| `unsafe` | `#![forbid(unsafe_code)]` (8 crates) ou `// SAFETY:` imediato nas 3 exceções | `unsafe` sem justificativa imediata |
+
+1. **Finais de Linha LF Obrigatórios:** use exclusivamente `\n` (LF puro).
+2. **Single Crate Rule & Loop Fixo ("1º erro primeiro"):**
+   - Rode `CARGO_INCREMENTAL=0 cargo check -p <crate_name>` (fail-fast).
+   - Se falhar, **corrija apenas o 1º erro raiz** e repita o `check` antes de avançar.
+   - Depois rode `cargo test -p <crate_name>` (`-- --test-threads=1` para `souls_server` ou env vars) e `cargo clippy -p <crate_name> --all-targets -- -D warnings`.
+
+## Referências (1 nível)
+- **[crate-index.md](references/crate-index.md)** — índice "Já Existe" das 11 crates reais (consulte antes de criar helpers).
+- **[rust-patterns.md](references/rust-patterns.md)** — tabela binária completa, portabilidade de hardware/APIs, JSON compacto para subagentes e loop de validação.
+- **[souls-rust-verification](../souls-rust-verification/SKILL.md)** — `stateright`, `proptest`, `dhat`, `cargo-mutants`, checklist *fail-closed* e `verify_crate.ps1`.
