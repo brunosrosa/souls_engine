@@ -44,8 +44,8 @@ pub use file_locker::{
     validate_balanced_delimiters,
 };
 pub use fs::{
-    clone_file_refs, ensure_refs_directory, is_refs_volume, validate_canonical_path,
-    validate_refs_path,
+    clone_file_refs, ensure_refs_directory, is_refs_volume, reject_symlink_reparse_or_hardlink,
+    validate_canonical_path, validate_refs_path, validate_sqlite_path_and_sidecars,
 };
 pub use paths::{
     config_dir, config_path, data_dir, db_dir, default_log_file_path, google_dir,

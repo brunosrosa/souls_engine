@@ -15,9 +15,11 @@ use windows_sys::Win32::Foundation::{
 };
 #[cfg(windows)]
 use windows_sys::Win32::Storage::FileSystem::{
-    CreateFileW, GetDiskFreeSpaceW, GetFileSizeEx, GetVolumeInformationW, SetEndOfFile,
-    SetFilePointerEx, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, FILE_BEGIN, FILE_SHARE_DELETE,
-    FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
+    CreateFileW, GetDiskFreeSpaceW, GetFileInformationByHandle, GetFileSizeEx,
+    GetVolumeInformationW, SetEndOfFile, SetFilePointerEx, BY_HANDLE_FILE_INFORMATION,
+    CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, FILE_ATTRIBUTE_REPARSE_POINT, FILE_BEGIN,
+    FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES,
+    FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
 };
 #[cfg(windows)]
 use windows_sys::Win32::System::IO::DeviceIoControl;
@@ -301,6 +303,114 @@ pub fn is_refs_volume(path: &Path) -> bool {
 #[cfg(not(windows))]
 pub fn is_refs_volume(_path: &Path) -> bool {
     false
+}
+
+/// Rejects symlinks, Windows reparse points (`FILE_ATTRIBUTE_REPARSE_POINT`), and files with
+/// more than one hard link (`nlink > 1`). Returns `Ok(())` when `path` does not exist yet.
+pub fn reject_symlink_reparse_or_hardlink(path: &Path) -> Result<(), CoreError> {
+    let meta = match std::fs::symlink_metadata(path) {
+        Ok(m) => m,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(CoreError::Io(e)),
+    };
+
+    if meta.file_type().is_symlink() {
+        return Err(CoreError::Io(std::io::Error::new(
+            std::io::ErrorKind::PermissionDenied,
+            format!("Refused symlink path: {}", path.display()),
+        )));
+    }
+
+    #[cfg(windows)]
+    {
+        let wide: Vec<u16> = path
+            .as_os_str()
+            .encode_wide()
+            .chain(std::iter::once(0))
+            .collect();
+        // SAFETY: `wide` is a valid null-terminated UTF-16 path. `FILE_FLAG_OPEN_REPARSE_POINT`
+        // prevents following reparse points while requesting only attribute read access.
+        let handle = unsafe {
+            CreateFileW(
+                wide.as_ptr(),
+                FILE_READ_ATTRIBUTES,
+                FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                std::ptr::null(),
+                OPEN_EXISTING,
+                FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS,
+                std::ptr::null_mut(),
+            )
+        };
+        if handle == INVALID_HANDLE_VALUE {
+            let err = std::io::Error::last_os_error();
+            if err.kind() == std::io::ErrorKind::NotFound {
+                return Ok(());
+            }
+            return Err(CoreError::Io(err));
+        }
+
+        // SAFETY: `BY_HANDLE_FILE_INFORMATION` is a plain-old-data Win32 struct of integers
+        // and `FILETIME` fields; all-zero bits are valid prior to `GetFileInformationByHandle`.
+        let mut info: BY_HANDLE_FILE_INFORMATION = unsafe { std::mem::zeroed() };
+        // SAFETY: `handle` is an open valid file handle and `info` is a valid writable pointer.
+        let ok = unsafe { GetFileInformationByHandle(handle, &mut info) };
+        let last_err = if ok == 0 {
+            Some(std::io::Error::last_os_error())
+        } else {
+            None
+        };
+        // SAFETY: `handle` was returned by `CreateFileW` and is closed exactly once here.
+        unsafe { CloseHandle(handle) };
+
+        if let Some(err) = last_err {
+            return Err(CoreError::Io(err));
+        }
+        if (info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0 {
+            return Err(CoreError::Io(std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                format!("Refused Windows reparse point: {}", path.display()),
+            )));
+        }
+        if info.nNumberOfLinks > 1 {
+            return Err(CoreError::Io(std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                format!(
+                    "Refused hard-linked file ({} links): {}",
+                    info.nNumberOfLinks,
+                    path.display()
+                ),
+            )));
+        }
+    }
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if meta.nlink() > 1 {
+            return Err(CoreError::Io(std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                format!(
+                    "Refused hard-linked file ({} links): {}",
+                    meta.nlink(),
+                    path.display()
+                ),
+            )));
+        }
+    }
+
+    Ok(())
+}
+
+/// Validates a SQLite database path and its companion sidecar files
+/// (`-wal`, `-shm`, `-journal`) fail-closed against symlinks, reparse points, and hard links.
+pub fn validate_sqlite_path_and_sidecars(db_path: &Path) -> Result<(), CoreError> {
+    reject_symlink_reparse_or_hardlink(db_path)?;
+    for suffix in ["-wal", "-shm", "-journal"] {
+        let mut sidecar = db_path.as_os_str().to_os_string();
+        sidecar.push(suffix);
+        reject_symlink_reparse_or_hardlink(Path::new(&sidecar))?;
+    }
+    Ok(())
 }
 
 /// Queries the filesystem cluster size in bytes for the given drive path.
@@ -743,6 +853,45 @@ mod tests {
 
         let copied = std::fs::read(&dest).expect("read dest");
         assert_eq!(copied, payload);
+    }
+
+    #[test]
+    fn test_validate_sqlite_path_and_sidecars_rejects_hardlinks() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let db = tmp.path().join("state.db");
+
+        // Missing db and sidecars are permitted before initial creation.
+        validate_sqlite_path_and_sidecars(&db).expect("missing files allowed");
+
+        // Regular single-link db passes.
+        std::fs::write(&db, b"sqlite-stub").expect("write db");
+        validate_sqlite_path_and_sidecars(&db).expect("single-link db allowed");
+
+        // Hard-linked db must fail closed.
+        let alias = tmp.path().join("alias.db");
+        std::fs::hard_link(&db, &alias).expect("hard link db");
+        assert!(
+            validate_sqlite_path_and_sidecars(&db).is_err(),
+            "hard-linked db must be rejected"
+        );
+        std::fs::remove_file(&alias).expect("remove db alias");
+        validate_sqlite_path_and_sidecars(&db).expect("single-link db allowed again");
+
+        // Hard-linked sidecars (-wal, -shm, -journal) must each fail closed.
+        for suffix in ["-wal", "-shm", "-journal"] {
+            let mut sidecar_os = db.as_os_str().to_os_string();
+            sidecar_os.push(suffix);
+            let sidecar = PathBuf::from(sidecar_os);
+            std::fs::write(&sidecar, b"sidecar").expect("write sidecar");
+            let sc_alias = tmp.path().join(format!("alias{suffix}"));
+            std::fs::hard_link(&sidecar, &sc_alias).expect("hard link sidecar");
+            assert!(
+                validate_sqlite_path_and_sidecars(&db).is_err(),
+                "hard-linked {suffix} sidecar must be rejected"
+            );
+            std::fs::remove_file(&sc_alias).expect("remove sidecar alias");
+            std::fs::remove_file(&sidecar).expect("remove sidecar");
+        }
     }
 }
 
