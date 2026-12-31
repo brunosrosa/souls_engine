@@ -197,51 +197,203 @@ pub fn select_release_assets_for_backend(
     None
 }
 
-/// Safely extracts a ZIP archive into `dest_dir`, blocking Zip Slip path traversal.
-pub fn extract_zip_safe(zip_path: &Path, dest_dir: &Path) -> Result<usize, InventoryError> {
-    fs::create_dir_all(dest_dir).map_err(|e| {
-        InventoryError::CatalogIoError(dest_dir.display().to_string(), e.to_string())
-    })?;
-    let file = File::open(zip_path).map_err(|e| {
-        InventoryError::CatalogIoError(zip_path.display().to_string(), e.to_string())
-    })?;
-    let mut archive = zip::ZipArchive::new(file).map_err(|e| {
-        InventoryError::DownloadError(zip_path.display().to_string(), format!("Invalid ZIP archive: {e}"))
-    })?;
+/// Default hard ceiling for a single extracted ZIP entry (1 GiB).
+/// Calibrated above real `llama.cpp` CUDA DLL sizes (e.g., `cublasLt64_*.dll` ~480 MiB).
+const MAX_ZIP_ENTRY_BYTES: u64 = 1024 * 1024 * 1024;
+/// Default hard ceiling for total extracted bytes across an entire archive (3 GiB).
+const MAX_ZIP_TOTAL_BYTES: u64 = 3 * 1024 * 1024 * 1024;
+/// Default maximum number of entries permitted in a single runtime archive.
+const MAX_ZIP_ENTRIES: usize = 512;
+/// Default maximum decompression ratio allowed for entries above `ZIP_RATIO_CHECK_MIN_BYTES`.
+const MAX_ZIP_COMPRESSION_RATIO: u64 = 100;
+/// Minimum extracted size before compression-ratio enforcement activates (64 KiB),
+/// avoiding false positives on tiny text/metadata files.
+const ZIP_RATIO_CHECK_MIN_BYTES: u64 = 64 * 1024;
 
-    let mut extracted = 0usize;
-    for idx in 0..archive.len() {
-        let mut entry = archive.by_index(idx).map_err(|e| {
-            InventoryError::DownloadError(zip_path.display().to_string(), format!("ZIP entry error: {e}"))
+#[derive(Debug, Clone, Copy)]
+struct ZipExtractionLimits {
+    max_entry_bytes: u64,
+    max_total_bytes: u64,
+    max_entries: usize,
+    max_compression_ratio: u64,
+    ratio_check_min_bytes: u64,
+}
+
+impl Default for ZipExtractionLimits {
+    fn default() -> Self {
+        Self {
+            max_entry_bytes: MAX_ZIP_ENTRY_BYTES,
+            max_total_bytes: MAX_ZIP_TOTAL_BYTES,
+            max_entries: MAX_ZIP_ENTRIES,
+            max_compression_ratio: MAX_ZIP_COMPRESSION_RATIO,
+            ratio_check_min_bytes: ZIP_RATIO_CHECK_MIN_BYTES,
+        }
+    }
+}
+
+fn rollback_extracted_artifacts(created_files: &[PathBuf], created_dirs: &[PathBuf]) {
+    for path in created_files.iter().rev() {
+        let _ = fs::remove_file(path);
+    }
+    for dir in created_dirs.iter().rev() {
+        let _ = fs::remove_dir(dir);
+    }
+}
+
+fn create_dirs_tracked(path: &Path, created_dirs: &mut Vec<PathBuf>) -> Result<(), InventoryError> {
+    if path.exists() {
+        return Ok(());
+    }
+    let mut missing = Vec::new();
+    let mut cur = Some(path);
+    while let Some(p) = cur {
+        if p.exists() {
+            break;
+        }
+        missing.push(p.to_path_buf());
+        cur = p.parent();
+    }
+    fs::create_dir_all(path).map_err(|e| {
+        InventoryError::CatalogIoError(path.display().to_string(), e.to_string())
+    })?;
+    for dir in missing.into_iter().rev() {
+        created_dirs.push(dir);
+    }
+    Ok(())
+}
+
+/// Safely extracts a ZIP archive into `dest_dir`, blocking Zip Slip path traversal
+/// and ZIP bombs via streaming ceilings (per-entry, total, entry count, compression ratio),
+/// rolling back only files/directories created during the failed extraction.
+pub fn extract_zip_safe(zip_path: &Path, dest_dir: &Path) -> Result<usize, InventoryError> {
+    extract_zip_safe_with_limits(zip_path, dest_dir, ZipExtractionLimits::default())
+}
+
+fn extract_zip_safe_with_limits(
+    zip_path: &Path,
+    dest_dir: &Path,
+    limits: ZipExtractionLimits,
+) -> Result<usize, InventoryError> {
+    let mut created_files: Vec<PathBuf> = Vec::new();
+    let mut created_dirs: Vec<PathBuf> = Vec::new();
+
+    create_dirs_tracked(dest_dir, &mut created_dirs)?;
+
+    let result = (|| -> Result<usize, InventoryError> {
+        let file = File::open(zip_path).map_err(|e| {
+            InventoryError::CatalogIoError(zip_path.display().to_string(), e.to_string())
         })?;
-        let Some(rel_path) = entry.enclosed_name() else {
+        let mut archive = zip::ZipArchive::new(file).map_err(|e| {
+            InventoryError::DownloadError(
+                zip_path.display().to_string(),
+                format!("Invalid ZIP archive: {e}"),
+            )
+        })?;
+
+        if archive.len() > limits.max_entries {
             return Err(InventoryError::DownloadError(
-                entry.name().to_string(),
-                "Blocked unsafe ZIP entry path traversal (Zip Slip)".to_string(),
+                zip_path.display().to_string(),
+                format!(
+                    "Blocked ZIP archive with {} entries (ceiling {})",
+                    archive.len(),
+                    limits.max_entries
+                ),
             ));
-        };
-        let out_path = dest_dir.join(&rel_path);
-        if entry.is_dir() {
-            fs::create_dir_all(&out_path).map_err(|e| {
+        }
+
+        let mut extracted = 0usize;
+        let mut total_bytes: u64 = 0;
+        let mut buf = vec![0u8; 64 * 1024];
+
+        for idx in 0..archive.len() {
+            let mut entry = archive.by_index(idx).map_err(|e| {
+                InventoryError::DownloadError(
+                    zip_path.display().to_string(),
+                    format!("ZIP entry error: {e}"),
+                )
+            })?;
+            let Some(rel_path) = entry.enclosed_name() else {
+                return Err(InventoryError::DownloadError(
+                    entry.name().to_string(),
+                    "Blocked unsafe ZIP entry path traversal (Zip Slip)".to_string(),
+                ));
+            };
+            let entry_name = entry.name().to_string();
+            let compressed_size = entry.compressed_size();
+            let out_path = dest_dir.join(&rel_path);
+
+            if entry.is_dir() {
+                create_dirs_tracked(&out_path, &mut created_dirs)?;
+                continue;
+            }
+            if let Some(parent) = out_path.parent() {
+                create_dirs_tracked(parent, &mut created_dirs)?;
+            }
+
+            let mut out_file = File::create(&out_path).map_err(|e| {
                 InventoryError::CatalogIoError(out_path.display().to_string(), e.to_string())
             })?;
-            continue;
-        }
-        if let Some(parent) = out_path.parent() {
-            fs::create_dir_all(parent).map_err(|e| {
-                InventoryError::CatalogIoError(parent.display().to_string(), e.to_string())
-            })?;
-        }
-        let mut out_file = File::create(&out_path).map_err(|e| {
-            InventoryError::CatalogIoError(out_path.display().to_string(), e.to_string())
-        })?;
-        std::io::copy(&mut entry, &mut out_file).map_err(|e| {
-            InventoryError::CatalogIoError(out_path.display().to_string(), e.to_string())
-        })?;
-        extracted += 1;
-    }
+            created_files.push(out_path.clone());
 
-    Ok(extracted)
+            let mut entry_bytes: u64 = 0;
+            loop {
+                let n = entry.read(&mut buf).map_err(|e| {
+                    InventoryError::CatalogIoError(out_path.display().to_string(), e.to_string())
+                })?;
+                if n == 0 {
+                    break;
+                }
+                entry_bytes = entry_bytes.saturating_add(n as u64);
+                total_bytes = total_bytes.saturating_add(n as u64);
+
+                if entry_bytes > limits.max_entry_bytes {
+                    return Err(InventoryError::DownloadError(
+                        entry_name,
+                        format!(
+                            "Blocked ZIP entry exceeding per-file limit ({} > {} bytes)",
+                            entry_bytes, limits.max_entry_bytes
+                        ),
+                    ));
+                }
+                if total_bytes > limits.max_total_bytes {
+                    return Err(InventoryError::DownloadError(
+                        zip_path.display().to_string(),
+                        format!(
+                            "Blocked ZIP archive exceeding total uncompressed limit ({} > {} bytes)",
+                            total_bytes, limits.max_total_bytes
+                        ),
+                    ));
+                }
+                if entry_bytes > limits.ratio_check_min_bytes {
+                    let ratio_exceeded = entry_bytes
+                        .checked_div(compressed_size)
+                        .is_none_or(|ratio| ratio > limits.max_compression_ratio);
+                    if ratio_exceeded {
+                        return Err(InventoryError::DownloadError(
+                            entry_name,
+                            format!(
+                                "Blocked suspected ZIP bomb: compression ratio exceeded ceiling {}:1 (extracted {} bytes from {} compressed bytes)",
+                                limits.max_compression_ratio, entry_bytes, compressed_size
+                            ),
+                        ));
+                    }
+                }
+
+                out_file.write_all(&buf[..n]).map_err(|e| {
+                    InventoryError::CatalogIoError(out_path.display().to_string(), e.to_string())
+                })?;
+            }
+
+            extracted += 1;
+        }
+
+        Ok(extracted)
+    })();
+
+    if result.is_err() {
+        rollback_extracted_artifacts(&created_files, &created_dirs);
+    }
+    result
 }
 
 /// Inspects current `llama.cpp` runtime installation status inside `runtime_dir`.
@@ -906,6 +1058,107 @@ mod tests {
         let out_evil = dir.path().join("out_evil");
         assert!(extract_zip_safe(&evil_zip_path, &out_evil).is_err());
         assert!(!dir.path().join("escape.txt").exists());
+    }
+
+    #[test]
+    fn test_extract_zip_safe_blocks_bombs_and_rolls_back_created_files() {
+        let dir = tempdir().expect("tempdir");
+
+        // 1. Entry count exceeded must fail closed without creating files
+        let many_zip = dir.path().join("many.zip");
+        {
+            let f = File::create(&many_zip).expect("create many zip");
+            let mut zw = zip::ZipWriter::new(f);
+            let opts = zip::write::SimpleFileOptions::default();
+            for i in 0..3 {
+                zw.start_file(format!("f{i}.bin"), opts).expect("start entry");
+                zw.write_all(b"ok").expect("write entry");
+            }
+            zw.finish().expect("finish many zip");
+        }
+        let out_many = dir.path().join("out_many");
+        fs::create_dir_all(&out_many).expect("precreate dir");
+        let keep_marker = out_many.join("keep.txt");
+        fs::write(&keep_marker, b"preexisting").expect("write marker");
+        let res = extract_zip_safe_with_limits(
+            &many_zip,
+            &out_many,
+            ZipExtractionLimits {
+                max_entries: 2,
+                ..ZipExtractionLimits::default()
+            },
+        );
+        assert!(res.is_err());
+        assert!(keep_marker.is_file(), "pre-existing file must not be removed");
+
+        // 2. Per-entry size exceeded rolls back earlier extracted files
+        let entry_zip = dir.path().join("entry_big.zip");
+        {
+            let f = File::create(&entry_zip).expect("create entry_big zip");
+            let mut zw = zip::ZipWriter::new(f);
+            let opts = zip::write::SimpleFileOptions::default()
+                .compression_method(zip::CompressionMethod::Stored);
+            zw.start_file("first.bin", opts).expect("start first");
+            zw.write_all(b"small").expect("write first");
+            zw.start_file("second.bin", opts).expect("start second");
+            zw.write_all(&vec![b'A'; 4096]).expect("write second");
+            zw.finish().expect("finish entry_big zip");
+        }
+        let out_entry = dir.path().join("out_entry");
+        let res = extract_zip_safe_with_limits(
+            &entry_zip,
+            &out_entry,
+            ZipExtractionLimits {
+                max_entry_bytes: 1024,
+                ..ZipExtractionLimits::default()
+            },
+        );
+        assert!(res.is_err());
+        assert!(!out_entry.join("first.bin").exists());
+        assert!(!out_entry.join("second.bin").exists());
+
+        // 3. Total uncompressed size exceeded rolls back earlier extracted files
+        let total_zip = dir.path().join("total_big.zip");
+        {
+            let f = File::create(&total_zip).expect("create total_big zip");
+            let mut zw = zip::ZipWriter::new(f);
+            let opts = zip::write::SimpleFileOptions::default()
+                .compression_method(zip::CompressionMethod::Stored);
+            zw.start_file("a.bin", opts).expect("start a");
+            zw.write_all(&vec![b'X'; 600]).expect("write a");
+            zw.start_file("b.bin", opts).expect("start b");
+            zw.write_all(&vec![b'Y'; 600]).expect("write b");
+            zw.finish().expect("finish total_big zip");
+        }
+        let out_total = dir.path().join("out_total");
+        let res = extract_zip_safe_with_limits(
+            &total_zip,
+            &out_total,
+            ZipExtractionLimits {
+                max_entry_bytes: 1024,
+                max_total_bytes: 1000,
+                ..ZipExtractionLimits::default()
+            },
+        );
+        assert!(res.is_err());
+        assert!(!out_total.join("a.bin").exists());
+        assert!(!out_total.join("b.bin").exists());
+
+        // 4. Compression ratio bomb (zeros compressed with Deflate) must fail closed
+        let bomb_zip = dir.path().join("bomb.zip");
+        {
+            let f = File::create(&bomb_zip).expect("create bomb zip");
+            let mut zw = zip::ZipWriter::new(f);
+            let opts = zip::write::SimpleFileOptions::default()
+                .compression_method(zip::CompressionMethod::Deflated);
+            zw.start_file("zeros.bin", opts).expect("start zeros");
+            zw.write_all(&vec![0u8; 256 * 1024]).expect("write zeros");
+            zw.finish().expect("finish bomb zip");
+        }
+        let out_bomb = dir.path().join("out_bomb");
+        let res = extract_zip_safe(&bomb_zip, &out_bomb);
+        assert!(res.is_err(), "high-ratio deflate bomb must be rejected");
+        assert!(!out_bomb.join("zeros.bin").exists());
     }
 
     #[test]
