@@ -145,6 +145,66 @@ fn platform_local_data_base() -> Option<String> {
     }
 }
 
+/// Returns the OS-standard per-user local data directory (`LOCALAPPDATA` on Windows,
+/// `XDG_DATA_HOME`/`~/.local/share` on Linux, `~/Library/Application Support` on macOS).
+#[must_use]
+pub fn platform_local_data_dir() -> Option<PathBuf> {
+    platform_local_data_base()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .map(PathBuf::from)
+}
+
+/// Returns the roaming application data directory (`APPDATA` on Windows), when defined.
+#[must_use]
+pub fn windows_roaming_appdata_dir() -> Option<PathBuf> {
+    #[cfg(windows)]
+    {
+        std::env::var("APPDATA")
+            .ok()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .map(PathBuf::from)
+    }
+    #[cfg(not(windows))]
+    {
+        None
+    }
+}
+
+/// Resolves the canonical Hermes home directory without hardcoding local drive letters.
+///
+/// Resolution order:
+/// 1. Explicit `HERMES_HOME` override (when non-empty).
+/// 2. `<platform_local_data_dir>/hermes` when it exists as a directory.
+/// 3. `<USERPROFILE|HOME>/.hermes` when it exists as a directory.
+/// 4. `<platform_local_data_dir>/hermes` fallback if defined.
+#[must_use]
+pub fn hermes_home_dir() -> Option<PathBuf> {
+    if let Ok(raw) = std::env::var("HERMES_HOME") {
+        let trimmed = raw.trim();
+        if !trimmed.is_empty() {
+            return Some(PathBuf::from(trimmed));
+        }
+    }
+    let local_hermes = platform_local_data_dir().map(|d| d.join("hermes"));
+    if let Some(ref p) = local_hermes {
+        if p.is_dir() {
+            return Some(p.clone());
+        }
+    }
+    if let Ok(home) = std::env::var("USERPROFILE").or_else(|_| std::env::var("HOME")) {
+        let trimmed = home.trim();
+        if !trimmed.is_empty() {
+            let dot_hermes = PathBuf::from(trimmed).join(".hermes");
+            if dot_hermes.is_dir() {
+                return Some(dot_hermes);
+            }
+        }
+    }
+    local_hermes
+}
+
 /// Resolves the canonical Souls Engine data directory.
 pub fn data_dir() -> PathBuf {
     let env_data = std::env::var("SOULS_DATA_DIR").ok();

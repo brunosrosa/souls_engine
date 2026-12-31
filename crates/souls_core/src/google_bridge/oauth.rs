@@ -1082,20 +1082,11 @@ pub fn find_binary_on_path(name: &str) -> Option<PathBuf> {
         search_dirs.push(home.join(".local").join("bin"));
         search_dirs.push(home.join(".cargo").join("bin"));
     }
-    if let Ok(local_appdata) = std::env::var("LOCALAPPDATA") {
-        if !local_appdata.trim().is_empty() {
-            search_dirs.push(
-                PathBuf::from(local_appdata)
-                    .join("Programs")
-                    .join("Antigravity")
-                    .join("bin"),
-            );
-        }
+    if let Some(local_appdata) = crate::paths::platform_local_data_dir() {
+        search_dirs.push(local_appdata.join("Programs").join("Antigravity").join("bin"));
     }
-    if let Ok(appdata) = std::env::var("APPDATA") {
-        if !appdata.trim().is_empty() {
-            search_dirs.push(PathBuf::from(appdata).join("npm"));
-        }
+    if let Some(appdata) = crate::paths::windows_roaming_appdata_dir() {
+        search_dirs.push(appdata.join("npm"));
     }
 
     find_binary_in_dirs(name, &search_dirs)

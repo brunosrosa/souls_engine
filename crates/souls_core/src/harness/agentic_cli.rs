@@ -304,8 +304,7 @@ pub fn resolve_cli_executable(binary_name: &str) -> Option<PathBuf> {
     // 2. Windows specific AppData fallbacks for known CLIs
     #[cfg(windows)]
     {
-        if let Ok(local_appdata) = std::env::var("LOCALAPPDATA") {
-            let local_base = PathBuf::from(local_appdata);
+        if let Some(local_base) = crate::paths::platform_local_data_dir() {
             let candidates = match binary_name {
                 "agy" => vec![
                     local_base.join("agy").join("bin").join("agy.exe"),
@@ -329,8 +328,7 @@ pub fn resolve_cli_executable(binary_name: &str) -> Option<PathBuf> {
             }
         }
 
-        if let Ok(appdata) = std::env::var("APPDATA") {
-            let roaming_base = PathBuf::from(appdata);
+        if let Some(roaming_base) = crate::paths::windows_roaming_appdata_dir() {
             let npm_cand = roaming_base.join("npm").join(format!("{binary_name}.cmd"));
             if npm_cand.exists() {
                 return Some(npm_cand);

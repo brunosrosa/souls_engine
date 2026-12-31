@@ -704,22 +704,18 @@ fn find_binary_on_path_or_dirs(names: &[&str], extra_dirs: &[PathBuf]) -> Option
 
 fn piper_search_dirs(data_dir: &Path) -> Vec<PathBuf> {
     let mut dirs = vec![data_dir.join("models").join("audio")];
-    if let Ok(local_app) = std::env::var("LOCALAPPDATA") {
-        let base = PathBuf::from(local_app)
-            .join("hermes")
-            .join("cache")
-            .join("piper-voices");
-        dirs.push(base);
+    if let Some(hermes) = crate::paths::hermes_home_dir() {
+        dirs.push(hermes.join("cache").join("piper-voices"));
     }
     dirs
 }
 
 fn find_hermes_venv_scripts_dirs() -> Vec<PathBuf> {
     let mut dirs = Vec::new();
-    let Ok(local_app) = std::env::var("LOCALAPPDATA") else {
+    let Some(hermes) = crate::paths::hermes_home_dir() else {
         return dirs;
     };
-    let installs_dir = PathBuf::from(local_app).join("hermes").join("installs");
+    let installs_dir = hermes.join("installs");
     let Ok(installs) = std::fs::read_dir(installs_dir) else {
         return dirs;
     };
@@ -756,8 +752,7 @@ fn find_hermes_venv_scripts_dirs() -> Vec<PathBuf> {
 
 fn find_hermes_ffmpeg_dirs(data_dir: &Path) -> Vec<PathBuf> {
     let mut dirs = vec![data_dir.join("bin"), data_dir.join("models").join("audio")];
-    if let Ok(local_app) = std::env::var("LOCALAPPDATA") {
-        let hermes_dir = PathBuf::from(local_app).join("hermes");
+    if let Some(hermes_dir) = crate::paths::hermes_home_dir() {
         dirs.push(hermes_dir.join("bin"));
         let tools_dir = hermes_dir.join("tools");
         if let Ok(entries) = std::fs::read_dir(tools_dir) {
