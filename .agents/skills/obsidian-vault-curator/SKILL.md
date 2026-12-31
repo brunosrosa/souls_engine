@@ -17,7 +17,7 @@ Este playbook governa a transformação contínua de anotações e pesquisas bru
    É **terminantemente proibido** modificar, renomear, mover ou apagar qualquer arquivo ou diretório dentro de `raw/`. Todo arquivo em `raw/` é dado primário puro.
 2. **`wiki/` é Dinâmica e Atômica:**  
    Todo conhecimento compilado reside exclusivamente em `wiki/` segregado em:
-   * `wiki/entities/`: Pessoas, organizações, projetos ou ferramentas (`bruno.md`, `souls_engine.md`, `hermes_agent.md`).
+   * `wiki/entities/`: Pessoas, organizações, projetos ou ferramentas (`operador.md`, `souls_engine.md`, `hermes_agent.md`).
    * `wiki/concepts/`: Conceitos abstratos, regras, metodologias e padrões (`regras_categorizacao.md`, `simbiose_agente.md`).
    * `wiki/summaries/`: Sínteses densas de pesquisas de múltiplos arquivos (`pesquisa_deep_learning_2026.md`).
 3. **Frontmatter YAML Padronizado Obrigatório na Wiki:**  
@@ -35,7 +35,7 @@ Este playbook governa a transformação contínua de anotações e pesquisas bru
 4. **Preservação Aditiva e Não-Destrutiva no `raw/`:**  
    Caso um documento em `raw/` já possua cabeçalho YAML pré-existente (com tags, autor, data, etc.), é **terminantemente proibido** remover, truncar ou colapsar esses campos. O agente opera estritamente em modo de **merge aditivo**, preservando os campos originais do autor.
 5. **Links Bidirecionais `[[...]]` Obrigatórios:**  
-   Todo novo verbete deve conter referências cruzadas `[[caminho/nota|Título]]` conectando-se a entidades e conceitos pais (ex: `[[wiki/entities/bruno|Bruno]]`, `[[wiki/index|Índice Geral]]`).
+   Todo novo verbete deve conter referências cruzadas `[[caminho/nota|Título]]` conectando-se a entidades e conceitos pais (ex: `[[wiki/entities/operador|Operador]]`, `[[wiki/index|Índice Geral]]`).
 6. **Auditoria Compulsória em `wiki/log.md`:**  
    Toda criação ou alteração na `wiki/` deve ser registrada na tabela do arquivo `$OBSIDIAN_VAULT_ROOT/wiki/log.md`:
    ```markdown

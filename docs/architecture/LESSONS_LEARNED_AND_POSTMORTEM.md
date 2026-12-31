@@ -235,14 +235,14 @@ Durante a homologação cruzada da `v0.9.3` contra o cliente Python real do Herm
 
 ### 13.2 Dívidas Abertas & Backlog Prioritário (Fora Deste Lote)
 1. **Revisão dedicada de `AGENTS.md` (`c1`):** auditar premissas antigas de ambiente local/hardware fixo ou regras superadas e re-pinar `c1` após aprovação humana.
-2. **Pacote público & skills (`ADR-038`):** limpar menções residuais a hardware fixo/nome pessoal em `souls-hardware-watchdog` (`RTX 2060m`/`i9-9880H`), `souls-subagent-dispatch` (`RTX 2060m`) e `souls-local-arena` (`bruno-resuminho-e-autonomia`/nome próprio).
-3. **Caminhos/URLs/portas hardcoded em Rust:** auditar ocorrências de `APPDATA`/`temp_dir`/`Z:` em `souls_core` (28/21), `souls_server` (58/14) e `souls_inference_runtime` (9/10), separando testes/comentários de código de produção (além de URLs/portas fixas).
-4. **`// SAFETY:` em `unsafe`:** revisar `souls_inference_runtime/src/dxgi_probe.rs:435` (`unsafe { std::mem::zeroed() }` sem `// SAFETY:` imediato) e varrer `souls_core` e `souls_memory`.
+2. **~~Pacote público & skills (`ADR-038`)~~ (Resolvido no Lote A):** removidas referências a hardware fixo/nome pessoal em `souls-hardware-watchdog`, `souls-subagent-dispatch`, `souls-local-arena`, `agent-self-learning-loop`, `obsidian-vault-curator`, `gemini-notebooklm-master` e `inference-optimisation` (`0` hits restantes em `.agents/skills/`).
+3. **Caminhos/URLs/portas hardcoded em Rust:** `0` `Z:\` em produção; o restante é duplicação de leitura direta de `LOCALAPPDATA`/`APPDATA` em `souls_core`, `souls_server` e `souls_inference_runtime` (centralizar em `souls_core::paths`).
+4. **`// SAFETY:` em `unsafe`:** `souls_core` (`0`) e `souls_memory` (`0`) já estão limpos fora de `#[cfg(test)]`; falta apenas 1 linha em `souls_inference_runtime/src/dxgi_probe.rs:435` (`unsafe { std::mem::zeroed() }`).
 5. **Fronteiras *fail-closed* (1 crate por turno):**
-   - `souls_server/src/mcp/transport.rs`: limites de contagem/tamanho de headers HTTP/1.1 e `DefaultBodyLimit`.
-   - `souls_llm_inventory/src/runtime_manager.rs:201` (`extract_zip_safe`): tetos anti-zip-bomb calibrados para runtimes reais (`take(limit + 1)` + razão/contagem).
-   - `souls_ast/src/treesitter.rs:94-100`: teto explícito em `WasmMemoryLimiter::table_growing` (e avaliar `epoch_interruption`).
-   - `souls_memory`: checagem de symlink/reparse point e `nlink > 1` nos sidecars `.db`, `.db-wal`, `.db-shm` e `.db-journal`.
-6. **Pendências locais fora do Git (operador):** decidir destino de `%USERPROFILE%\.gemini\config\rules\lean-ctx.md` e remover manualmente as 14 cópias `souls-*` duplicadas em `%USERPROFILE%\.gemini\config\skills\`; instalar opcionalmente `cargo-nextest`, `cargo-llvm-cov` e `cargo-mutants` quando desejar ativar os gates estendidos.
+   - `souls_llm_inventory/src/runtime_manager.rs:201` (`extract_zip_safe`): tetos anti-zip-bomb calibrados para runtimes reais (`BoundedReader` em streaming + razão/contagem).
+   - `souls_ast/src/treesitter.rs:94-100`: teto explícito em `WasmMemoryLimiter::table_growing` (`epoch_interruption` opcional).
+   - `souls_memory`: helper `GetFileInformationByHandle` (`nNumberOfLinks` / `FILE_ATTRIBUTE_REPARSE_POINT`) em `souls_core::fs` aplicado aos sidecars `.db`, `.db-wal`, `.db-shm` e `.db-journal`.
+   - `souls_server/src/mcp/transport.rs`: `DefaultBodyLimit::max(...)` explícito e validação de comprimento/formato de `Mcp-Session-Id`/`sessionId` (loopback `127.0.0.1:9123`).
+6. **Toolchain opcional & higiene global:** `lean-ctx.md` arquivado como `lean-ctx.md.bak` e 14 cópias globais `souls-*` removidas de `%USERPROFILE%\.gemini\config\skills\` (mantidas as 5 transversais pessoais). Em Windows 11 MSVC: `proptest` e `stateright` são nativos; `dhat` (`dhat-heap`) exige **WSL2 / CI Linux**; `cargo-nextest`/`cargo-llvm-cov`/`cargo-mutants` seguem opt-in com ressalvas documentadas em `verification-matrix.md`.
 
 

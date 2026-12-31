@@ -13,7 +13,7 @@ metadata:
 
 # Souls Subagent Dispatch — Playbook de Despacho e Silício
 
-Este playbook rege a delegação de tarefas do chat mestre do Hermes Agent para subagentes autônomos (`delegate_task`), garantindo conformidade com a barreira termodinâmica da RTX 2060m e o roteamento ótimo de Pareto.
+Este playbook rege a delegação de tarefas do chat mestre do Hermes Agent para subagentes autônomos (`delegate_task`), garantindo conformidade com o teto dinâmico de VRAM/temperatura da GPU e o roteamento ótimo de Pareto.
 
 ## 🚨 REGRA CONSTITUCIONAL DO PARETOBANDIT (ADR-003)
 O modelo do chat interativo mestre é **estritamente fixo e imutável intradiálogo** para proteger o *prefix caching*. O ParetoBandit atua **exclusivamente na fronteira de despacho de subagentes** (`delegate_task`).
@@ -43,7 +43,7 @@ route_subtask({
 })
 ```
 * **O Roteador Avalia:**
-  1. VRAM útil na RTX 2060m derivada em runtime (`/health.hardware.vram_usable_mb = vram_total_mb - config.wddm_reserve_mb`).
+  1. VRAM útil da GPU derivada em runtime (`/health.hardware.vram_usable_mb = vram_total_mb - config.wddm_reserve_mb`).
   2. Temperatura da GPU via NVML (com histerese térmica e desvio para CPU/Nuvem em sobrecarga).
   3. Thompson Sampling bayesiano com notas empíricas $E^3$ históricas.
 * **Retorno:** Retorna `model_id`, `tier_name`, `active_context_window_tokens` (Janela de Contexto ativa) e `thinking_budget_tokens` (Orçamento de Raciocínio).

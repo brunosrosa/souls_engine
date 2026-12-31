@@ -43,9 +43,11 @@ Alvos prioritários (zero panic, UTF-8 válido, invariantes algébricas):
 - **LEAN & chunking:** `souls_protocol::lean`, `souls_core::context_lean::{compress_lean_code, dedup_text, rehydrate_text}`, `souls_core::research::chunker::chunk_document` (preservação de conteúdo, `overlap < chunk_size`, não-vazio quando input não-vazio).
 - **Contagem de tokens:** `souls_core::context_lean::count_tokens` (usa `FastCl100kPretokenizer` com fallback `tiktoken` `cl100k_base`) — conferir monotonicidade e coerência entre o pretokenizer rápido e o fallback em strings ASCII/Unicode variadas.
 
-## 4. Orçamento de Alocação com `dhat` (`dhat-heap`)
+## 4. Orçamento de Alocação com `dhat` (`dhat-heap` — WSL2 / CI Linux)
 
-> **REGRA INVIOLÁVEL:** `dhat` e a feature `dhat-heap` são **estritamente restritos a testes e feature isolada de CI**. **Nunca** habilite `dhat-heap` no perfil padrão nem em binários de release/produção (`souls_server.exe`, `souls_engine.exe`).
+> **REGRAS INVIOLÁVEIS:**
+> 1. `dhat` e a feature `dhat-heap` são **estritamente restritos a testes e feature isolada de CI**. **Nunca** habilite `dhat-heap` no perfil padrão nem em binários de release/produção (`souls_server.exe`, `souls_engine.exe`).
+> 2. **Limitação Windows MSVC:** `dhat` não é suportado nativamente em `x86_64-pc-windows-msvc` (depende de hooks/toolchain orientados a ELF/Mach-O Unix). Rode perfis `dhat-heap` em **WSL2 (`x86_64-unknown-linux-gnu`)** ou em runner **CI Linux**.
 
 - Uso típico em `Cargo.toml` da crate testada:
   ```toml
@@ -60,7 +62,8 @@ Alvos prioritários (zero panic, UTF-8 válido, invariantes algébricas):
 
 ## 5. `cargo-mutants` & Teste de Sabotagem
 
-- Rode `cargo mutants -p <crate> -f <arquivo_critico>` para encontrar ramos não cobertos por asserções reais.
+- Rode **de forma cirúrgica por arquivo** (`cargo mutants -p <crate> -f <arquivo_critico>`), nunca no workspace inteiro localmente.
+- **Ressalvas Windows 11 MSVC:** alto I/O de recompilação, risco de locks em `.pdb`/`.rlib` e falhas de `MAX_PATH` se *Long Paths* não estiverem habilitados no Windows. Exclua `target/` e `CARGO_HOME` do Windows Defender se usar localmente.
 - **Teste de sabotagem manual (obrigatório em guardas *fail-closed*):** altere temporariamente 1 guarda (ex.: inverter verificação de limite ZIP, `enclosed_name()`, ou `table_growing`), confirme que o teste **falha** (RED), e reverta a sabotagem voltando a GREEN.
 - Conecte sempre com a calibração de FP/FN em [`calibrar-o-verificador-antes-de-confiar-nele`](../../calibrar-o-verificador-antes-de-confiar-nele/SKILL.md).
 
@@ -73,6 +76,9 @@ Alvos prioritários (zero panic, UTF-8 válido, invariantes algébricas):
   cargo install cargo-llvm-cov --locked
   cargo install cargo-mutants --locked
   ```
+- **Ressalvas reais no Windows 11 MSVC:**
+  - `cargo-nextest`: spawns por teste são mais lentos que `fork` no Linux (especialmente sem exclusão de `target/` e `CARGO_HOME` no Windows Defender); além disso, **pula doctests** — rode `cargo test --doc` separadamente.
+  - `cargo-llvm-cov`: cobertura de linha/região é estável no MSVC; **evite `--branch`** (instabilidade conhecida) e normalize separadores `\` vs `/` ao exportar `lcov`/JSON para parsers externos.
 - Execução quando instalados:
   - `cargo nextest run -p <crate>` (para `souls_server`, configure `test-threads = 1` no perfil ou `--test-threads 1`).
   - `cargo llvm-cov -p <crate> --summary-only` (relatório de cobertura sem poluir `target/` de release).

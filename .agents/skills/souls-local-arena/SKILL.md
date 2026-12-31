@@ -15,7 +15,7 @@ tags: [souls-engine, local-arena, gguf, vram, benchmark]
 
 ## When to Use
 
-Use quando Bruno aprovar uma fila de modelos locais para baixar/testar, ou pedir para registrar/avaliar um GGUF no `souls_llm_local_arena`. A contraparte de nuvem (`souls-cloud-arena-advisor`) cobre tarifas e perfis cognitivos remotos; esta cobre o disco e a GPU locais.
+Use quando o operador aprovar uma fila de modelos locais para baixar/testar, ou pedir para registrar/avaliar um GGUF no `souls_llm_local_arena`. A contraparte de nuvem (`souls-cloud-arena-advisor`) cobre tarifas e perfis cognitivos remotos; esta cobre o disco e a GPU locais.
 
 ## Regras sempre ativas
 
@@ -23,7 +23,7 @@ Use quando Bruno aprovar uma fila de modelos locais para baixar/testar, ou pedir
 2. **Respeite o teto útil de VRAM derivado em runtime, não o nominal.** Sob WDDM o Windows reserva memória de vídeo (`config.wddm_reserve_mb`, padrão `850 MB`); leia sempre `/health.hardware.vram_usable_mb` como teto útil efetivo (nunca fixe valor absoluto de VRAM). Nunca aceite um quant que caiba exato — precisa sobrar espaço para KV cache. Some sempre o checkpoint principal, o `mmproj` e o drafter como alocações distintas. Telemetria: `souls-hardware-watchdog`.
 3. **Nunca apresente placar de benchmark sem calibrar o verificador.** Antes de `run --type N`: (a) compare por `stat` o timestamp do binário com o do source — executável mais antigo que o `.rs` produz output não-confiável; (b) fixe `--engine llama-cuda` (ou `--engine strata-cuda` para Sparse-MoE `Deep`, após `v0.9.90`) explicitamente para modelos de GPU (o default do CLI é `llama-cpu` para `Pulse`/Tier 0/0.5 e `llama-cuda` para os demais); (c) se qualquer um falhar, **não rode** e diga por quê; (d) após update de motor (`strata update` ou novo `llama.cpp`), valide via **Engine Canary Gate** antes de aceitar o placar. Ver `calibrar-o-verificador-antes-de-confiar-nele`.
 4. **Registre achados de engine por apensamento**, nunca sobrescrevendo, em `docs/planning/HERMES_BUGS_AND_FEEDBACKS.md` (data + evidência + classificação + contorno; sem PII). Não faça commit/push sem autorização explícita de correção; antes de qualquer commit, confira `git status -sb` para não incluir arquivos `M` pré-existentes.
-5. **Feche com o Resuminho** de 4 blocos e ofereça botões de decisão em await quando houver próxima decisão. Ver `bruno-resuminho-e-autonomia`.
+5. **Feche com um resumo conciso** de decisões/resultados (métricas medidas, pendências e próximos passos claros) quando houver próxima decisão em aberto.
 
 ## Fluxo de onboarding (ordem obrigatória)
 

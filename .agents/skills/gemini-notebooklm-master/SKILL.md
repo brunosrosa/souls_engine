@@ -107,7 +107,7 @@ Cruza simultaneamente o conhecimento de múltiplos cadernos independentes:
 ```json
 cross_notebook_query({
   "notebook_ids": ["souls-arch", "voz-multimodal", "pesquisa-hardware"],
-  "query": "Como as decisões de VRAM na RTX 2060m limitam a pipeline de voz e o grafo ontológico?"
+  "query": "Como os limites de VRAM em runtime (vram_usable_mb) impactam a pipeline de voz e o grafo ontológico?"
 })
 ```
 

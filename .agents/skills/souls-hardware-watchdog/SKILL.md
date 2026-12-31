@@ -13,7 +13,7 @@ metadata:
 
 # Souls Hardware Watchdog — Playbook de Governança de Silício
 
-Este playbook rege a observabilidade física em tempo real do hardware bare-metal hospedeiro (NVIDIA GeForce RTX 2060m 6GB e Intel Core i9-9880H).
+Este playbook rege a observabilidade física em tempo real do hardware local do host (GPU dedicada e CPU, descobertas em runtime via NVML/DXGI/`souls_inference_runtime::nvml`).
 
 ## 🌡️ LIMITES FÍSICOS INVIOLÁVEIS (ADR-004)
 1. **Teto Útil WDDM da VRAM Derivado em Runtime:** O Windows DWM reserva VRAM compartilhada (`config.wddm_reserve_mb`, padrão `850` MB). O teto útil efetivo deve ser sempre lido de `/health.hardware.vram_usable_mb` (`vram_total_mb - config.wddm_reserve_mb`).
@@ -36,9 +36,9 @@ Para inspecionar o histórico de custos acumulados e score $E^3$:
 * `feedback(limit=20)`: extrai médias de tokens gerados, tempos até o primeiro token ($TTFT$) e custos agregados.
 
 ### 3. Roteamento de Worker SLMs Compactos (CPU AVX2 vs WDDM)
-Para tarefas auxiliares locais (ex.: MinionS `google_deep_analyze`, extração JSON, resumos de chunks), NUNCA confie na ordem alfabética de `.gguf` nem force `-ngl > 0` na RTX 2060m sob WDDM:
+Para tarefas auxiliares locais (ex.: MinionS `google_deep_analyze`, extração JSON, resumos de chunks), NUNCA confie na ordem alfabética de `.gguf` nem force `-ngl > 0` na dGPU sob WDDM sem validar `vram_usable_mb`:
 1. **Filtro Obrigatório de Artefatos:** Exclua modelos auxiliares/não-instruct cujo nome contenha `mmproj`, `-vl-`, `_vl_`, `vision`, `hy-mt`, `embed` ou `rerank`.
-2. **Seleção por Faixa Compacta:** Ranqueie primeiro modelos *instruct* entre `250 MB` e `1,8 GB` em ordem crescente de tamanho (ex.: `Qwen2.5-Coder-0.5B-Instruct-Q4_K_M.gguf` — benchmark verificado no host Intel i9 AVX2: carregamento em `170 ms`, geração a `50,5 tok/s`, `0 MB VRAM`).
+2. **Seleção por Faixa Compacta:** Ranqueie primeiro modelos *instruct* entre `250 MB` e `1,8 GB` em ordem crescente de tamanho (ex.: `Qwen2.5-Coder-0.5B-Instruct-Q4_K_M.gguf` — faixa leve que roda em CPU AVX2 com `0 MB VRAM`).
 3. **Execução em CPU AVX2 (`0 MB VRAM`):** Force `ExecutionTarget::CpuAvx2` (`-ngl 0`), limite o prompt de entrada (~`4.500` caracteres) e `max_tokens` (`256`) para evitar explosão de latência.
 4. **Timeout e Guarda Semântica:** Envolva a chamada `spawn_blocking` em `tokio::time::timeout` com *fallback* gracioso para síntese determinística Tier 0, e descarte saídas que apenas ecoem placeholders de gramática GBNF (ex.: `"string"`).
 

@@ -36,15 +36,15 @@ O agente nunca se limita a pedir desculpas e refazer o código. Diante de qualqu
 Identifique a natureza da instrução do operador:
 * **Caso A (Convenção ou Guardrail de Código):**
   * Exemplo: *"Nunca use CRLF no Windows"* ou *"Sempre passe `-p <crate>` no cargo test"*.
-  * **Ação:** Atualize compulsoriamente o [AGENTS.md](file:///Z:/souls_engine/AGENTS.md) ou crie/edite um arquivo em `.agents/rules/`.
+  * **Ação:** Atualize compulsoriamente o `AGENTS.md` na raiz do repositório ou crie/edite um arquivo em `.agents/rules/`.
 * **Caso B (Procedimento de Uso de Ferramenta):**
   * Exemplo: *"Antes de refatorar funções públicas, sempre meça o blast radius"*.
   * **Ação:** Atualize a seção de instruções do playbook correspondente em `.agents/skills/<skill>/SKILL.md`.
 * **Caso C (Fato Duradouro, Conceito ou Preferência Pessoal):**
-  * Exemplo: *"O modelo do chat interativo mestre é fixo e nunca muda"* ou *"Bruno prefere explicações concisas com equações"*.
+  * Exemplo: *"O modelo do chat interativo mestre é fixo e nunca muda"* ou *"O operador prefere explicações concisas com equações"*.
   * **Ação:**
     1. Grave em **L2** no Souls Engine via `knowledge(action="store", category="architecture", partition="STABLE")`.
-    2. Registre em **L3** criando ou enriquecendo o verbete correspondente no Obsidian (`wiki/entities/bruno.md` ou `wiki/concepts/...`) com linha de log em `wiki/log.md`.
+    2. Registre em **L3** criando ou enriquecendo o verbete correspondente no Obsidian (`wiki/entities/<operador>.md` ou `wiki/concepts/...`) com linha de log em `wiki/log.md`.
 
 ### Etapa 2: Aplicação Imediata do Patch
 * Aplique a alteração no arquivo alvo com finais de linha `LF`.
