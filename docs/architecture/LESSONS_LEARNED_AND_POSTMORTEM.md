@@ -234,9 +234,9 @@ Durante a homologação cruzada da `v0.9.3` contra o cliente Python real do Herm
 5. **11 skills Rust revisadas:** `description` em 3ª pessoa com gatilhos positivos/negativos, regra "sem upfront dump", links relativos portáveis e remoção de paths `Z:\` hardcoded em `souls-code-surgeon`, `souls-safe-sandbox` e `souls-anthropophagy`.
 
 ### 13.2 Dívidas Abertas & Backlog Prioritário (Fora Deste Lote)
-1. **Revisão dedicada de `AGENTS.md` (`c1`):** auditar premissas antigas de ambiente local/hardware fixo ou regras superadas e re-pinar `c1` após aprovação humana.
+1. **~~Revisão dedicada de `AGENTS.md` (`c1`)~~ (Resolvido no Lote D):** generalizadas as 4 referências locais (`L16`, `L30`, `L42`, `L59`) em `f944488` e pin `c1` re-assinado via `POST /api/v1/harness/pins/resign` com proveniência estruturada (`pins_verified=True` nos 4 pins).
 2. **~~Pacote público & skills (`ADR-038`)~~ (Resolvido no Lote A):** removidas referências a hardware fixo/nome pessoal em `souls-hardware-watchdog`, `souls-subagent-dispatch`, `souls-local-arena`, `agent-self-learning-loop`, `obsidian-vault-curator`, `gemini-notebooklm-master` e `inference-optimisation` (`0` hits restantes em `.agents/skills/`).
-3. **Caminhos/URLs/portas hardcoded em Rust:** `0` `Z:\` em produção; o restante é duplicação de leitura direta de `LOCALAPPDATA`/`APPDATA` em `souls_core`, `souls_server` e `souls_inference_runtime` (centralizar em `souls_core::paths`).
+3. **~~Caminhos/URLs/portas hardcoded em Rust~~ (Resolvido no Lote D):** `0` `Z:\` em produção; adicionados `platform_local_data_dir()`, `windows_roaming_appdata_dir()` e `hermes_home_dir()` em `souls_core::paths` e migradas todas as leituras diretas de `LOCALAPPDATA`/`APPDATA` em `souls_core` (`66752ff`), `souls_inference_runtime` (`06f8c14`) e `souls_server`.
 4. **~~`// SAFETY:` em `unsafe`~~ (Resolvido no Lote B):** `souls_core` (`0`) e `souls_memory` (`0`) limpos fora de `#[cfg(test)]`; adicionado comentário `// SAFETY:` em `souls_inference_runtime/src/dxgi_probe.rs:435` (`92b9865`).
 5. **~~Fronteiras *fail-closed*~~ (Resolvido no Lote B — 1 commit por crate):**
    - `souls_llm_inventory/src/runtime_manager.rs`: `extract_zip_safe` com streaming (`1 GiB`/arquivo, `3 GiB` total, `512` entradas, razão `100:1` isenta `< 64 KiB`) e rollback apenas dos arquivos/pastas criados em erro (`b82f87b`).
