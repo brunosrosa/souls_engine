@@ -237,12 +237,12 @@ Durante a homologação cruzada da `v0.9.3` contra o cliente Python real do Herm
 1. **Revisão dedicada de `AGENTS.md` (`c1`):** auditar premissas antigas de ambiente local/hardware fixo ou regras superadas e re-pinar `c1` após aprovação humana.
 2. **~~Pacote público & skills (`ADR-038`)~~ (Resolvido no Lote A):** removidas referências a hardware fixo/nome pessoal em `souls-hardware-watchdog`, `souls-subagent-dispatch`, `souls-local-arena`, `agent-self-learning-loop`, `obsidian-vault-curator`, `gemini-notebooklm-master` e `inference-optimisation` (`0` hits restantes em `.agents/skills/`).
 3. **Caminhos/URLs/portas hardcoded em Rust:** `0` `Z:\` em produção; o restante é duplicação de leitura direta de `LOCALAPPDATA`/`APPDATA` em `souls_core`, `souls_server` e `souls_inference_runtime` (centralizar em `souls_core::paths`).
-4. **`// SAFETY:` em `unsafe`:** `souls_core` (`0`) e `souls_memory` (`0`) já estão limpos fora de `#[cfg(test)]`; falta apenas 1 linha em `souls_inference_runtime/src/dxgi_probe.rs:435` (`unsafe { std::mem::zeroed() }`).
-5. **Fronteiras *fail-closed* (1 crate por turno):**
-   - `souls_llm_inventory/src/runtime_manager.rs:201` (`extract_zip_safe`): tetos anti-zip-bomb calibrados para runtimes reais (`BoundedReader` em streaming + razão/contagem).
-   - `souls_ast/src/treesitter.rs:94-100`: teto explícito em `WasmMemoryLimiter::table_growing` (`epoch_interruption` opcional).
-   - `souls_memory`: helper `GetFileInformationByHandle` (`nNumberOfLinks` / `FILE_ATTRIBUTE_REPARSE_POINT`) em `souls_core::fs` aplicado aos sidecars `.db`, `.db-wal`, `.db-shm` e `.db-journal`.
-   - `souls_server/src/mcp/transport.rs`: `DefaultBodyLimit::max(...)` explícito e validação de comprimento/formato de `Mcp-Session-Id`/`sessionId` (loopback `127.0.0.1:9123`).
+4. **~~`// SAFETY:` em `unsafe`~~ (Resolvido no Lote B):** `souls_core` (`0`) e `souls_memory` (`0`) limpos fora de `#[cfg(test)]`; adicionado comentário `// SAFETY:` em `souls_inference_runtime/src/dxgi_probe.rs:435` (`92b9865`).
+5. **~~Fronteiras *fail-closed*~~ (Resolvido no Lote B — 1 commit por crate):**
+   - `souls_llm_inventory/src/runtime_manager.rs`: `extract_zip_safe` com streaming (`1 GiB`/arquivo, `3 GiB` total, `512` entradas, razão `100:1` isenta `< 64 KiB`) e rollback apenas dos arquivos/pastas criados em erro (`b82f87b`).
+   - `souls_ast/src/treesitter.rs`: `TABLE_ELEMENTS_LIMIT = 10_000` em `WasmMemoryLimiter::table_growing` + `epoch_interruption(true)` com thread ticker global (`souls-wasm-epoch`) (`23707b5`).
+   - `souls_core/src/fs.rs` (`1636b77`) + `souls_memory` (`c54caec`): helper `validate_sqlite_path_and_sidecars` (`GetFileInformationByHandle` / `FILE_ATTRIBUTE_REPARSE_POINT` / `nNumberOfLinks > 1`) aplicado a `.db`, `.db-wal`, `.db-shm` e `.db-journal`.
+   - `souls_server` (`mcp/transport.rs`, `routes/mod.rs`): `DefaultBodyLimit::max(4 MiB)` explícito em `/mcp` e `/messages`, limite de `8` query params e validação `validate_mcp_session_id` (`<= 128` chars ASCII `[A-Za-z0-9_-]`, retornando `400`/`431` *fail-closed*).
 6. **Toolchain opcional & higiene global:** `lean-ctx.md` arquivado como `lean-ctx.md.bak` e 14 cópias globais `souls-*` removidas de `%USERPROFILE%\.gemini\config\skills\` (mantidas as 5 transversais pessoais). Em Windows 11 MSVC: `proptest` e `stateright` são nativos; `dhat` (`dhat-heap`) exige **WSL2 / CI Linux**; `cargo-nextest`/`cargo-llvm-cov`/`cargo-mutants` seguem opt-in com ressalvas documentadas em `verification-matrix.md`.
 
 
