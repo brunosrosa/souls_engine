@@ -32,3 +32,4 @@ windows-sys = { workspace = true, features = [
 
 [dev-dependencies]
 tempfile = { workspace = true }
+stateright = { workspace = true }
