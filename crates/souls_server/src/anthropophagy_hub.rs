@@ -1254,12 +1254,8 @@ fn resolve_harvester_assets_root(workspace_root: &Path) -> Option<PathBuf> {
             candidates.push(dir.join("anthropophagy"));
         }
     }
-    if let Some(local_app) = std::env::var_os("LOCALAPPDATA") {
-        candidates.push(
-            PathBuf::from(local_app)
-                .join("SoulsEngine")
-                .join("anthropophagy"),
-        );
+    if let Some(local_app) = souls_core::paths::platform_local_data_dir() {
+        candidates.push(local_app.join("SoulsEngine").join("anthropophagy"));
     }
     candidates.into_iter().find(|p| p.join("bin").exists())
 }

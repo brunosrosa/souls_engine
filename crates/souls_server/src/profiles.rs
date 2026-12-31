@@ -119,14 +119,8 @@ pub fn resolve_hermes_config_path() -> PathBuf {
     if let Ok(override_path) = std::env::var("SOULS_HERMES_CONFIG_PATH") {
         return PathBuf::from(override_path);
     }
-    let local_appdata = std::env::var("LOCALAPPDATA")
-        .or_else(|_| std::env::var("USERPROFILE").map(|p| format!(r"{}\AppData\Local", p)))
-        .unwrap_or_else(|_| {
-            let home = std::env::var("HOME").unwrap_or_else(|_| "C:\\Users\\Default".to_string());
-            format!(r"{}\AppData\Local", home)
-        });
-    PathBuf::from(local_appdata)
-        .join("hermes")
+    souls_core::paths::hermes_home_dir()
+        .unwrap_or_else(|| PathBuf::from(".hermes"))
         .join("config.yaml")
 }
 

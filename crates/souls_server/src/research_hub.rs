@@ -447,19 +447,12 @@ impl ResearchRoots {
         let registry_dir = research_dir.join("_registry");
         let archive_dir = research_dir.join("_archive");
 
-        let hermes_home = std::env::var("HERMES_HOME")
-            .map(PathBuf::from)
-            .unwrap_or_else(|_| {
-                let local = std::env::var("LOCALAPPDATA").unwrap_or_else(|_| ".".to_string());
-                PathBuf::from(local).join("hermes")
-            });
+        let hermes_home = souls_core::paths::hermes_home_dir()
+            .unwrap_or_else(|| PathBuf::from(".").join("hermes"));
 
         let obsidian_vault = std::env::var("OBSIDIAN_VAULT_PATH")
             .map(PathBuf::from)
-            .unwrap_or_else(|_| {
-                let local = std::env::var("LOCALAPPDATA").unwrap_or_else(|_| ".".to_string());
-                PathBuf::from(local).join("hermes").join("vault")
-            });
+            .unwrap_or_else(|_| hermes_home.join("vault"));
 
         let roots = Self {
             data_dir,

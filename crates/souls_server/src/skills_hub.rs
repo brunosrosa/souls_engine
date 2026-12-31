@@ -68,8 +68,8 @@ impl SkillsHubRoots {
                     candidate.join("skills_hub")
                 } else if let Some(ref exe_dir) = exe_parent {
                     exe_dir.join(".souls_data").join("skills_hub")
-                } else if let Ok(local_app) = std::env::var("LOCALAPPDATA") {
-                    PathBuf::from(local_app)
+                } else if let Some(local_app) = souls_core::paths::platform_local_data_dir() {
+                    local_app
                         .join("SoulsEngine")
                         .join("data")
                         .join("skills_hub")
@@ -116,13 +116,7 @@ impl SkillsHubRoots {
             .or_else(|_| std::env::var("HERMES_HOME"))
             .map(PathBuf::from)
             .unwrap_or_else(|_| {
-                if let Ok(local_app) = std::env::var("LOCALAPPDATA") {
-                    PathBuf::from(local_app).join("hermes")
-                } else if let Ok(home) = std::env::var("USERPROFILE").or_else(|_| std::env::var("HOME")) {
-                    PathBuf::from(home).join(".hermes")
-                } else {
-                    PathBuf::from(".hermes")
-                }
+                souls_core::paths::hermes_home_dir().unwrap_or_else(|| PathBuf::from(".hermes"))
             });
 
         let antigravity_skills_dir = std::env::var("SOULS_AGY_SKILLS_DIR")

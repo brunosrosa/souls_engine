@@ -447,8 +447,7 @@ pub async fn transcribe_audio_handler(
 
 fn find_hermes_ffmpeg() -> Option<PathBuf> {
     let mut dirs = Vec::new();
-    if let Ok(local_app) = std::env::var("LOCALAPPDATA") {
-        let hermes_dir = PathBuf::from(local_app).join("hermes");
+    if let Some(hermes_dir) = souls_core::paths::hermes_home_dir() {
         dirs.push(hermes_dir.join("bin"));
         let tools_dir = hermes_dir.join("tools");
         if let Ok(entries) = std::fs::read_dir(&tools_dir) {

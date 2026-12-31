@@ -265,23 +265,7 @@ impl EvolutiveHarnessService {
     }
 
     fn resolve_hermes_c1_root() -> Option<PathBuf> {
-        if let Ok(local_app) = std::env::var("LOCALAPPDATA") {
-            let p = PathBuf::from(local_app).join("hermes");
-            if p.is_dir() {
-                return Some(p);
-            }
-        }
-        if let Ok(profile) = std::env::var("USERPROFILE").or_else(|_| std::env::var("HOME")) {
-            let p = PathBuf::from(&profile).join(".hermes");
-            if p.is_dir() {
-                return Some(p);
-            }
-            let win_local = PathBuf::from(profile).join("AppData").join("Local").join("hermes");
-            if win_local.is_dir() {
-                return Some(win_local);
-            }
-        }
-        None
+        souls_core::paths::hermes_home_dir().filter(|p| p.is_dir())
     }
 
     fn load_pin_baselines(data_dir: &Path) -> BTreeMap<String, String> {

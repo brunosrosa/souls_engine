@@ -38,14 +38,7 @@ pub struct PersonasHubRoots {
 impl PersonasHubRoots {
     /// Resolves roots dynamically across Dev Workspace and Installed App environments.
     pub fn from_system() -> Self {
-        let local_app = std::env::var("LOCALAPPDATA")
-            .ok()
-            .map(PathBuf::from)
-            .or_else(|| {
-                std::env::var("USERPROFILE")
-                    .ok()
-                    .map(|u| PathBuf::from(u).join("AppData").join("Local"))
-            })
+        let local_app = souls_core::paths::platform_local_data_dir()
             .unwrap_or_else(|| PathBuf::from("."));
 
         let user_home = std::env::var("USERPROFILE")
