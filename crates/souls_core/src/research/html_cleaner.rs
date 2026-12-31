@@ -239,10 +239,12 @@ fn extract_attribute(tag: &str, attr: &str) -> String {
 
 /// Resolves common named or numeric HTML entities.
 fn parse_html_entity(slice: &str) -> (String, usize) {
-    let limit = slice.len().min(12);
-    let candidate = &slice[..limit];
-    if let Some(semi) = candidate.find(';') {
-        let ent = &candidate[1..semi];
+    let bytes = slice.as_bytes();
+    let limit = bytes.len().min(12);
+    // Search `;` at the byte level (ASCII 0x3B never occurs inside multibyte UTF-8 sequences)
+    // so slicing never splits a multibyte character.
+    if let Some(semi) = bytes[..limit].iter().position(|&b| b == b';') {
+        let ent = &slice[1..semi];
         let val = match ent {
             "nbsp" => " ",
             "amp" => "&",
