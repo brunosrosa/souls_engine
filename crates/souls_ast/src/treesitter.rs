@@ -27,8 +27,17 @@ pub const OUTLINE_PARSER_WASM: &[u8] = include_bytes!("../resources/wasm_grammar
 /// Strict linear RAM limit per Store for grammar sandboxes (16 MiB).
 pub const MEMORY_LIMIT_BYTES_GRAMMAR: usize = 16 * 1024 * 1024;
 
+/// Strict element ceiling per WebAssembly table inside a Store.
+pub const TABLE_ELEMENTS_LIMIT: usize = 10_000;
+
 /// Compulsory fuel ceiling per guest invocation (10,000,000 units).
 pub const FUEL_LIMIT: u64 = 10_000_000;
+
+/// Interval between global Wasmtime epoch ticks (milliseconds).
+pub const EPOCH_TICK_MS: u64 = 100;
+
+/// Maximum epoch ticks permitted per guest invocation (50 * 100 ms = 5 s).
+pub const EPOCH_DEADLINE_TICKS: u64 = 50;
 
 /// Structured output of an isolated parsing invocation.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -67,16 +76,28 @@ impl std::fmt::Display for WasmTrap {
 
 impl std::error::Error for WasmTrap {}
 
-/// Concrete implementation of `ResourceLimiter` enforcing the 16MB guest memory ceiling.
+/// Concrete implementation of `ResourceLimiter` enforcing guest memory and table ceilings.
 #[derive(Debug, Clone)]
 pub struct WasmMemoryLimiter {
     bytes: usize,
+    max_table_elements: usize,
 }
 
 impl WasmMemoryLimiter {
     #[must_use]
     pub fn new(bytes: usize) -> Self {
-        Self { bytes }
+        Self {
+            bytes,
+            max_table_elements: TABLE_ELEMENTS_LIMIT,
+        }
+    }
+
+    #[must_use]
+    pub fn with_table_limit(bytes: usize, max_table_elements: usize) -> Self {
+        Self {
+            bytes,
+            max_table_elements,
+        }
     }
 }
 
@@ -93,10 +114,10 @@ impl ResourceLimiter for WasmMemoryLimiter {
     fn table_growing(
         &mut self,
         _current: usize,
-        _desired: usize,
+        desired: usize,
         _maximum: Option<usize>,
     ) -> Result<bool, wasmtime::Error> {
-        Ok(true)
+        Ok(desired <= self.max_table_elements)
     }
 }
 
@@ -148,9 +169,20 @@ impl WasmSandboxEngine {
     fn new() -> Result<Self, AstError> {
         let mut config = Config::new();
         config.consume_fuel(true);
+        config.epoch_interruption(true);
         config.max_wasm_stack(1024 * 1024);
 
-        let engine = Engine::new(&config).map_err(|e| AstError::WasmError(format!("engine init failed: {e}")))?;
+        let engine = Engine::new(&config)
+            .map_err(|e| AstError::WasmError(format!("engine init failed: {e}")))?;
+
+        let ticker_engine = engine.clone();
+        let _ = std::thread::Builder::new()
+            .name("souls-wasm-epoch".to_string())
+            .spawn(move || loop {
+                std::thread::sleep(std::time::Duration::from_millis(EPOCH_TICK_MS));
+                ticker_engine.increment_epoch();
+            });
+
         Ok(Self { engine })
     }
 
@@ -173,6 +205,28 @@ impl WasmSandboxEngine {
         module: &Module,
         max_mem_bytes: usize,
         fuel: u64,
+        f: F,
+    ) -> Result<T, WasmTrap>
+    where
+        F: FnMut(&mut Store<SandboxStoreData>, &Instance) -> Result<T, wasmtime::Error>,
+    {
+        self.execute_sandboxed_with_limits(
+            module,
+            max_mem_bytes,
+            fuel,
+            EPOCH_DEADLINE_TICKS,
+            f,
+        )
+    }
+
+    /// Executes a guest closure within the enjailed sandbox with explicit memory, fuel,
+    /// and epoch-interruption deadlines.
+    pub fn execute_sandboxed_with_limits<F, T>(
+        &self,
+        module: &Module,
+        max_mem_bytes: usize,
+        fuel: u64,
+        epoch_deadline_ticks: u64,
         mut f: F,
     ) -> Result<T, WasmTrap>
     where
@@ -184,6 +238,7 @@ impl WasmSandboxEngine {
         store.set_fuel(fuel).map_err(|e| WasmTrap::StructuredFailure {
             reason: format!("failed to set fuel: {e}"),
         })?;
+        store.set_epoch_deadline(epoch_deadline_ticks.max(1));
 
         let linker = Linker::<SandboxStoreData>::new(&self.engine);
         let instance = match linker.instantiate(&mut store, module) {
@@ -1410,6 +1465,70 @@ pub fn next_fn() -> bool {
             !outline.outline_text.contains("let result = template"),
             "body must stay suppressed across multiline comment and raw string, got:\n{}",
             outline.outline_text
+        );
+    }
+
+    #[test]
+    fn test_wasm_table_limiter_rejects_growth_above_ceiling() {
+        let mut limiter = WasmMemoryLimiter::new(MEMORY_LIMIT_BYTES_GRAMMAR);
+        assert!(limiter.table_growing(1, 100, None).expect("limiter ok"));
+        assert!(limiter
+            .table_growing(1, TABLE_ELEMENTS_LIMIT, None)
+            .expect("limiter boundary ok"));
+        assert!(
+            !limiter
+                .table_growing(1, TABLE_ELEMENTS_LIMIT + 1, None)
+                .expect("limiter reject ok"),
+            "table_growing must reject growth above TABLE_ELEMENTS_LIMIT"
+        );
+
+        let wat = br#"
+            (module
+              (table 1 funcref)
+              (func (export "grow_too_much") (result i32)
+                (table.grow 0 (ref.null func) (i32.const 10001))
+              )
+            )
+        "#;
+        let engine = WasmSandboxEngine::global();
+        let module = engine.load_module(wat).expect("compile wat");
+        let res = engine
+            .execute_sandboxed(&module, MEMORY_LIMIT_BYTES_GRAMMAR, |store, inst| {
+                let func = inst.get_typed_func::<(), i32>(&mut *store, "grow_too_much")?;
+                func.call(&mut *store, ())
+            })
+            .expect("sandbox executes cleanly");
+        assert_eq!(res, -1, "guest table.grow above ceiling must return -1");
+    }
+
+    #[test]
+    fn test_wasm_epoch_interruption_traps_infinite_loop() {
+        let wat = br#"
+            (module
+              (func (export "spin")
+                (loop $l
+                  br $l
+                )
+              )
+            )
+        "#;
+        let engine = WasmSandboxEngine::global();
+        let module = engine.load_module(wat).expect("compile loop wat");
+        let trap = engine
+            .execute_sandboxed_with_limits(
+                &module,
+                MEMORY_LIMIT_BYTES_GRAMMAR,
+                u64::MAX / 2,
+                2,
+                |store, inst| {
+                    let func = inst.get_typed_func::<(), ()>(&mut *store, "spin")?;
+                    func.call(&mut *store, ())
+                },
+            )
+            .expect_err("infinite loop must trap via epoch interruption");
+        assert!(
+            matches!(trap, WasmTrap::FuelExhausted { .. }),
+            "expected FuelExhausted/interrupt trap, got {trap:?}"
         );
     }
 }
