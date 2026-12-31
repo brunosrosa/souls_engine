@@ -21,12 +21,14 @@ pub mod studio;
 pub mod switchboard;
 pub mod vision;
 
+use axum::extract::DefaultBodyLimit;
 use axum::routing::{delete, get, post};
 use axum::Router;
 use tower_http::trace::TraceLayer;
 
 use crate::mcp::transport::{
     mcp_get_handler, mcp_post_handler, messages_legacy_handler, sse_legacy_handler,
+    MCP_MAX_BODY_BYTES,
 };
 use crate::state::AppState;
 
@@ -373,10 +375,18 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/v1/dev/studio/snapshot", post(studio::studio_snapshot_post_handler))
         .route("/dev/studio.js", get(studio::studio_js_handler))
         // Modern Streamable HTTP endpoint (MCP 2025-03-26+)
-        .route("/mcp", post(mcp_post_handler).get(mcp_get_handler))
+        .route(
+            "/mcp",
+            post(mcp_post_handler)
+                .get(mcp_get_handler)
+                .layer(DefaultBodyLimit::max(MCP_MAX_BODY_BYTES)),
+        )
         // Legacy HTTP+SSE endpoints (MCP 2024-11-05)
         .route("/sse", get(sse_legacy_handler))
-        .route("/messages", post(messages_legacy_handler))
+        .route(
+            "/messages",
+            post(messages_legacy_handler).layer(DefaultBodyLimit::max(MCP_MAX_BODY_BYTES)),
+        )
         .layer(TraceLayer::new_for_http())
         .with_state(state)
 }

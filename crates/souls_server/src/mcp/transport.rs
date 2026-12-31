@@ -18,6 +18,52 @@ use crate::mcp::dispatcher::dispatch_jsonrpc;
 use crate::mcp::session::MCP_KEEP_ALIVE_INTERVAL;
 use crate::state::AppState;
 
+/// Explicit request body ceiling applied to `/mcp` and `/messages` (4 MiB).
+pub const MCP_MAX_BODY_BYTES: usize = 4 * 1024 * 1024;
+/// Maximum permitted length for `Mcp-Session-Id` header or `sessionId` query parameter.
+pub const MCP_MAX_SESSION_ID_LEN: usize = 128;
+/// Maximum number of query parameters accepted on legacy `/messages`.
+const MCP_MAX_QUERY_PARAMS: usize = 8;
+
+/// Validates an MCP session identifier fail-closed against length and unsafe characters.
+pub fn validate_mcp_session_id(raw: &str, from_header: bool) -> Result<(), (StatusCode, &'static str)> {
+    if raw.len() > MCP_MAX_SESSION_ID_LEN {
+        let code = if from_header {
+            StatusCode::REQUEST_HEADER_FIELDS_TOO_LARGE
+        } else {
+            StatusCode::BAD_REQUEST
+        };
+        return Err((code, "MCP session ID exceeds maximum allowed length"));
+    }
+    if raw.is_empty()
+        || !raw
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+    {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            "Invalid MCP session ID format (allowed: ASCII alphanumeric, '-', '_')",
+        ));
+    }
+    Ok(())
+}
+
+fn extract_optional_header_session_id(
+    headers: &HeaderMap,
+) -> Result<Option<String>, (StatusCode, &'static str)> {
+    let Some(value) = headers.get("Mcp-Session-Id") else {
+        return Ok(None);
+    };
+    let s = value.to_str().map_err(|_| {
+        (
+            StatusCode::BAD_REQUEST,
+            "Mcp-Session-Id header must be valid ASCII/UTF-8",
+        )
+    })?;
+    validate_mcp_session_id(s, true)?;
+    Ok(Some(s.to_string()))
+}
+
 /// POST /mcp — Modern Streamable HTTP JSON-RPC handler (MCP 2025-03-26+).
 pub async fn mcp_post_handler(
     State(state): State<AppState>,
@@ -26,10 +72,10 @@ pub async fn mcp_post_handler(
 ) -> Response {
     let _guard = state.acquire_connection();
 
-    let session_id = headers
-        .get("Mcp-Session-Id")
-        .and_then(|v| v.to_str().ok())
-        .map(str::to_string);
+    let session_id = match extract_optional_header_session_id(&headers) {
+        Ok(id) => id,
+        Err((status, msg)) => return (status, Json(json!({ "error": msg }))).into_response(),
+    };
 
     debug!("Streamable HTTP POST /mcp received (session: {session_id:?})");
 
@@ -47,10 +93,10 @@ pub async fn mcp_get_handler(
 ) -> Response {
     let guard = state.acquire_connection();
 
-    let session_id = headers
-        .get("Mcp-Session-Id")
-        .and_then(|v| v.to_str().ok())
-        .map(str::to_string);
+    let session_id = match extract_optional_header_session_id(&headers) {
+        Ok(id) => id,
+        Err((status, msg)) => return (status, Json(json!({ "error": msg }))).into_response(),
+    };
 
     let (tx, rx) = mpsc::channel::<Event>(128);
 
@@ -154,8 +200,21 @@ pub async fn messages_legacy_handler(
 ) -> Response {
     let _guard = state.acquire_connection();
 
+    if params.len() > MCP_MAX_QUERY_PARAMS {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "error": "Too many query parameters" })),
+        )
+            .into_response();
+    }
+
     let session_id = match params.get("sessionId") {
-        Some(s) => s.clone(),
+        Some(s) => {
+            if let Err((status, msg)) = validate_mcp_session_id(s, false) {
+                return (status, Json(json!({ "error": msg }))).into_response();
+            }
+            s.clone()
+        }
         None => {
             return (
                 StatusCode::BAD_REQUEST,
@@ -192,4 +251,73 @@ pub async fn messages_legacy_handler(
     }
 
     (StatusCode::ACCEPTED, "Accepted").into_response()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::http::HeaderValue;
+
+    #[test]
+    fn test_validate_mcp_session_id_accepts_valid_and_rejects_malformed() {
+        assert!(validate_mcp_session_id("mcp-1a2b3c-1", true).is_ok());
+        assert!(validate_mcp_session_id("sess_OK-09", false).is_ok());
+        assert!(validate_mcp_session_id(&"a".repeat(MCP_MAX_SESSION_ID_LEN), true).is_ok());
+
+        let too_long = "a".repeat(MCP_MAX_SESSION_ID_LEN + 1);
+        assert_eq!(
+            validate_mcp_session_id(&too_long, true).unwrap_err().0,
+            StatusCode::REQUEST_HEADER_FIELDS_TOO_LARGE
+        );
+        assert_eq!(
+            validate_mcp_session_id(&too_long, false).unwrap_err().0,
+            StatusCode::BAD_REQUEST
+        );
+
+        for bad in ["", "bad id", "../escape", "abc;drop", "id\r\nheader"] {
+            assert_eq!(
+                validate_mcp_session_id(bad, true).unwrap_err().0,
+                StatusCode::BAD_REQUEST,
+                "expected 400 for {bad:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn test_extract_optional_header_session_id_rejects_non_utf8_and_oversized() {
+        let empty = HeaderMap::new();
+        assert_eq!(extract_optional_header_session_id(&empty).unwrap(), None);
+
+        let mut ok_headers = HeaderMap::new();
+        ok_headers.insert("Mcp-Session-Id", HeaderValue::from_static("mcp-abc-1"));
+        assert_eq!(
+            extract_optional_header_session_id(&ok_headers).unwrap(),
+            Some("mcp-abc-1".to_string())
+        );
+
+        let mut bad_bytes = HeaderMap::new();
+        bad_bytes.insert(
+            "Mcp-Session-Id",
+            HeaderValue::from_bytes(&[0xFF, 0xFE]).expect("header bytes"),
+        );
+        assert_eq!(
+            extract_optional_header_session_id(&bad_bytes)
+                .unwrap_err()
+                .0,
+            StatusCode::BAD_REQUEST
+        );
+
+        let mut oversized = HeaderMap::new();
+        let long_val = "x".repeat(MCP_MAX_SESSION_ID_LEN + 1);
+        oversized.insert(
+            "Mcp-Session-Id",
+            HeaderValue::from_str(&long_val).expect("ascii header"),
+        );
+        assert_eq!(
+            extract_optional_header_session_id(&oversized)
+                .unwrap_err()
+                .0,
+            StatusCode::REQUEST_HEADER_FIELDS_TOO_LARGE
+        );
+    }
 }
