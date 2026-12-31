@@ -54,6 +54,8 @@ windows-sys = { version = "0.61" }
 
 # Testes & Isolamento
 tempfile = "3.10"
+proptest = "1.12"
+stateright = "0.31"
 zip = { version = "2", default-features = false, features = ["deflate"] }
 
 [profile.dev]
