@@ -432,6 +432,8 @@ fn enumerate_gpu_adapters_dxgi() -> Vec<GpuAdapterInfoDto> {
         }
         let adapter = ComPtr(adapter_raw);
 
+        // SAFETY: `DxgiAdapterDesc1` is a `#[repr(C)]` plain-old-data COM struct (integers and
+        // UTF-16 array); all-zero bits form a valid initial value before `GetDesc1` writes it.
         let mut desc: DxgiAdapterDesc1 = unsafe { std::mem::zeroed() };
         // SAFETY: Calling `IDXGIAdapter1::GetDesc1` with a zero-initialized `DxgiAdapterDesc1`.
         let desc_hr = unsafe {
