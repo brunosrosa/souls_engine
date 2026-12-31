@@ -300,14 +300,9 @@ pub fn resolve_llamacpp_binary_for_backend(
         }
     }
 
-    // 3. Dynamic discovery in LocalAppData Hermes tools directory (fallback)
-    let local_app_data = std::env::var("LOCALAPPDATA").ok().or_else(|| {
-        std::env::var("USERPROFILE")
-            .ok()
-            .map(|p| PathBuf::from(p).join("AppData").join("Local").to_string_lossy().to_string())
-    });
-    if let Some(local_dir) = local_app_data {
-        let tools_dir = PathBuf::from(local_dir).join("hermes").join("tools");
+    // 3. Dynamic discovery in canonical Hermes tools directory (fallback)
+    if let Some(hermes_dir) = souls_core::paths::hermes_home_dir() {
+        let tools_dir = hermes_dir.join("tools");
         if tools_dir.exists() {
             if let Ok(entries) = std::fs::read_dir(&tools_dir) {
                 let mut candidates: Vec<(u8, u64, PathBuf)> = Vec::new();

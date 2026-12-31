@@ -129,16 +129,8 @@ pub fn discover_local_embedding_model() -> Option<PathBuf> {
     }
     roots.push(souls_core::paths::models_dir());
     roots.push(souls_core::paths::recommended_user_models_dir());
-    if let Ok(local_appdata) = std::env::var("LOCALAPPDATA") {
-        let trim = local_appdata.trim();
-        if !trim.is_empty() {
-            roots.push(
-                PathBuf::from(trim)
-                    .join("SoulsEngine")
-                    .join("data")
-                    .join("models"),
-            );
-        }
+    if let Some(local_appdata) = souls_core::paths::platform_local_data_dir() {
+        roots.push(local_appdata.join("SoulsEngine").join("data").join("models"));
     }
 
     let mut candidates = Vec::new();

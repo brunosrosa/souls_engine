@@ -117,11 +117,8 @@ impl EphemeralVisionRunner {
         search_roots.push(souls_core::paths::models_dir());
         search_roots.push(PathBuf::from(".souls_data/models"));
 
-        if let Ok(local_app_data) = std::env::var("LOCALAPPDATA") {
-            let trimmed = local_app_data.trim();
-            if !trimmed.is_empty() {
-                search_roots.push(PathBuf::from(trimmed).join("hermes").join("models"));
-            }
+        if let Some(hermes_dir) = souls_core::paths::hermes_home_dir() {
+            search_roots.push(hermes_dir.join("models"));
         }
 
         if let Ok(user_profile) = std::env::var("USERPROFILE") {
